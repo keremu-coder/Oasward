@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  broughtFresh,
   chainFor,
   confirmBlock,
   departmentOf,
@@ -123,6 +124,22 @@ test("one sentence covers every department", () => {
   assert.match(plainLine(paymentById("HR-220"), ledger), /^People\. /);
   assert.match(plainLine(paymentById("CL-018"), ledger), /Nobody outside the bosses/);
   assert.match(plainLine(paymentById("EL-090"), ledger), /^Electrical\. /);
+});
+
+test("a new company brought by an officer is not quiet", () => {
+  const ledger = initialLedger();
+  const bill = paymentById("BL-014");
+  assert.equal(vendorSignals(vendorById("bonnyline")).band, "cleared");
+  assert.equal(broughtFresh(bill, ledger), true);
+  assert.ok(flagsFor(bill, ledger).some((flag) => flag.code === "first"));
+  assert.match(plainLine(bill, ledger), /First time this company has been paid/);
+  assert.equal(releaseBlock(bill, ledger), null);
+  assert.match(releaseBlock(bill, { ...ledger, role: "finance" }) ?? "", /Only the owner/);
+  const junior = { ...bill, id: "BL-099", requestedBy: "Ngozi Eze" };
+  assert.equal(broughtFresh(junior, ledger), false);
+  const paid = { ...ledger, released: { "BL-014": { at: "2026-11-11", by: "chairman" as const, override: true, reason: "He saw it." } } };
+  const second = { ...bill, id: "BL-015" };
+  assert.equal(broughtFresh(second, paid), false);
 });
 
 test("procurement cannot release", () => {

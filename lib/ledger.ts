@@ -261,6 +261,21 @@ export const VENDORS: Vendor[] = [
     directors: "Mary Okon",
     historicalPaid: 86_000_000,
   },
+  {
+    id: "bonnyline",
+    name: "Bonny Line Logistics Ltd",
+    cac: "RC 2291004",
+    tin: "24410088-0001",
+    tinValid: true,
+    incorporated: "2 Oct 2026",
+    firstPaid: "10 Nov 2026",
+    shelf: false,
+    bank: "Access",
+    accountName: "Bonny Line Logistics Ltd",
+    accountNumber: "0091442208",
+    directors: "Adaeze Nwankwo",
+    historicalPaid: 0,
+  },
 ];
 
 export const PAYMENTS: Payment[] = [
@@ -474,6 +489,20 @@ export const PAYMENTS: Payment[] = [
     splitGroup: null,
     date: "2026-11-10",
   },
+  {
+    id: "BL-014",
+    vendorId: "bonnyline",
+    amount: 6_800_000,
+    purpose: "Crew boat hire, Bonny, one week",
+    requestedBy: "Chinedu Okoro",
+    site: "Bonny terminal",
+    po: "PO-9501",
+    poAmount: 6_800_000,
+    invoice: "BL-014",
+    needsField: true,
+    splitGroup: null,
+    date: "2026-11-10",
+  },
 ];
 
 export const DEPARTMENTS = ["Offshore", "Loading", "Electrical", "People", "Cleaning", "Yard"] as const;
@@ -495,6 +524,7 @@ const DEPARTMENT_OF: Record<string, Department> = {
   "HR-220": "People",
   "CL-018": "Cleaning",
   "EL-090": "Electrical",
+  "BL-014": "Offshore",
 };
 
 export function departmentOf(p: Payment): Department {
@@ -527,7 +557,7 @@ const SEED_AUDIT: Audit[] = [
   { id: "a2", at: "2025-03-04", actor: "Mavren", text: "Froze Creekline Haulage and DeltaFoam Supplies. One account, one family.", tone: "alert" },
   { id: "a3", at: "2025-03-12", actor: "Mavren", text: "Harborlight Technical failed its TIN check.", tone: "mute" },
   { id: "a4", at: "2025-04-02", actor: "Chairman", text: "Two-key rule on. Chairman line set at ₦50,000,000.", tone: "ok" },
-  { id: "a5", at: "2026-11-09", actor: "Mavren", text: "Fifteen bills entered the queue, from every department. An officer’s bill cannot be released by another officer.", tone: "alert" },
+  { id: "a5", at: "2026-11-09", actor: "Mavren", text: "Sixteen bills entered the queue, from every department. An officer’s bill cannot be released by another officer.", tone: "alert" },
 ];
 
 const SEED_REPORTS: Report[] = [
@@ -549,6 +579,7 @@ export function initialLedger(): Ledger {
       "PW-0901": { at: "2026-11-08", by: "Tunde Bakare" },
       "PW-0902": { at: "2026-11-08", by: "Tunde Bakare" },
       "SC-3302": { at: "2026-11-09", by: "Ibrahim Musa" },
+      "BL-014": { at: "2026-11-10", by: "Ibrahim Musa" },
     },
     reports: SEED_REPORTS.map((r) => ({ ...r })),
     audit: SEED_AUDIT.map((a) => ({ ...a })),
@@ -633,6 +664,13 @@ export function vendorSignals(v: Vendor): { band: Band; lines: string[] } {
   return { band: blocked ? "blocked" : watch ? "watch" : "cleared", lines };
 }
 
+export function broughtFresh(p: Payment, ledger: Ledger): boolean {
+  if (!isOfficer(p.requestedBy)) return false;
+  const vendor = vendorById(p.vendorId);
+  if (vendor.historicalPaid > 0) return false;
+  return !PAYMENTS.some((other) => other.id !== p.id && other.vendorId === vendor.id && ledger.released[other.id]);
+}
+
 export function flagsFor(p: Payment, ledger: Ledger): Flag[] {
   const v = vendorById(p.vendorId);
   const flags: Flag[] = [];
@@ -643,6 +681,14 @@ export function flagsFor(p: Payment, ledger: Ledger): Flag[] {
       severity: "hard",
       title: signals.band === "blocked" ? "Vendor frozen" : "Vendor will not clear",
       detail: signals.lines.join(" "),
+    });
+  }
+  if (broughtFresh(p, ledger)) {
+    flags.push({
+      code: "first",
+      severity: "hard",
+      title: "First time this company has been paid",
+      detail: `${p.requestedBy}, an officer, brought ${v.name}. It is not on the family list. That is not the same as knowing it. Only the owner can release it.`,
     });
   }
   if (!p.po) {
@@ -804,6 +850,7 @@ export function chainFor(p: Payment, ledger: Ledger): ChainLink[] {
   const proof = ledger.proofs[p.id];
   const paperGate = Boolean(proof && (isOfficer(proof.by) || proof.by === p.requestedBy));
   const realGate = Boolean(proof && !paperGate);
+  const fresh = broughtFresh(p, ledger);
   const orderBroken = !p.po || (p.poAmount != null && Math.abs(p.amount - p.poAmount) / p.poAmount > 0.02);
   return [
     {
@@ -835,8 +882,8 @@ export function chainFor(p: Payment, ledger: Ledger): ChainLink[] {
     {
       id: "vendor",
       label: "A real company",
-      state: signals.band === "cleared" ? "done" : "broken",
-      detail: signals.lines[0] ?? "",
+      state: fresh ? "paper" : signals.band === "cleared" ? "done" : "broken",
+      detail: fresh ? `First time ${vendor.name} has been paid. ${p.requestedBy} brought it.` : (signals.lines[0] ?? ""),
     },
     {
       id: "officers",

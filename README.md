@@ -12,6 +12,8 @@ One officer cannot raise a contractor and pay that contractor.
 4. **Splits are one bill.** Invoices parked just under the approval line are added together.
 5. **Officers are one hand.** The top officials can all sign. Those signatures are still one signature. Only the owner releases an officer’s bill. A junior’s bill, once proved, can still be released by finance.
 
+A company an officer brings, which this company has never paid, is not quiet. The first bills wait for the owner. Not being on the family list is not the same as knowing the vendor.
+
 A hard stop can be overridden only by the owner. The override stays in the record. A witness note stores no name. Only the owner can read it.
 
 ## The channel

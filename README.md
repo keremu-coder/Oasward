@@ -10,6 +10,7 @@ One officer cannot raise a contractor and pay that contractor.
 2. **Proof before money.** Someone at the site, who did not request the job, confirms the work arrived.
 3. **No family on the invoice.** A director or a bank account tied to staff freezes the vendor. A shared account freezes every company on it.
 4. **Splits are one bill.** Invoices parked just under the approval line are added together.
+5. **Officers are one hand.** The top officials can all sign. Those signatures are still one signature. Only the owner releases an officer’s bill. A junior’s bill, once proved, can still be released by finance.
 
 A hard stop can be overridden only by the chairman. The override stays in the record. A witness note stores no name. Only the chairman can read it.
 

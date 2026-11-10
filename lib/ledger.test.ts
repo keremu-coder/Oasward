@@ -45,22 +45,44 @@ test("finance cannot release a hard stop, the chairman can", () => {
   const finance = { ...initialLedger(), role: "finance" as const };
   const chairman = initialLedger();
   const payment = paymentById("CK-2201");
-  assert.match(releaseBlock(payment, finance) ?? "", /Hard stop/);
+  assert.match(releaseBlock(payment, finance) ?? "", /Only the owner/);
   assert.equal(releaseBlock(payment, chairman), null);
 });
 
-test("a proved invoice under the line is ready for the second key", () => {
+test("an officer’s clean bill still waits for the owner", () => {
   const ledger = initialLedger();
-  assert.equal(statusOf(paymentById("PW-0901"), ledger), "ready");
-  assert.equal(releaseBlock(paymentById("PW-0901"), { ...ledger, role: "finance" }), null);
-  assert.equal(statusOf(paymentById("PW-0902"), ledger), "needs-chairman");
+  const finance = { ...ledger, role: "finance" as const };
+  assert.equal(statusOf(paymentById("SC-3302"), ledger), "needs-owner");
+  assert.match(releaseBlock(paymentById("SC-3302"), finance) ?? "", /Only the owner/);
+  assert.equal(releaseBlock(paymentById("SC-3302"), ledger), null);
+});
+
+test("two officers on one bill do not make a second key", () => {
+  const ledger = initialLedger();
+  const flags = flagsFor(paymentById("PW-0901"), ledger);
+  assert.ok(flags.some((flag) => flag.code === "ring"));
+  assert.equal(statusOf(paymentById("PW-0901"), ledger), "hard");
+  assert.match(releaseBlock(paymentById("PW-0901"), { ...ledger, role: "finance" }) ?? "", /Only the owner/);
+  assert.equal(releaseBlock(paymentById("PW-0901"), ledger), null);
+});
+
+test("a junior bill can still be finished by finance once it is proved", () => {
+  const ledger = initialLedger();
+  assert.equal(statusOf(paymentById("NK-0144"), ledger), "needs-proof");
+  assert.match(releaseBlock(paymentById("NK-0144"), { ...ledger, role: "finance" }) ?? "", /Field proof/);
+  const proved = {
+    ...ledger,
+    proofs: { ...ledger.proofs, "NK-0144": { at: "2026-11-10", by: "Ibrahim Musa" } },
+  };
+  assert.equal(statusOf(paymentById("NK-0144"), proved), "ready");
+  assert.equal(releaseBlock(paymentById("NK-0144"), { ...proved, role: "finance" }), null);
 });
 
 test("site cannot confirm a job they requested", () => {
   const site = { ...initialLedger(), role: "site" as const };
   assert.match(confirmBlock(paymentById("ED-4411"), site) ?? "", /Another supervisor/);
-  assert.equal(confirmBlock(paymentById("SC-3302"), site), null);
-  assert.match(confirmBlock(paymentById("SC-3302"), { ...site, role: "finance" }) ?? "", /Only the site/);
+  assert.equal(confirmBlock(paymentById("NK-0144"), site), null);
+  assert.match(confirmBlock(paymentById("NK-0144"), { ...site, role: "finance" }) ?? "", /Only the site/);
 });
 
 test("procurement cannot release", () => {

@@ -5,6 +5,7 @@ import {
   HISTORY,
   LAWS,
   LINES,
+  OFFICERS,
   PAYMENTS,
   ROLES,
   SAMPLE_GONE,
@@ -32,7 +33,7 @@ import {
 } from "@/lib/ledger";
 
 type View = "desk" | "holds" | "vendors" | "record";
-type Filter = "open" | "hard" | "proof" | "ready" | "decided";
+type Filter = "open" | "hard" | "proof" | "owner" | "ready" | "decided";
 
 export default function Desk() {
   const [ledger, setLedger] = useState<Ledger | null>(null);
@@ -301,8 +302,9 @@ export default function Desk() {
               [
                 ["open", "Open"],
                 ["hard", "Hard stop"],
+                ["owner", "Needs the owner"],
                 ["proof", "Needs proof"],
-                ["ready", "Ready"],
+                ["ready", "Junior, ready"],
                 ["decided", "Decided"],
               ] as const
             ).map(([id, label]) => (
@@ -345,6 +347,7 @@ function matches(payment: Payment, ledger: Ledger, filter: Filter): boolean {
   if (filter === "open") return status !== "released" && status !== "rejected";
   if (filter === "hard") return status === "hard";
   if (filter === "proof") return status === "needs-proof";
+  if (filter === "owner") return status === "needs-owner";
   if (filter === "ready") return status === "ready" || status === "needs-chairman";
   return status === "released" || status === "rejected";
 }
@@ -387,7 +390,7 @@ function DeskView({
       </div>
 
       <div className="section-title">
-        <h3>The four rules</h3>
+        <h3>The rules</h3>
       </div>
       <div className="laws">
         {LAWS.map((law) => (
@@ -399,6 +402,29 @@ function DeskView({
             </div>
           </article>
         ))}
+      </div>
+
+      <div className="section-title">
+        <h3>The officers</h3>
+        <p>One hand</p>
+      </div>
+      <div className="vendors">
+        {OFFICERS.map((officer) => {
+          const bills = PAYMENTS.filter((payment) => payment.requestedBy === officer.name || ledger.proofs[payment.id]?.by === officer.name);
+          return (
+            <article key={officer.name} className="vendor">
+              <div className="vendor-head">
+                <h3>{officer.name}</h3>
+                <span className="tag hard">{officer.seat}</span>
+              </div>
+              <p className="muted">
+                {bills.length === 0
+                  ? "No bill in this queue carries this name. A signature from this seat still would not pay an officer’s bill."
+                  : `${bills.length} bill${bills.length === 1 ? "" : "s"} carry this name. None of them can be paid by another officer.`}
+              </p>
+            </article>
+          );
+        })}
       </div>
 
       <div className="split">
@@ -484,7 +510,7 @@ function HoldCard({
         <div className="amount">{naira(payment.amount)}</div>
       </div>
       <div className="tags">
-        <span className={`tag ${status === "hard" ? "hard" : status === "needs-proof" ? "proof" : status === "ready" ? "ready" : ""}`}>
+        <span className={`tag ${status === "hard" ? "hard" : status === "needs-proof" ? "proof" : status === "needs-owner" ? "watch" : status === "ready" ? "ready" : ""}`}>
           {statusLabel(status)}
         </span>
         <span className="tag">{payment.site}</span>

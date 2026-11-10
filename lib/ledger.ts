@@ -57,20 +57,20 @@ export type Ledger = {
 
 export const LINES = [20_000_000, 50_000_000, 100_000_000] as const;
 export const SAMPLE_GONE = 10_400_000_000;
-export const STORE_KEY = "mavren.ledger.v1";
+export const STORE_KEY = "mavren.ledger.v2";
 
 export const ROLES: { id: Role; label: string; person: string; limit: string }[] = [
   {
     id: "chairman",
     label: "Chairman",
     person: "Chairman",
-    limit: "You see every hold, every override, and every witness note. An override stays in the record.",
+    limit: "You are the owner. Officers can all sign an officer’s bill. Those signatures are one hand. Yours is the other. An override stays in the record.",
   },
   {
     id: "finance",
     label: "Finance",
     person: "Amaka Briggs, finance controller",
-    limit: "Second key, up to the chairman line. You cannot clear a hard stop, and you cannot read witness notes.",
+    limit: "You may release a junior’s bill under the line. You cannot release an officer’s bill. You are one of them.",
   },
   {
     id: "procurement",
@@ -82,7 +82,7 @@ export const ROLES: { id: Role; label: string; person: string; limit: string }[]
     id: "site",
     label: "Site",
     person: "Tunde Bakare, Eleme and Trans Amadi",
-    limit: "You confirm what arrived. You cannot move money, and you cannot confirm your own request.",
+    limit: "You confirm what arrived. A confirmation does not pay the bill, even when every officer has signed.",
   },
   {
     id: "witness",
@@ -97,11 +97,31 @@ export const LAWS = [
   { n: "02", title: "Proof before money", body: "Someone at the site, who did not request the job, confirms the work arrived." },
   { n: "03", title: "No family on the invoice", body: "A director or a bank account tied to staff freezes the vendor." },
   { n: "04", title: "Splits are one bill", body: "Invoices parked just under the chairman line are added together." },
+  {
+    n: "05",
+    title: "Officers are one hand",
+    body: "The top officials can all sign. Those signatures are still one signature. Only the owner releases an officer’s bill.",
+  },
 ];
+
+export const OFFICERS: { name: string; seat: string }[] = [
+  { name: "Chinedu Okoro", seat: "Procurement" },
+  { name: "Amaka Briggs", seat: "Finance" },
+  { name: "Tunde Bakare", seat: "Site" },
+  { name: "Bisi Adeniran", seat: "Operations" },
+  { name: "Hauwa Sule", seat: "Administration" },
+  { name: "Emeka Nwosu", seat: "Engineering" },
+  { name: "Kunle Danjuma", seat: "General manager" },
+];
+
+export function isOfficer(name: string): boolean {
+  return OFFICERS.some((officer) => officer.name === name);
+}
 
 const KIN: Record<string, string> = {
   creekline: "Director Ifeanyi Okoro is the brother-in-law of Chinedu Okoro, who requested the payment.",
   deltafoam: "Director Ifeanyi Okoro also owns Creekline. He is Chinedu Okoro’s brother-in-law.",
+  bunkers: "Director Samuel Briggs shares a family name with Amaka Briggs, the finance controller. She sits on the officer ring that would release this.",
 };
 
 export const VENDORS: Vendor[] = [
@@ -367,6 +387,20 @@ export const PAYMENTS: Payment[] = [
     splitGroup: null,
     date: "2026-11-09",
   },
+  {
+    id: "NK-0144",
+    vendorId: "diesel",
+    amount: 750_000,
+    purpose: "Hose and clamps, Eleme stores",
+    requestedBy: "Ngozi Eze",
+    site: "Eleme flow station",
+    po: "PO-9301",
+    poAmount: 750_000,
+    invoice: "ED-102",
+    needsField: true,
+    splitGroup: null,
+    date: "2026-11-10",
+  },
 ];
 
 export const HISTORY = [
@@ -383,7 +417,7 @@ const SEED_AUDIT: Audit[] = [
   { id: "a2", at: "2025-03-04", actor: "Mavren", text: "Froze Creekline Haulage and DeltaFoam Supplies. One account, one family.", tone: "alert" },
   { id: "a3", at: "2025-03-12", actor: "Mavren", text: "Harborlight Technical failed its TIN check.", tone: "mute" },
   { id: "a4", at: "2025-04-02", actor: "Chairman", text: "Two-key rule on. Chairman line set at ₦50,000,000.", tone: "ok" },
-  { id: "a5", at: "2026-11-09", actor: "Mavren", text: "Eleven invoices entered the queue. Hard stops hit before anyone could release.", tone: "alert" },
+  { id: "a5", at: "2026-11-09", actor: "Mavren", text: "Twelve invoices entered the queue. An officer’s bill cannot be released by another officer.", tone: "alert" },
 ];
 
 const SEED_REPORTS: Report[] = [
@@ -404,6 +438,7 @@ export function initialLedger(): Ledger {
     proofs: {
       "PW-0901": { at: "2026-11-08", by: "Tunde Bakare" },
       "PW-0902": { at: "2026-11-08", by: "Tunde Bakare" },
+      "SC-3302": { at: "2026-11-09", by: "Ibrahim Musa" },
     },
     reports: SEED_REPORTS.map((r) => ({ ...r })),
     audit: SEED_AUDIT.map((a) => ({ ...a })),
@@ -554,10 +589,43 @@ export function flagsFor(p: Payment, ledger: Ledger): Flag[] {
       });
     }
   }
+  const ring = ringFlag(p, ledger);
+  if (ring) flags.push(ring);
   return flags;
 }
 
-export type Status = "released" | "rejected" | "hard" | "needs-proof" | "needs-chairman" | "ready";
+function ringFlag(p: Payment, ledger: Ledger): Flag | null {
+  if (!isOfficer(p.requestedBy)) return null;
+  const proof = ledger.proofs[p.id];
+  const names = [p.requestedBy];
+  if (proof && isOfficer(proof.by) && proof.by !== p.requestedBy) names.push(proof.by);
+  if (names.length >= 2) {
+    return {
+      code: "ring",
+      severity: "hard",
+      title: "Officers signed this together",
+      detail: `${names.join(" and ")} are both on this bill. The rest of the officers can sign it too. That is still one hand. Only the owner releases it.`,
+    };
+  }
+  const signedBothWays = PAYMENTS.some(
+    (other) =>
+      other.id !== p.id &&
+      isOfficer(other.requestedBy) &&
+      other.requestedBy !== p.requestedBy &&
+      ledger.proofs[other.id]?.by === p.requestedBy,
+  );
+  if (signedBothWays) {
+    return {
+      code: "ring",
+      severity: "hard",
+      title: "This officer is signing both ways",
+      detail: `${p.requestedBy} has a bill in the queue and has also confirmed another officer’s bill. The ring is closing. Only the owner can release it.`,
+    };
+  }
+  return null;
+}
+
+export type Status = "released" | "rejected" | "hard" | "needs-proof" | "needs-owner" | "needs-chairman" | "ready";
 
 export function statusOf(p: Payment, ledger: Ledger): Status {
   if (ledger.released[p.id]) return "released";
@@ -565,6 +633,7 @@ export function statusOf(p: Payment, ledger: Ledger): Status {
   const flags = flagsFor(p, ledger);
   if (flags.some((f) => f.severity === "hard")) return "hard";
   if (flags.some((f) => f.severity === "proof")) return "needs-proof";
+  if (isOfficer(p.requestedBy)) return "needs-owner";
   if (p.amount >= ledger.line) return "needs-chairman";
   return "ready";
 }
@@ -575,6 +644,9 @@ export function releaseBlock(p: Payment, ledger: Ledger): string | null {
   if (role === "procurement") return "Procurement cannot release money. A different seat holds the second key.";
   if (role === "site" || role === "witness") return "This seat does not release money.";
   if (p.requestedBy === "Amaka Briggs" && role === "finance") return "You requested this. Someone else must release it.";
+  if (isOfficer(p.requestedBy) && role !== "chairman") {
+    return `${p.requestedBy} is an officer. The other officers can all sign beside them. That is still one hand. Only the owner releases this.`;
+  }
   const flags = flagsFor(p, ledger);
   const hard = flags.some((f) => f.severity === "hard");
   if (hard && role !== "chairman") return "Hard stop. Only the chairman can override, and the override is kept.";
@@ -628,6 +700,7 @@ export function statusLabel(s: Status): string {
   if (s === "rejected") return "Refused";
   if (s === "hard") return "Hard stop";
   if (s === "needs-proof") return "Needs proof";
+  if (s === "needs-owner") return "Needs the owner";
   if (s === "needs-chairman") return "Needs chairman";
   return "Ready for second key";
 }

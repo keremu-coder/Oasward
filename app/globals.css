@@ -188,6 +188,29 @@ a { color: inherit; }
   border-color: var(--ink);
 }
 .actions button.warn { background: var(--alert); color: white; border-color: var(--alert); }
+.counter {
+  flex: 1 1 100%;
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: white;
+}
+.chain { list-style: none; margin: 12px 0 0; padding: 0; }
+.chain li { display: grid; grid-template-columns: 14px 1fr; gap: 10px; padding: 7px 0; }
+.chain i {
+  width: 10px;
+  height: 10px;
+  margin-top: 5px;
+  border-radius: 50%;
+  background: var(--line);
+}
+.chain strong { display: block; font-size: 14px; }
+.chain span { color: var(--ink-soft); font-size: 14px; }
+.chain .done i { background: var(--ok); }
+.chain .broken i { background: var(--alert); }
+.chain .paper i { background: var(--brass); }
+.chain .waiting i { background: transparent; box-shadow: inset 0 0 0 2px var(--ink); }
 textarea {
   width: 100%;
   min-height: 88px;

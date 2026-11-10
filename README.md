@@ -4,15 +4,21 @@ Mavren holds a payment until a second person, who did not request it, can see th
 
 One officer cannot raise a contractor and pay that contractor.
 
-## The four rules
+## The rules
 
 1. **Two different hands.** The person who requests a payment cannot release it.
-2. **Proof before money.** Someone at the site, who did not request the job, confirms the work arrived.
+2. **Proof before money.** Someone who is not an officer counts what arrived. An officer’s signature on the yard book is paper.
 3. **No family on the invoice.** A director or a bank account tied to staff freezes the vendor. A shared account freezes every company on it.
 4. **Splits are one bill.** Invoices parked just under the approval line are added together.
 5. **Officers are one hand.** The top officials can all sign. Those signatures are still one signature. Only the owner releases an officer’s bill. A junior’s bill, once proved, can still be released by finance.
 
-A hard stop can be overridden only by the chairman. The override stays in the record. A witness note stores no name. Only the chairman can read it.
+A hard stop can be overridden only by the owner. The override stays in the record. A witness note stores no name. Only the owner can read it.
+
+## The channel
+
+Most of the theft in a yard does not happen on a camera. It happens on paper: a request, a gate book, an invoice, and six officers signing each other. Mavren breaks that chain. Each bill has to pass a real order, a count by someone who is not an officer, a vendor that is not tied to staff, and the owner. Officer signatures are kept. They do not close the chain.
+
+Mavren is not a camera, and it does not file a report to a bank. It stops the paper inside the company before the money moves.
 
 ## This build
 

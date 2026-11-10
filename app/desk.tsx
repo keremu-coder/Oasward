@@ -12,8 +12,10 @@ import {
   STORE_KEY,
   VENDORS,
   bandLabel,
+  chainFor,
   confirmBlock,
   flagsFor,
+  isOfficer,
   loadLedger,
   maskAccount,
   naira,
@@ -32,7 +34,7 @@ import {
   type Role,
 } from "@/lib/ledger";
 
-type View = "desk" | "holds" | "vendors" | "record";
+type View = "desk" | "channel" | "holds" | "vendors" | "record";
 type Filter = "open" | "hard" | "proof" | "owner" | "ready" | "decided";
 
 export default function Desk() {
@@ -42,6 +44,7 @@ export default function Desk() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [reason, setReason] = useState("");
+  const [counter, setCounter] = useState("");
   const [note, setNote] = useState("");
 
   useEffect(() => {
@@ -172,25 +175,33 @@ export default function Desk() {
       setNotice(block);
       return;
     }
-    const by = ledger.role === "site" ? "Tunde Bakare" : "Chairman, second supervisor";
+    const by = counter.trim();
+    if (by.length < 3) {
+      setNotice("Name the person who counted the goods. A blank line is paper.");
+      return;
+    }
     const stamp = todayStamp();
+    const paper = by === payment.requestedBy || isOfficer(by);
     update(
       {
         ...ledger,
-        proofs: { ...ledger.proofs, [id]: { at: stamp, by } },
+        proofs: { ...ledger.proofs, [id]: { at: stamp, by, enteredBy: ledger.role } },
         audit: [
           {
             id: `proof-${id}-${stamp}`,
             at: stamp,
-            actor: by,
-            text: `${by} confirmed ${id} arrived at ${payment.site}.`,
-            tone: "ok",
+            actor: roleById(ledger.role).label,
+            text: paper
+              ? `${by} signed the yard book for ${id}. Filed as paper. It does not count the goods.`
+              : `${by} counted ${id} at ${payment.site}. Entered by ${roleById(ledger.role).label}.`,
+            tone: paper ? "alert" : "ok",
           },
           ...ledger.audit,
         ],
       },
-      `${id} confirmed at ${payment.site}.`,
+      paper ? `${id} filed as paper. An officer’s name does not count the goods.` : `${id} counted at ${payment.site}. The money still follows the chain.`,
     );
+    setCounter("");
   }
 
   function speak() {
@@ -272,6 +283,7 @@ export default function Desk() {
         {(
           [
             ["desk", "Desk"],
+            ["channel", "Channel"],
             ["holds", "Holds"],
             ["vendors", "Vendors"],
             ["record", "Record"],
@@ -294,6 +306,8 @@ export default function Desk() {
           onLine={setLine}
         />
       ) : null}
+
+      {view === "channel" ? <ChannelView ledger={ledger} /> : null}
 
       {view === "holds" ? (
         <>
@@ -321,8 +335,10 @@ export default function Desk() {
                 ledger={ledger}
                 open={openId === payment.id}
                 reason={reason}
+                counter={counter}
                 onToggle={() => setOpenId(openId === payment.id ? null : payment.id)}
                 onReason={setReason}
+                onCounter={setCounter}
                 onRelease={() => release(payment.id)}
                 onRefuse={() => refuse(payment.id)}
                 onConfirm={() => confirm(payment.id)}
@@ -477,8 +493,10 @@ function HoldCard({
   ledger,
   open,
   reason,
+  counter,
   onToggle,
   onReason,
+  onCounter,
   onRelease,
   onRefuse,
   onConfirm,
@@ -487,8 +505,10 @@ function HoldCard({
   ledger: Ledger;
   open: boolean;
   reason: string;
+  counter: string;
   onToggle: () => void;
   onReason: (value: string) => void;
+  onCounter: (value: string) => void;
   onRelease: () => void;
   onRefuse: () => void;
   onConfirm: () => void;
@@ -555,16 +575,68 @@ function HoldCard({
             <button type="button" className="warn" onClick={onRefuse}>
               Refuse
             </button>
-            {payment.needsField && !ledger.proofs[payment.id] ? (
-              <button type="button" onClick={onConfirm} disabled={Boolean(proofBlock)}>
-                Confirm arrival
-              </button>
+            {payment.needsField && proofBlock !== "Already counted by someone who is not an officer." ? (
+              <>
+                <input
+                  className="counter"
+                  value={counter}
+                  onChange={(event) => onCounter(event.target.value)}
+                  placeholder="Who counted the goods"
+                  aria-label="Who counted the goods"
+                />
+                <button type="button" onClick={onConfirm} disabled={Boolean(proofBlock)}>
+                  File the gate
+                </button>
+              </>
             ) : null}
           </div>
-          {proofBlock && payment.needsField && !ledger.proofs[payment.id] ? <p className="muted">{proofBlock}</p> : null}
+          {proofBlock && payment.needsField ? <p className="muted">{proofBlock}</p> : null}
         </div>
       ) : null}
     </article>
+  );
+}
+
+function ChannelView({ ledger }: { ledger: Ledger }) {
+  const rows = PAYMENTS.filter((payment) => {
+    const status = statusOf(payment, ledger);
+    return status !== "released" && status !== "rejected";
+  });
+  return (
+    <>
+      <p className="seat-copy">
+        A camera watches the yard. It cannot read a paper bill, and it cannot tell an empty truck from a full one. This channel is the bill. A link that is only an officer’s signature stays open. Money does not move until the owner closes it.
+      </p>
+      <div className="list">
+        {rows.map((payment) => {
+          const links = chainFor(payment, ledger);
+          return (
+            <article key={payment.id} className="hold">
+              <div className="hold-head">
+                <div>
+                  <h3>
+                    {payment.id} · {vendorById(payment.vendorId).name}
+                  </h3>
+                  <p className="muted">{payment.purpose}</p>
+                </div>
+                <div className="amount">{naira(payment.amount)}</div>
+              </div>
+              <ol className="chain">
+                {links.map((link) => (
+                  <li key={link.id} className={link.state}>
+                    <i />
+                    <div>
+                      <strong>{link.label}</strong>
+                      <span>{link.detail}</span>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            </article>
+          );
+        })}
+      </div>
+    </>
   );
 }
 

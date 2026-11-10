@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  chainFor,
   confirmBlock,
   flagsFor,
   initialLedger,
@@ -80,9 +81,28 @@ test("a junior bill can still be finished by finance once it is proved", () => {
 
 test("site cannot confirm a job they requested", () => {
   const site = { ...initialLedger(), role: "site" as const };
-  assert.match(confirmBlock(paymentById("ED-4411"), site) ?? "", /Another supervisor/);
+  assert.match(confirmBlock(paymentById("ED-4411"), site) ?? "", /Another person/);
   assert.equal(confirmBlock(paymentById("NK-0144"), site), null);
   assert.match(confirmBlock(paymentById("NK-0144"), { ...site, role: "finance" }) ?? "", /Only the site/);
+});
+
+test("an officer’s yard signature is paper, not a count", () => {
+  const ledger = initialLedger();
+  const chain = chainFor(paymentById("PW-0901"), ledger);
+  const gate = chain.find((link) => link.id === "gate");
+  assert.equal(gate?.state, "paper");
+  assert.ok(flagsFor(paymentById("PW-0901"), ledger).some((flag) => flag.code === "paper"));
+  const site = { ...ledger, role: "site" as const };
+  assert.match(confirmBlock(paymentById("PW-0901"), site) ?? "", /Only the owner/);
+  assert.equal(confirmBlock(paymentById("PW-0901"), ledger), null);
+});
+
+test("a junior at the gate closes that link and still leaves the owner", () => {
+  const ledger = initialLedger();
+  const chain = chainFor(paymentById("SC-3302"), ledger);
+  assert.equal(chain.find((link) => link.id === "gate")?.state, "done");
+  assert.equal(chain.find((link) => link.id === "owner")?.state, "waiting");
+  assert.equal(chain.find((link) => link.id === "officers")?.state, "paper");
 });
 
 test("procurement cannot release", () => {

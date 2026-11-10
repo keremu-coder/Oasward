@@ -40,7 +40,7 @@ export type Payment = {
   date: string;
 };
 
-export type Proof = { at: string; by: string };
+export type Proof = { at: string; by: string; enteredBy?: Role | "sample" };
 export type Decision = { at: string; by: Role; override: boolean; reason: string };
 export type Audit = { id: string; at: string; actor: string; text: string; tone: "alert" | "ok" | "mute" };
 export type Report = { id: string; at: string; body: string; receipt: string };
@@ -57,7 +57,7 @@ export type Ledger = {
 
 export const LINES = [20_000_000, 50_000_000, 100_000_000] as const;
 export const SAMPLE_GONE = 10_400_000_000;
-export const STORE_KEY = "mavren.ledger.v2";
+export const STORE_KEY = "mavren.ledger.v3";
 
 export const ROLES: { id: Role; label: string; person: string; limit: string }[] = [
   {
@@ -94,7 +94,7 @@ export const ROLES: { id: Role; label: string; person: string; limit: string }[]
 
 export const LAWS = [
   { n: "01", title: "Two different hands", body: "The person who requests a payment cannot be the person who releases it." },
-  { n: "02", title: "Proof before money", body: "Someone at the site, who did not request the job, confirms the work arrived." },
+  { n: "02", title: "Proof before money", body: "Someone who is not an officer counts what arrived. An officer’s signature on the yard book is paper." },
   { n: "03", title: "No family on the invoice", body: "A director or a bank account tied to staff freezes the vendor." },
   { n: "04", title: "Splits are one bill", body: "Invoices parked just under the chairman line are added together." },
   {
@@ -580,12 +580,14 @@ export function flagsFor(p: Payment, ledger: Ledger): Flag[] {
         title: "No field proof",
         detail: `${p.site} has not confirmed that this arrived.`,
       });
-    } else if (proof.by === p.requestedBy) {
+    } else if (isOfficer(proof.by) || proof.by === p.requestedBy) {
       flags.push({
-        code: "self",
+        code: "paper",
         severity: "hard",
-        title: "Requester confirmed their own job",
-        detail: `${proof.by} both asked for the money and signed the delivery.`,
+        title: "The gate is still paper",
+        detail: isOfficer(proof.by)
+        ? `${proof.by} signed the yard book. An officer’s signature is not a count of what arrived. A camera would see a truck. It would not see an empty one.`
+        : `${proof.by} both asked for the money and signed the count.`,
       });
     }
   }
@@ -657,14 +659,86 @@ export function releaseBlock(p: Payment, ledger: Ledger): string | null {
 }
 
 export function confirmBlock(p: Payment, ledger: Ledger): string | null {
-  if (!p.needsField) return "This payment does not need field proof.";
-  if (ledger.proofs[p.id]) return "Already confirmed.";
+  if (!p.needsField) return "This payment does not need a gate count.";
   if (ledger.released[p.id] || ledger.rejected[p.id]) return "Already decided.";
-  if (ledger.role !== "site" && ledger.role !== "chairman") return "Only the site can confirm arrival. The chairman can record a second supervisor.";
+  const proof = ledger.proofs[p.id];
+  const paper = Boolean(proof && (isOfficer(proof.by) || proof.by === p.requestedBy));
+  if (proof && !paper) return "Already counted by someone who is not an officer.";
+  if (ledger.role !== "site" && ledger.role !== "chairman") {
+    return "Only the site can file the yard book. Only the owner can replace an officer’s paper with a real count.";
+  }
+  if (ledger.role === "site" && paper) return "An officer already signed this paper. Only the owner can replace it with a real count.";
   if (ledger.role === "site" && p.requestedBy === "Tunde Bakare") {
-    return "You raised this request. Another supervisor has to confirm it.";
+    return "You raised this request. Another person has to count it.";
   }
   return null;
+}
+
+export type LinkState = "done" | "broken" | "paper" | "waiting";
+
+export type ChainLink = { id: string; label: string; state: LinkState; detail: string };
+
+export function chainFor(p: Payment, ledger: Ledger): ChainLink[] {
+  const vendor = vendorById(p.vendorId);
+  const signals = vendorSignals(vendor);
+  const proof = ledger.proofs[p.id];
+  const paperGate = Boolean(proof && (isOfficer(proof.by) || proof.by === p.requestedBy));
+  const realGate = Boolean(proof && !paperGate);
+  const orderBroken = !p.po || (p.poAmount != null && Math.abs(p.amount - p.poAmount) / p.poAmount > 0.02);
+  return [
+    {
+      id: "raise",
+      label: "Raised",
+      state: "done",
+      detail: `${p.requestedBy}${isOfficer(p.requestedBy) ? ", an officer," : ""} asked for this.`,
+    },
+    {
+      id: "order",
+      label: "Ordered",
+      state: orderBroken ? "broken" : "done",
+      detail: !p.po
+        ? "No purchase order. The paper invoice arrived with nothing behind it."
+        : orderBroken
+          ? `The order was ${nairaFull(p.poAmount ?? 0)}. The invoice is ${nairaFull(p.amount)}.`
+          : `${p.po} matches the invoice.`,
+    },
+    {
+      id: "gate",
+      label: "Counted at the gate",
+      state: realGate ? "done" : paperGate ? "paper" : "broken",
+      detail: realGate
+        ? `${proof?.by} counted it at ${p.site}. That person is not an officer.`
+        : paperGate
+          ? `${proof?.by} signed the paper at ${p.site}. That is not a count.`
+          : `Nothing at ${p.site} has been counted by someone outside the ring.`,
+    },
+    {
+      id: "vendor",
+      label: "A real company",
+      state: signals.band === "cleared" ? "done" : "broken",
+      detail: signals.lines[0] ?? "",
+    },
+    {
+      id: "officers",
+      label: "Officer signatures",
+      state: isOfficer(p.requestedBy) ? "paper" : "done",
+      detail: isOfficer(p.requestedBy)
+        ? "The officers can all sign. Those signatures are one hand. They do not close the chain."
+        : "A junior raised this. No officer’s signature is standing in for the payment.",
+    },
+    {
+      id: "owner",
+      label: "Owner",
+      state: ledger.released[p.id] ? "done" : ledger.rejected[p.id] ? "broken" : "waiting",
+      detail: ledger.released[p.id]
+        ? "The owner released it. The chain closed here, not on paper."
+        : ledger.rejected[p.id]
+          ? "Refused. The money stays."
+          : isOfficer(p.requestedBy)
+            ? "The chain stops here until the owner sees it."
+            : "Finance can close a junior bill only after the gate is a real count.",
+    },
+  ];
 }
 
 export function totals(ledger: Ledger) {

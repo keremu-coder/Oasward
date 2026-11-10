@@ -20,6 +20,10 @@ Most of the theft in a yard does not happen on a camera. It happens on paper: a 
 
 Mavren is not a camera, and it does not file a report to a bank. It stops the paper inside the company before the money moves.
 
+Offshore, loading, electrical, people, cleaning, and the yard use that same door. The owner does not learn a new system for each department. In the morning he sees one list, in plain sentences. Red means do not pay. He presses Pay or No.
+
+A worker’s performance, on this door, is not a score. It is whether the work the company paid for arrived. A name on a cleaning roster with no count at the gate is the same problem as a fake haulage invoice.
+
 ## This build
 
 The ledger in the app is a sample for Bonny Reach Energy. It is not a bank connection, and it is not a live set of books. Release, refusal, field confirmation, and witness notes stay in the browser you open.

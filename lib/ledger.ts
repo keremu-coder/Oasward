@@ -122,6 +122,7 @@ const KIN: Record<string, string> = {
   creekline: "Director Ifeanyi Okoro is the brother-in-law of Chinedu Okoro, who requested the payment.",
   deltafoam: "Director Ifeanyi Okoro also owns Creekline. He is Chinedu Okoro’s brother-in-law.",
   bunkers: "Director Samuel Briggs shares a family name with Amaka Briggs, the finance controller. She sits on the officer ring that would release this.",
+  swifthands: "Director Sadiq Sule is the brother of Hauwa Sule, who runs administration and raised this payroll.",
 };
 
 export const VENDORS: Vendor[] = [
@@ -229,6 +230,36 @@ export const VENDORS: Vendor[] = [
     accountNumber: "7782100455",
     directors: "Cooperative — three named officers, none on staff",
     historicalPaid: 120_000_000,
+  },
+  {
+    id: "swifthands",
+    name: "Swift Hands Labour Ltd",
+    cac: "RC 2011440",
+    tin: "23310018-0001",
+    tinValid: true,
+    incorporated: "4 Aug 2024",
+    firstPaid: "19 Aug 2024",
+    shelf: true,
+    bank: "Opay",
+    accountName: "Sadiq Sule",
+    accountNumber: "9011442201",
+    directors: "Sadiq Sule",
+    historicalPaid: 640_000_000,
+  },
+  {
+    id: "brightmop",
+    name: "Brightmop Services Ltd",
+    cac: "RC 388210",
+    tin: "10028841-0001",
+    tinValid: true,
+    incorporated: "2 May 2011",
+    firstPaid: "14 Jul 2011",
+    shelf: false,
+    bank: "UBA",
+    accountName: "Brightmop Services Ltd",
+    accountNumber: "2100457781",
+    directors: "Mary Okon",
+    historicalPaid: 86_000_000,
   },
 ];
 
@@ -401,7 +432,86 @@ export const PAYMENTS: Payment[] = [
     splitGroup: null,
     date: "2026-11-10",
   },
+  {
+    id: "HR-220",
+    vendorId: "swifthands",
+    amount: 18_000_000,
+    purpose: "Casual labour, 86 names, Eleme and Bonny",
+    requestedBy: "Hauwa Sule",
+    site: "Eleme flow station",
+    po: null,
+    poAmount: null,
+    invoice: "SH-220",
+    needsField: true,
+    splitGroup: null,
+    date: "2026-11-10",
+  },
+  {
+    id: "CL-018",
+    vendorId: "brightmop",
+    amount: 3_200_000,
+    purpose: "Camp cleaning, Bonny, November",
+    requestedBy: "Kunle Danjuma",
+    site: "Bonny terminal",
+    po: "PO-9402",
+    poAmount: 3_200_000,
+    invoice: "BM-018",
+    needsField: true,
+    splitGroup: null,
+    date: "2026-11-10",
+  },
+  {
+    id: "EL-090",
+    vendorId: "primewell",
+    amount: 11_500_000,
+    purpose: "Generator rewind, Eleme power house",
+    requestedBy: "Emeka Nwosu",
+    site: "Eleme flow station",
+    po: "PO-9410",
+    poAmount: 11_500_000,
+    invoice: "PW-040",
+    needsField: true,
+    splitGroup: null,
+    date: "2026-11-10",
+  },
 ];
+
+export const DEPARTMENTS = ["Offshore", "Loading", "Electrical", "People", "Cleaning", "Yard"] as const;
+export type Department = (typeof DEPARTMENTS)[number];
+
+const DEPARTMENT_OF: Record<string, Department> = {
+  "HK-4418": "Offshore",
+  "HK-4419": "Loading",
+  "CK-2201": "Loading",
+  "CK-2208": "Offshore",
+  "DF-1184": "Yard",
+  "SC-3302": "People",
+  "BM-7740": "Offshore",
+  "PW-0901": "Yard",
+  "PW-0902": "Offshore",
+  "ED-4410": "Electrical",
+  "ED-4411": "People",
+  "NK-0144": "Loading",
+  "HR-220": "People",
+  "CL-018": "Cleaning",
+  "EL-090": "Electrical",
+};
+
+export function departmentOf(p: Payment): Department {
+  return DEPARTMENT_OF[p.id] ?? "Yard";
+}
+
+export function plainLine(p: Payment, ledger: Ledger): string {
+  const dept = departmentOf(p);
+  const money = naira(p.amount);
+  const hard = flagsFor(p, ledger).find((flag) => flag.severity === "hard");
+  if (hard) return `${dept}. ${money}. ${hard.title}.`;
+  const status = statusOf(p, ledger);
+  if (status === "needs-proof") return `${dept}. ${money}. Nobody outside the bosses has counted this.`;
+  if (status === "needs-owner") return `${dept}. ${money}. The bosses signed it. Only you can pay it.`;
+  if (status === "ready") return `${dept}. ${money}. A junior bill. Finance can pay it.`;
+  return `${dept}. ${money}. ${statusLabel(status)}.`;
+}
 
 export const HISTORY = [
   { q: "Q3 24", left: 2100, held: 0 },
@@ -417,7 +527,7 @@ const SEED_AUDIT: Audit[] = [
   { id: "a2", at: "2025-03-04", actor: "Mavren", text: "Froze Creekline Haulage and DeltaFoam Supplies. One account, one family.", tone: "alert" },
   { id: "a3", at: "2025-03-12", actor: "Mavren", text: "Harborlight Technical failed its TIN check.", tone: "mute" },
   { id: "a4", at: "2025-04-02", actor: "Chairman", text: "Two-key rule on. Chairman line set at ₦50,000,000.", tone: "ok" },
-  { id: "a5", at: "2026-11-09", actor: "Mavren", text: "Twelve invoices entered the queue. An officer’s bill cannot be released by another officer.", tone: "alert" },
+  { id: "a5", at: "2026-11-09", actor: "Mavren", text: "Fifteen bills entered the queue, from every department. An officer’s bill cannot be released by another officer.", tone: "alert" },
 ];
 
 const SEED_REPORTS: Report[] = [

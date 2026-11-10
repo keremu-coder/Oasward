@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import {
+  DEPARTMENTS,
   HISTORY,
   LAWS,
   LINES,
@@ -21,6 +22,7 @@ import {
   naira,
   nairaFull,
   paymentById,
+  plainLine,
   releaseBlock,
   roleById,
   statusLabel,
@@ -29,12 +31,14 @@ import {
   totals,
   vendorById,
   vendorSignals,
+  departmentOf,
+  type Department,
   type Ledger,
   type Payment,
   type Role,
 } from "@/lib/ledger";
 
-type View = "desk" | "channel" | "holds" | "vendors" | "record";
+type View = "today" | "departments" | "desk" | "channel" | "holds" | "vendors" | "record";
 type Filter = "open" | "hard" | "proof" | "owner" | "ready" | "decided";
 
 export default function Desk() {
@@ -48,7 +52,9 @@ export default function Desk() {
   const [note, setNote] = useState("");
 
   useEffect(() => {
-    setLedger(loadLedger(window.localStorage.getItem(STORE_KEY)));
+    const loaded = loadLedger(window.localStorage.getItem(STORE_KEY));
+    setLedger(loaded);
+    if (loaded.role === "chairman") setView("today");
   }, []);
 
   useEffect(() => {
@@ -68,6 +74,8 @@ export default function Desk() {
     if (!ledger) return;
     setLedger({ ...ledger, role });
     setNotice(null);
+    if (role === "chairman") setView("today");
+    else if (view === "today" || view === "departments") setView("holds");
     if (role === "witness") setView("record");
   }
 
@@ -272,22 +280,29 @@ export default function Desk() {
       </header>
 
       <section className="hero">
-        <p className="kicker">Held until a second key</p>
+        <p className="kicker">{ledger.role === "chairman" ? "Money that has not left" : "Held until a second key"}</p>
         <h2>{nairaFull(figures.held)}</h2>
         <p>
-          {seat.person}. {seat.limit}
+          {ledger.role === "chairman"
+            ? "One door for every department. You say yes or no."
+            : `${seat.person}. ${seat.limit}`}
         </p>
       </section>
 
       <nav className="nav" aria-label="Sections">
-        {(
-          [
-            ["desk", "Desk"],
-            ["channel", "Channel"],
-            ["holds", "Holds"],
-            ["vendors", "Vendors"],
-            ["record", "Record"],
-          ] as const
+        {(ledger.role === "chairman"
+          ? ([
+              ["today", "Today"],
+              ["departments", "Departments"],
+              ["holds", "Bills"],
+              ["record", "Notes"],
+            ] as const)
+          : ([
+              ["holds", "Bills"],
+              ["channel", "Channel"],
+              ["vendors", "Vendors"],
+              ["record", "Record"],
+            ] as const)
         ).map(([id, label]) => (
           <button key={id} type="button" aria-current={view === id ? "page" : undefined} onClick={() => setView(id)}>
             {label}
@@ -296,6 +311,26 @@ export default function Desk() {
       </nav>
 
       {notice ? <p className="notice">{notice}</p> : null}
+
+      {view === "today" ? (
+        <TodayView
+          ledger={ledger}
+          onOpen={(id) => {
+            setOpenId(id);
+            setView("holds");
+          }}
+        />
+      ) : null}
+
+      {view === "departments" ? (
+        <DepartmentsView
+          ledger={ledger}
+          onOpen={(id) => {
+            setOpenId(id);
+            setView("holds");
+          }}
+        />
+      ) : null}
 
       {view === "desk" ? (
         <DeskView
@@ -366,6 +401,66 @@ function matches(payment: Payment, ledger: Ledger, filter: Filter): boolean {
   if (filter === "owner") return status === "needs-owner";
   if (filter === "ready") return status === "ready" || status === "needs-chairman";
   return status === "released" || status === "rejected";
+}
+
+function TodayView({ ledger, onOpen }: { ledger: Ledger; onOpen: (id: string) => void }) {
+  const open = PAYMENTS.filter((payment) => {
+    const status = statusOf(payment, ledger);
+    return status === "hard" || status === "needs-owner";
+  });
+  const waiting = PAYMENTS.filter((payment) => statusOf(payment, ledger) === "needs-proof").length;
+  return (
+    <>
+      <ol className="steps">
+        <li>Every department sends its bills here. Paper does not pay.</li>
+        <li>Red means do not pay.</li>
+        <li>You only press Pay or No.</li>
+      </ol>
+      <div className="list">
+        {open.map((payment) => (
+          <button key={payment.id} type="button" className="pile" onClick={() => onOpen(payment.id)}>
+            {plainLine(payment, ledger)}
+          </button>
+        ))}
+      </div>
+      {waiting > 0 ? (
+        <p className="muted">
+          {waiting} more {waiting === 1 ? "is" : "are"} waiting for someone outside the bosses to count the work. Those cannot be paid yet.
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+function DepartmentsView({ ledger, onOpen }: { ledger: Ledger; onOpen: (id: string) => void }) {
+  const [dept, setDept] = useState<Department | "All">("All");
+  const rows = PAYMENTS.filter((payment) => {
+    const status = statusOf(payment, ledger);
+    if (status === "released" || status === "rejected") return false;
+    return dept === "All" || departmentOf(payment) === dept;
+  });
+  return (
+    <>
+      <p className="seat-copy">Offshore, loading, electrical, people, cleaning, and the yard use the same door. A worker’s performance, here, is simple. The work you paid for arrived, or it did not.</p>
+      <div className="chips">
+        <button type="button" aria-pressed={dept === "All"} onClick={() => setDept("All")}>
+          All
+        </button>
+        {DEPARTMENTS.map((name) => (
+          <button key={name} type="button" aria-pressed={dept === name} onClick={() => setDept(name)}>
+            {name}
+          </button>
+        ))}
+      </div>
+      <div className="list">
+        {rows.map((payment) => (
+          <button key={payment.id} type="button" className="pile" onClick={() => onOpen(payment.id)}>
+            {plainLine(payment, ledger)}
+          </button>
+        ))}
+      </div>
+    </>
+  );
 }
 
 function DeskView({

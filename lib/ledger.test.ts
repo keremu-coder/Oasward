@@ -3,10 +3,12 @@ import { test } from "node:test";
 import {
   chainFor,
   confirmBlock,
+  departmentOf,
   flagsFor,
   initialLedger,
   naira,
   paymentById,
+  plainLine,
   releaseBlock,
   statusOf,
   vendorSignals,
@@ -103,6 +105,18 @@ test("a junior at the gate closes that link and still leaves the owner", () => {
   assert.equal(chain.find((link) => link.id === "gate")?.state, "done");
   assert.equal(chain.find((link) => link.id === "owner")?.state, "waiting");
   assert.equal(chain.find((link) => link.id === "officers")?.state, "paper");
+});
+
+test("one sentence covers every department", () => {
+  const ledger = initialLedger();
+  assert.equal(departmentOf(paymentById("BM-7740")), "Offshore");
+  assert.equal(departmentOf(paymentById("EL-090")), "Electrical");
+  assert.equal(departmentOf(paymentById("HR-220")), "People");
+  assert.equal(departmentOf(paymentById("CL-018")), "Cleaning");
+  assert.equal(statusOf(paymentById("HR-220"), ledger), "hard");
+  assert.match(plainLine(paymentById("HR-220"), ledger), /^People\. /);
+  assert.match(plainLine(paymentById("CL-018"), ledger), /Nobody outside the bosses/);
+  assert.match(plainLine(paymentById("EL-090"), ledger), /^Electrical\. /);
 });
 
 test("procurement cannot release", () => {

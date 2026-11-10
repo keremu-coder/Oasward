@@ -94,7 +94,7 @@ export const ROLES: { id: Role; label: string; person: string; limit: string }[]
 
 export const LAWS = [
   { n: "01", title: "Two different hands", body: "The person who requests a payment cannot be the person who releases it." },
-  { n: "02", title: "Proof before money", body: "Someone who is not an officer counts what arrived. An officer’s signature on the yard book is paper." },
+  { n: "02", title: "Proof before money", body: "Someone who is not an officer counts what arrived. An officer’s signature on the yard book is paper. Pay does not invent a count." },
   { n: "03", title: "No family on the invoice", body: "A director or a bank account tied to staff freezes the vendor." },
   { n: "04", title: "Splits are one bill", body: "Invoices parked just under the chairman line are added together." },
   {
@@ -750,12 +750,23 @@ export function statusOf(p: Payment, ledger: Ledger): Status {
   return "ready";
 }
 
+export function hasRealCount(p: Payment, ledger: Ledger): boolean {
+  if (!p.needsField) return true;
+  const proof = ledger.proofs[p.id];
+  if (!proof) return false;
+  if (proof.by === p.requestedBy || isOfficer(proof.by)) return false;
+  return true;
+}
+
 export function releaseBlock(p: Payment, ledger: Ledger): string | null {
   if (ledger.released[p.id] || ledger.rejected[p.id]) return "Already decided.";
   const role = ledger.role;
   if (role === "procurement") return "Procurement cannot release money. A different seat holds the second key.";
   if (role === "site" || role === "witness") return "This seat does not release money.";
   if (p.requestedBy === "Amaka Briggs" && role === "finance") return "You requested this. Someone else must release it.";
+  if (!hasRealCount(p, ledger)) {
+    return "Nobody outside the bosses has counted this. Pay does not invent a count.";
+  }
   if (isOfficer(p.requestedBy) && role !== "chairman") {
     return `${p.requestedBy} is an officer. The other officers can all sign beside them. That is still one hand. Only the owner releases this.`;
   }
@@ -763,7 +774,6 @@ export function releaseBlock(p: Payment, ledger: Ledger): string | null {
   const hard = flags.some((f) => f.severity === "hard");
   if (hard && role !== "chairman") return "Hard stop. Only the chairman can override, and the override is kept.";
   if (hard && role === "chairman") return null;
-  if (flags.some((f) => f.severity === "proof")) return "Field proof is still missing.";
   if (p.amount >= ledger.line && role !== "chairman") return `Over ${nairaFull(ledger.line)}. This needs the chairman’s key.`;
   return null;
 }

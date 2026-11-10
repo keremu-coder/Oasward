@@ -665,7 +665,7 @@ function HoldCard({
           ) : null}
           <div className="actions">
             <button type="button" className="primary" onClick={onRelease} disabled={Boolean(block)}>
-              {flags.some((flag) => flag.severity === "hard") && ledger.role === "chairman" ? "Override and release" : "Release"}
+              {flags.some((flag) => flag.severity === "hard") && ledger.role === "chairman" && !block ? "Override and release" : "Release"}
             </button>
             <button type="button" className="warn" onClick={onRefuse}>
               Refuse

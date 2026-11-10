@@ -44,12 +44,18 @@ test("an invoice that does not match the order is a hard stop", () => {
   assert.ok(flags.some((flag) => flag.code === "drift"));
 });
 
-test("finance cannot release a hard stop, the chairman can", () => {
-  const finance = { ...initialLedger(), role: "finance" as const };
-  const chairman = initialLedger();
-  const payment = paymentById("CK-2201");
-  assert.match(releaseBlock(payment, finance) ?? "", /Only the owner/);
-  assert.equal(releaseBlock(payment, chairman), null);
+test("pay does not invent a count, even for the owner", () => {
+  const ledger = initialLedger();
+  const finance = { ...ledger, role: "finance" as const };
+  assert.match(releaseBlock(paymentById("CK-2201"), finance) ?? "", /does not invent a count/);
+  assert.match(releaseBlock(paymentById("CK-2201"), ledger) ?? "", /does not invent a count/);
+  assert.match(releaseBlock(paymentById("PW-0901"), ledger) ?? "", /does not invent a count/);
+  const counted = {
+    ...ledger,
+    proofs: { ...ledger.proofs, "CK-2201": { at: "2026-11-10", by: "Ibrahim Musa" } },
+  };
+  assert.equal(releaseBlock(paymentById("CK-2201"), counted), null);
+  assert.match(releaseBlock(paymentById("CK-2201"), { ...counted, role: "finance" }) ?? "", /Only the owner/);
 });
 
 test("an officer’s clean bill still waits for the owner", () => {
@@ -65,14 +71,14 @@ test("two officers on one bill do not make a second key", () => {
   const flags = flagsFor(paymentById("PW-0901"), ledger);
   assert.ok(flags.some((flag) => flag.code === "ring"));
   assert.equal(statusOf(paymentById("PW-0901"), ledger), "hard");
-  assert.match(releaseBlock(paymentById("PW-0901"), { ...ledger, role: "finance" }) ?? "", /Only the owner/);
-  assert.equal(releaseBlock(paymentById("PW-0901"), ledger), null);
+  assert.match(releaseBlock(paymentById("PW-0901"), { ...ledger, role: "finance" }) ?? "", /does not invent a count/);
+  assert.match(releaseBlock(paymentById("PW-0901"), ledger) ?? "", /does not invent a count/);
 });
 
 test("a junior bill can still be finished by finance once it is proved", () => {
   const ledger = initialLedger();
   assert.equal(statusOf(paymentById("NK-0144"), ledger), "needs-proof");
-  assert.match(releaseBlock(paymentById("NK-0144"), { ...ledger, role: "finance" }) ?? "", /Field proof/);
+  assert.match(releaseBlock(paymentById("NK-0144"), { ...ledger, role: "finance" }) ?? "", /does not invent a count/);
   const proved = {
     ...ledger,
     proofs: { ...ledger.proofs, "NK-0144": { at: "2026-11-10", by: "Ibrahim Musa" } },

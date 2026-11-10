@@ -14,6 +14,8 @@ One officer cannot raise a contractor and pay that contractor.
 
 A company an officer brings, which this company has never paid, is not quiet. The first bills wait for the owner. Not being on the family list is not the same as knowing the vendor.
 
+Small bills add up. When one vendor, or one department, crosses the owner's line in a week, the next bill is his, even if a junior raised it.
+
 A hard stop can be overridden only by the owner. The override stays in the record. A witness note stores no name. Only the owner can read it.
 
 ## The channel

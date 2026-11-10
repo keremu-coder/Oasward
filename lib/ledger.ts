@@ -503,6 +503,48 @@ export const PAYMENTS: Payment[] = [
     splitGroup: null,
     date: "2026-11-10",
   },
+  {
+    id: "DL-301",
+    vendorId: "diesel",
+    amount: 18_000_000,
+    purpose: "Diesel, Eleme tanks, Monday",
+    requestedBy: "Ngozi Eze",
+    site: "Eleme flow station",
+    po: "PO-9601",
+    poAmount: 18_000_000,
+    invoice: "ED-201",
+    needsField: true,
+    splitGroup: null,
+    date: "2026-11-11",
+  },
+  {
+    id: "DL-302",
+    vendorId: "diesel",
+    amount: 18_000_000,
+    purpose: "Diesel, Eleme tanks, Tuesday",
+    requestedBy: "Seyi Adamu",
+    site: "Eleme flow station",
+    po: "PO-9602",
+    poAmount: 18_000_000,
+    invoice: "ED-202",
+    needsField: true,
+    splitGroup: null,
+    date: "2026-11-12",
+  },
+  {
+    id: "DL-303",
+    vendorId: "diesel",
+    amount: 16_000_000,
+    purpose: "Diesel, Eleme tanks, Wednesday",
+    requestedBy: "Ngozi Eze",
+    site: "Eleme flow station",
+    po: "PO-9603",
+    poAmount: 16_000_000,
+    invoice: "ED-203",
+    needsField: true,
+    splitGroup: null,
+    date: "2026-11-13",
+  },
 ];
 
 export const DEPARTMENTS = ["Offshore", "Loading", "Electrical", "People", "Cleaning", "Yard"] as const;
@@ -525,10 +567,48 @@ const DEPARTMENT_OF: Record<string, Department> = {
   "CL-018": "Cleaning",
   "EL-090": "Electrical",
   "BL-014": "Offshore",
+  "DL-301": "Loading",
+  "DL-302": "Loading",
+  "DL-303": "Loading",
 };
 
 export function departmentOf(p: Payment): Department {
   return DEPARTMENT_OF[p.id] ?? "Yard";
+}
+
+function weekOf(date: string): string {
+  const [year, month, day] = date.split("-").map(Number);
+  const utc = new Date(Date.UTC(year, month - 1, day));
+  const weekday = utc.getUTCDay();
+  utc.setUTCDate(utc.getUTCDate() + (weekday === 0 ? -6 : 1 - weekday));
+  return utc.toISOString().slice(0, 10);
+}
+
+export function weekCeiling(p: Payment, ledger: Ledger): { over: boolean; kind: "vendor" | "department" | null; sum: number; count: number; name: string } {
+  const vendor = weekSide(p, ledger, "vendor");
+  if (vendor.over) return { over: true, kind: "vendor", sum: vendor.sum, count: vendor.count, name: vendorById(p.vendorId).name };
+  const department = weekSide(p, ledger, "department");
+  if (department.over) return { over: true, kind: "department", sum: department.sum, count: department.count, name: departmentOf(p) };
+  return { over: false, kind: null, sum: 0, count: 0, name: "" };
+}
+
+function weekSide(p: Payment, ledger: Ledger, kind: "vendor" | "department"): { over: boolean; sum: number; count: number } {
+  const week = weekOf(p.date);
+  const group = PAYMENTS.filter((other) => {
+    if (ledger.rejected[other.id]) return false;
+    if (weekOf(other.date) !== week) return false;
+    if (kind === "vendor") return other.vendorId === p.vendorId;
+    return departmentOf(other) === departmentOf(p);
+  }).sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+  let running = 0;
+  let over = false;
+  for (const item of group) {
+    const before = running;
+    running += item.amount;
+    if (item.id !== p.id || group.length < 2) continue;
+    if (before >= ledger.line || (before < ledger.line && running >= ledger.line)) over = true;
+  }
+  return { over, sum: running, count: group.length };
 }
 
 export function plainLine(p: Payment, ledger: Ledger): string {
@@ -557,7 +637,7 @@ const SEED_AUDIT: Audit[] = [
   { id: "a2", at: "2025-03-04", actor: "Mavren", text: "Froze Creekline Haulage and DeltaFoam Supplies. One account, one family.", tone: "alert" },
   { id: "a3", at: "2025-03-12", actor: "Mavren", text: "Harborlight Technical failed its TIN check.", tone: "mute" },
   { id: "a4", at: "2025-04-02", actor: "Chairman", text: "Two-key rule on. Chairman line set at ₦50,000,000.", tone: "ok" },
-  { id: "a5", at: "2026-11-09", actor: "Mavren", text: "Sixteen bills entered the queue, from every department. An officer’s bill cannot be released by another officer.", tone: "alert" },
+  { id: "a5", at: "2026-11-09", actor: "Mavren", text: "Nineteen bills entered the queue, from every department. An officer’s bill cannot be released by another officer.", tone: "alert" },
 ];
 
 const SEED_REPORTS: Report[] = [
@@ -580,6 +660,7 @@ export function initialLedger(): Ledger {
       "PW-0902": { at: "2026-11-08", by: "Tunde Bakare" },
       "SC-3302": { at: "2026-11-09", by: "Ibrahim Musa" },
       "BL-014": { at: "2026-11-10", by: "Ibrahim Musa" },
+      "DL-303": { at: "2026-11-13", by: "Ibrahim Musa" },
     },
     reports: SEED_REPORTS.map((r) => ({ ...r })),
     audit: SEED_AUDIT.map((a) => ({ ...a })),
@@ -749,6 +830,15 @@ export function flagsFor(p: Payment, ledger: Ledger): Flag[] {
   }
   const ring = ringFlag(p, ledger);
   if (ring) flags.push(ring);
+  const week = weekCeiling(p, ledger);
+  if (week.over) {
+    flags.push({
+      code: "week",
+      severity: "hard",
+      title: week.kind === "vendor" ? "This vendor's week is over the line" : "This department's week is over the line",
+      detail: `${week.name} is ${nairaFull(week.sum)} this week across ${week.count} bills. Each bill can sit under the line. The week does not. Only the owner releases this one.`,
+    });
+  }
   return flags;
 }
 

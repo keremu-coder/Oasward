@@ -14,6 +14,7 @@ import {
   statusOf,
   vendorSignals,
   vendorById,
+  weekCeiling,
 } from "./ledger";
 
 test("naira keeps the second digit under 100 million", () => {
@@ -140,6 +141,25 @@ test("a new company brought by an officer is not quiet", () => {
   const paid = { ...ledger, released: { "BL-014": { at: "2026-11-11", by: "chairman" as const, override: true, reason: "He saw it." } } };
   const second = { ...bill, id: "BL-015" };
   assert.equal(broughtFresh(second, paid), false);
+});
+
+test("small bills add up across the week", () => {
+  const ledger = initialLedger();
+  const early = paymentById("DL-301");
+  const late = paymentById("DL-303");
+  assert.equal(weekCeiling(early, ledger).over, false);
+  const lateWeek = weekCeiling(late, ledger);
+  assert.equal(lateWeek.over, true);
+  assert.equal(lateWeek.kind, "vendor");
+  assert.ok(flagsFor(late, ledger).some((flag) => flag.code === "week"));
+  assert.match(plainLine(late, ledger), /This vendor's week is over the line/);
+  assert.match(releaseBlock(late, { ...ledger, role: "finance" }) ?? "", /Hard stop/);
+  assert.equal(releaseBlock(late, ledger), null);
+  const countedEarly = {
+    ...ledger,
+    proofs: { ...ledger.proofs, "DL-301": { at: "2026-11-11", by: "Ibrahim Musa" } },
+  };
+  assert.equal(releaseBlock(early, { ...countedEarly, role: "finance" }), null);
 });
 
 test("procurement cannot release", () => {

@@ -1,0 +1,670 @@
+export type Role = "chairman" | "finance" | "procurement" | "site" | "witness";
+
+export type Severity = "hard" | "proof";
+
+export type Flag = {
+  code: string;
+  title: string;
+  detail: string;
+  severity: Severity;
+};
+
+export type Vendor = {
+  id: string;
+  name: string;
+  cac: string;
+  tin: string;
+  tinValid: boolean;
+  incorporated: string;
+  firstPaid: string;
+  shelf: boolean;
+  bank: string;
+  accountName: string;
+  accountNumber: string;
+  directors: string;
+  historicalPaid: number;
+};
+
+export type Payment = {
+  id: string;
+  vendorId: string;
+  amount: number;
+  purpose: string;
+  requestedBy: string;
+  site: string;
+  po: string | null;
+  poAmount: number | null;
+  invoice: string;
+  needsField: boolean;
+  splitGroup: string | null;
+  date: string;
+};
+
+export type Proof = { at: string; by: string };
+export type Decision = { at: string; by: Role; override: boolean; reason: string };
+export type Audit = { id: string; at: string; actor: string; text: string; tone: "alert" | "ok" | "mute" };
+export type Report = { id: string; at: string; body: string; receipt: string };
+
+export type Ledger = {
+  role: Role;
+  line: number;
+  released: Record<string, Decision>;
+  rejected: Record<string, Decision>;
+  proofs: Record<string, Proof>;
+  reports: Report[];
+  audit: Audit[];
+};
+
+export const LINES = [20_000_000, 50_000_000, 100_000_000] as const;
+export const SAMPLE_GONE = 10_400_000_000;
+export const STORE_KEY = "mavren.ledger.v1";
+
+export const ROLES: { id: Role; label: string; person: string; limit: string }[] = [
+  {
+    id: "chairman",
+    label: "Chairman",
+    person: "Chairman",
+    limit: "You see every hold, every override, and every witness note. An override stays in the record.",
+  },
+  {
+    id: "finance",
+    label: "Finance",
+    person: "Amaka Briggs, finance controller",
+    limit: "Second key, up to the chairman line. You cannot clear a hard stop, and you cannot read witness notes.",
+  },
+  {
+    id: "procurement",
+    label: "Procurement",
+    person: "Chinedu Okoro, head of procurement",
+    limit: "You can request. You cannot release. Vendors tied to your family stay frozen.",
+  },
+  {
+    id: "site",
+    label: "Site",
+    person: "Tunde Bakare, Eleme and Trans Amadi",
+    limit: "You confirm what arrived. You cannot move money, and you cannot confirm your own request.",
+  },
+  {
+    id: "witness",
+    label: "Witness",
+    person: "Unnamed worker",
+    limit: "You can speak. No name is stored. Only the chairman reads the note.",
+  },
+];
+
+export const LAWS = [
+  { n: "01", title: "Two different hands", body: "The person who requests a payment cannot be the person who releases it." },
+  { n: "02", title: "Proof before money", body: "Someone at the site, who did not request the job, confirms the work arrived." },
+  { n: "03", title: "No family on the invoice", body: "A director or a bank account tied to staff freezes the vendor." },
+  { n: "04", title: "Splits are one bill", body: "Invoices parked just under the chairman line are added together." },
+];
+
+const KIN: Record<string, string> = {
+  creekline: "Director Ifeanyi Okoro is the brother-in-law of Chinedu Okoro, who requested the payment.",
+  deltafoam: "Director Ifeanyi Okoro also owns Creekline. He is Chinedu Okoro’s brother-in-law.",
+};
+
+export const VENDORS: Vendor[] = [
+  {
+    id: "creekline",
+    name: "Creekline Haulage Ltd",
+    cac: "RC 1844201",
+    tin: "22148831-0001",
+    tinValid: true,
+    incorporated: "12 Nov 2023",
+    firstPaid: "26 Nov 2023",
+    shelf: true,
+    bank: "GTBank",
+    accountName: "Ifeanyi Okoro",
+    accountNumber: "0128844310",
+    directors: "Ifeanyi Okoro",
+    historicalPaid: 4_600_000_000,
+  },
+  {
+    id: "deltafoam",
+    name: "DeltaFoam Supplies Ltd",
+    cac: "RC 1902288",
+    tin: "22190334-0001",
+    tinValid: true,
+    incorporated: "2 Feb 2024",
+    firstPaid: "18 Feb 2024",
+    shelf: true,
+    bank: "GTBank",
+    accountName: "Ifeanyi Okoro",
+    accountNumber: "0128844310",
+    directors: "Ifeanyi Okoro",
+    historicalPaid: 2_100_000_000,
+  },
+  {
+    id: "harborlight",
+    name: "Harborlight Technical Services",
+    cac: "RC 992110",
+    tin: "00912-INVALID",
+    tinValid: false,
+    incorporated: "1 Jun 2022",
+    firstPaid: "14 Jun 2022",
+    shelf: false,
+    bank: "Access",
+    accountName: "Harborlight Technical Services",
+    accountNumber: "2041198834",
+    directors: "Peter Grant — no matching identity on file",
+    historicalPaid: 3_700_000_000,
+  },
+  {
+    id: "primewell",
+    name: "PrimeWell Coatings Ltd",
+    cac: "RC 441208",
+    tin: "10442218-0001",
+    tinValid: true,
+    incorporated: "18 Apr 2009",
+    firstPaid: "2 Aug 2011",
+    shelf: false,
+    bank: "Zenith",
+    accountName: "PrimeWell Coatings Ltd",
+    accountNumber: "0011223344",
+    directors: "Adaeze Okonkwo",
+    historicalPaid: 890_000_000,
+  },
+  {
+    id: "sahel",
+    name: "Sahel Catering PH Ltd",
+    cac: "RC 772441",
+    tin: "18832001-0001",
+    tinValid: true,
+    incorporated: "9 Sep 2016",
+    firstPaid: "1 Dec 2016",
+    shelf: false,
+    bank: "UBA",
+    accountName: "Sahel Catering PH Ltd",
+    accountNumber: "2200188341",
+    directors: "Fatima Bello",
+    historicalPaid: 64_000_000,
+  },
+  {
+    id: "bunkers",
+    name: "Bonny Marine Bunkers Ltd",
+    cac: "RC 610992",
+    tin: "15500912-0001",
+    tinValid: true,
+    incorporated: "3 Mar 2014",
+    firstPaid: "20 May 2014",
+    shelf: false,
+    bank: "Fidelity",
+    accountName: "BMB Trading",
+    accountNumber: "5600127781",
+    directors: "Samuel Briggs",
+    historicalPaid: 410_000_000,
+  },
+  {
+    id: "diesel",
+    name: "Eleme Diesel Pool",
+    cac: "RC 833001",
+    tin: "20114480-0001",
+    tinValid: true,
+    incorporated: "11 Jan 2018",
+    firstPaid: "4 Apr 2018",
+    shelf: false,
+    bank: "FCMB",
+    accountName: "Eleme Diesel Pool",
+    accountNumber: "7782100455",
+    directors: "Cooperative — three named officers, none on staff",
+    historicalPaid: 120_000_000,
+  },
+];
+
+export const PAYMENTS: Payment[] = [
+  {
+    id: "HK-4418",
+    vendorId: "harborlight",
+    amount: 49_750_000,
+    purpose: "Pipeline inspection, Bonny terminal",
+    requestedBy: "Chinedu Okoro",
+    site: "Bonny terminal",
+    po: null,
+    poAmount: null,
+    invoice: "HL-8841",
+    needsField: true,
+    splitGroup: "harbor-nov",
+    date: "2026-11-02",
+  },
+  {
+    id: "HK-4419",
+    vendorId: "harborlight",
+    amount: 49_600_000,
+    purpose: "Corrosion survey, Onne jetty",
+    requestedBy: "Chinedu Okoro",
+    site: "Onne jetty",
+    po: null,
+    poAmount: null,
+    invoice: "HL-8842",
+    needsField: true,
+    splitGroup: "harbor-nov",
+    date: "2026-11-04",
+  },
+  {
+    id: "CK-2201",
+    vendorId: "creekline",
+    amount: 22_400_000,
+    purpose: "Haulage of casing to Bonny",
+    requestedBy: "Chinedu Okoro",
+    site: "Bonny terminal",
+    po: "PO-8841",
+    poAmount: 22_400_000,
+    invoice: "CK-190",
+    needsField: true,
+    splitGroup: null,
+    date: "2026-11-06",
+  },
+  {
+    id: "DF-1184",
+    vendorId: "deltafoam",
+    amount: 8_750_000,
+    purpose: "Foam chemical, Trans Amadi yard",
+    requestedBy: "Chinedu Okoro",
+    site: "Trans Amadi",
+    po: "PO-8844",
+    poAmount: 8_750_000,
+    invoice: "DF-077",
+    needsField: true,
+    splitGroup: null,
+    date: "2026-11-06",
+  },
+  {
+    id: "SC-3302",
+    vendorId: "sahel",
+    amount: 6_400_000,
+    purpose: "Crew feeding, Eleme, 30 days",
+    requestedBy: "Hauwa Sule",
+    site: "Eleme flow station",
+    po: "PO-9012",
+    poAmount: 6_400_000,
+    invoice: "SC-441",
+    needsField: true,
+    splitGroup: null,
+    date: "2026-11-07",
+  },
+  {
+    id: "BM-7740",
+    vendorId: "bunkers",
+    amount: 18_200_000,
+    purpose: "AGO bunkers, Onne jetty",
+    requestedBy: "Bisi Adeniran",
+    site: "Onne jetty",
+    po: "PO-9020",
+    poAmount: 11_000_000,
+    invoice: "BM-220",
+    needsField: true,
+    splitGroup: null,
+    date: "2026-11-07",
+  },
+  {
+    id: "PW-0901",
+    vendorId: "primewell",
+    amount: 4_150_000,
+    purpose: "Coating patch kit, Trans Amadi",
+    requestedBy: "Emeka Nwosu",
+    site: "Trans Amadi",
+    po: "PO-9100",
+    poAmount: 4_150_000,
+    invoice: "PW-018",
+    needsField: true,
+    splitGroup: null,
+    date: "2026-11-08",
+  },
+  {
+    id: "PW-0902",
+    vendorId: "primewell",
+    amount: 120_000_000,
+    purpose: "Bonny jetty recoating",
+    requestedBy: "Emeka Nwosu",
+    site: "Bonny terminal",
+    po: "PO-9101",
+    poAmount: 120_000_000,
+    invoice: "PW-019",
+    needsField: true,
+    splitGroup: null,
+    date: "2026-11-08",
+  },
+  {
+    id: "ED-4410",
+    vendorId: "diesel",
+    amount: 2_800_000,
+    purpose: "Generator diesel, Eleme",
+    requestedBy: "Bisi Adeniran",
+    site: "Eleme flow station",
+    po: "PO-9202",
+    poAmount: 2_800_000,
+    invoice: "ED-090",
+    needsField: true,
+    splitGroup: null,
+    date: "2026-11-09",
+  },
+  {
+    id: "ED-4411",
+    vendorId: "diesel",
+    amount: 1_600_000,
+    purpose: "PPE restock, Trans Amadi yard",
+    requestedBy: "Tunde Bakare",
+    site: "Trans Amadi",
+    po: "PO-9208",
+    poAmount: 1_600_000,
+    invoice: "ED-091",
+    needsField: true,
+    splitGroup: null,
+    date: "2026-11-09",
+  },
+  {
+    id: "CK-2208",
+    vendorId: "creekline",
+    amount: 49_900_000,
+    purpose: "Emergency security vehicles",
+    requestedBy: "Chinedu Okoro",
+    site: "Bonny terminal",
+    po: null,
+    poAmount: null,
+    invoice: "CK-204",
+    needsField: true,
+    splitGroup: null,
+    date: "2026-11-09",
+  },
+];
+
+export const HISTORY = [
+  { q: "Q3 24", left: 2100, held: 0 },
+  { q: "Q4 24", left: 1760, held: 0 },
+  { q: "Q1 25", left: 820, held: 190 },
+  { q: "Q2 25", left: 310, held: 540 },
+  { q: "Q3 25", left: 140, held: 610 },
+  { q: "Q4 25", left: 90, held: 480 },
+];
+
+const SEED_AUDIT: Audit[] = [
+  { id: "a1", at: "2025-03-03", actor: "Witness WR-1044", text: "Note opened case BR-19. No name was stored.", tone: "alert" },
+  { id: "a2", at: "2025-03-04", actor: "Mavren", text: "Froze Creekline Haulage and DeltaFoam Supplies. One account, one family.", tone: "alert" },
+  { id: "a3", at: "2025-03-12", actor: "Mavren", text: "Harborlight Technical failed its TIN check.", tone: "mute" },
+  { id: "a4", at: "2025-04-02", actor: "Chairman", text: "Two-key rule on. Chairman line set at ₦50,000,000.", tone: "ok" },
+  { id: "a5", at: "2026-11-09", actor: "Mavren", text: "Eleven invoices entered the queue. Hard stops hit before anyone could release.", tone: "alert" },
+];
+
+const SEED_REPORTS: Report[] = [
+  {
+    id: "r1",
+    at: "2025-03-03",
+    receipt: "WR-1044",
+    body: "The casing never reached Bonny. Creekline trucks turn at the yard gate. The procurement head and the driver know each other. Check who owns the company.",
+  },
+];
+
+export function initialLedger(): Ledger {
+  return {
+    role: "chairman",
+    line: 50_000_000,
+    released: {},
+    rejected: {},
+    proofs: {
+      "PW-0901": { at: "2026-11-08", by: "Tunde Bakare" },
+      "PW-0902": { at: "2026-11-08", by: "Tunde Bakare" },
+    },
+    reports: SEED_REPORTS.map((r) => ({ ...r })),
+    audit: SEED_AUDIT.map((a) => ({ ...a })),
+  };
+}
+
+export function nairaFull(n: number): string {
+  const sign = n < 0 ? "-" : "";
+  const body = Math.round(Math.abs(n))
+    .toString()
+    .replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return `${sign}₦${body}`;
+}
+
+export function naira(n: number): string {
+  const sign = n < 0 ? "-" : "";
+  const v = Math.abs(n);
+  if (v >= 1_000_000_000) return `${sign}₦${trim(v / 1_000_000_000)}bn`;
+  if (v >= 1_000_000) return `${sign}₦${trim(v / 1_000_000)}m`;
+  return nairaFull(n);
+}
+
+function trim(x: number): string {
+  const digits = x >= 100 ? 1 : 2;
+  return x
+    .toFixed(digits)
+    .replace(/\.0+$/, "")
+    .replace(/(\.\d)0$/, "$1");
+}
+
+export function vendorById(id: string): Vendor {
+  const v = VENDORS.find((item) => item.id === id);
+  if (!v) throw new Error(`Unknown vendor ${id}`);
+  return v;
+}
+
+export function paymentById(id: string): Payment {
+  const p = PAYMENTS.find((item) => item.id === id);
+  if (!p) throw new Error(`Unknown payment ${id}`);
+  return p;
+}
+
+function loose(s: string): string {
+  return s.toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+function namesMatch(legal: string, account: string): boolean {
+  const a = loose(legal);
+  const b = loose(account);
+  return a.includes(b) || b.includes(a);
+}
+
+export type Band = "blocked" | "watch" | "cleared";
+
+export function vendorSignals(v: Vendor): { band: Band; lines: string[] } {
+  const lines: string[] = [];
+  let blocked = false;
+  let watch = false;
+  const kin = KIN[v.id];
+  if (kin) {
+    lines.push(kin);
+    blocked = true;
+  }
+  const twins = VENDORS.filter((o) => o.id !== v.id && o.accountNumber === v.accountNumber);
+  if (twins.length) {
+    lines.push(`Pays into the same ${v.bank} account as ${twins.map((t) => t.name).join(", ")}.`);
+    blocked = true;
+  }
+  if (v.shelf) {
+    lines.push(`Incorporated ${v.incorporated}. First invoice ${v.firstPaid}.`);
+    blocked = true;
+  }
+  if (!namesMatch(v.name, v.accountName)) {
+    lines.push(`The bank account is in the name of ${v.accountName}, not the company.`);
+    watch = true;
+  }
+  if (!v.tinValid) {
+    lines.push("The TIN does not match a tax record.");
+    watch = true;
+  }
+  if (!lines.length) lines.push("CAC, TIN, account name, and directors do not match anyone on staff.");
+  return { band: blocked ? "blocked" : watch ? "watch" : "cleared", lines };
+}
+
+export function flagsFor(p: Payment, ledger: Ledger): Flag[] {
+  const v = vendorById(p.vendorId);
+  const flags: Flag[] = [];
+  const signals = vendorSignals(v);
+  if (signals.band !== "cleared") {
+    flags.push({
+      code: "vendor",
+      severity: "hard",
+      title: signals.band === "blocked" ? "Vendor frozen" : "Vendor will not clear",
+      detail: signals.lines.join(" "),
+    });
+  }
+  if (!p.po) {
+    flags.push({
+      code: "po",
+      severity: "hard",
+      title: "No purchase order",
+      detail: "Nothing was ordered on the company register before this invoice arrived.",
+    });
+  } else if (p.poAmount != null && Math.abs(p.amount - p.poAmount) / p.poAmount > 0.02) {
+    flags.push({
+      code: "drift",
+      severity: "hard",
+      title: "Invoice does not match the order",
+      detail: `The order was ${nairaFull(p.poAmount)}. The invoice is ${nairaFull(p.amount)}.`,
+    });
+  }
+  const line = ledger.line;
+  if (p.amount >= line * 0.9 && p.amount < line) {
+    flags.push({
+      code: "dodge",
+      severity: "hard",
+      title: "Just under the chairman line",
+      detail: `The ceiling is ${nairaFull(line)}. This invoice sits in the top tenth under it.`,
+    });
+  }
+  if (p.splitGroup) {
+    const group = PAYMENTS.filter((o) => o.splitGroup === p.splitGroup && !ledger.rejected[o.id]);
+    const sum = group.reduce((s, o) => s + o.amount, 0);
+    if (group.length > 1 && sum >= line && group.every((o) => o.amount < line)) {
+      flags.push({
+        code: "split",
+        severity: "hard",
+        title: "Split to hide the total",
+        detail: `${group.length} invoices total ${nairaFull(sum)}. Each one is under the line. Together they are not.`,
+      });
+    }
+  }
+  const proof = ledger.proofs[p.id];
+  if (p.needsField) {
+    if (!proof) {
+      flags.push({
+        code: "field",
+        severity: "proof",
+        title: "No field proof",
+        detail: `${p.site} has not confirmed that this arrived.`,
+      });
+    } else if (proof.by === p.requestedBy) {
+      flags.push({
+        code: "self",
+        severity: "hard",
+        title: "Requester confirmed their own job",
+        detail: `${proof.by} both asked for the money and signed the delivery.`,
+      });
+    }
+  }
+  return flags;
+}
+
+export type Status = "released" | "rejected" | "hard" | "needs-proof" | "needs-chairman" | "ready";
+
+export function statusOf(p: Payment, ledger: Ledger): Status {
+  if (ledger.released[p.id]) return "released";
+  if (ledger.rejected[p.id]) return "rejected";
+  const flags = flagsFor(p, ledger);
+  if (flags.some((f) => f.severity === "hard")) return "hard";
+  if (flags.some((f) => f.severity === "proof")) return "needs-proof";
+  if (p.amount >= ledger.line) return "needs-chairman";
+  return "ready";
+}
+
+export function releaseBlock(p: Payment, ledger: Ledger): string | null {
+  if (ledger.released[p.id] || ledger.rejected[p.id]) return "Already decided.";
+  const role = ledger.role;
+  if (role === "procurement") return "Procurement cannot release money. A different seat holds the second key.";
+  if (role === "site" || role === "witness") return "This seat does not release money.";
+  if (p.requestedBy === "Amaka Briggs" && role === "finance") return "You requested this. Someone else must release it.";
+  const flags = flagsFor(p, ledger);
+  const hard = flags.some((f) => f.severity === "hard");
+  if (hard && role !== "chairman") return "Hard stop. Only the chairman can override, and the override is kept.";
+  if (hard && role === "chairman") return null;
+  if (flags.some((f) => f.severity === "proof")) return "Field proof is still missing.";
+  if (p.amount >= ledger.line && role !== "chairman") return `Over ${nairaFull(ledger.line)}. This needs the chairman’s key.`;
+  return null;
+}
+
+export function confirmBlock(p: Payment, ledger: Ledger): string | null {
+  if (!p.needsField) return "This payment does not need field proof.";
+  if (ledger.proofs[p.id]) return "Already confirmed.";
+  if (ledger.released[p.id] || ledger.rejected[p.id]) return "Already decided.";
+  if (ledger.role !== "site" && ledger.role !== "chairman") return "Only the site can confirm arrival. The chairman can record a second supervisor.";
+  if (ledger.role === "site" && p.requestedBy === "Tunde Bakare") {
+    return "You raised this request. Another supervisor has to confirm it.";
+  }
+  return null;
+}
+
+export function totals(ledger: Ledger) {
+  let held = 0;
+  let released = 0;
+  let rejected = 0;
+  let hard = 0;
+  let ready = 0;
+  for (const p of PAYMENTS) {
+    const s = statusOf(p, ledger);
+    if (s === "released") released += p.amount;
+    else if (s === "rejected") rejected += p.amount;
+    else held += p.amount;
+    if (s === "hard") hard += 1;
+    if (s === "ready") ready += p.amount;
+  }
+  return { held, released, rejected, hard, ready };
+}
+
+export function maskAccount(n: string, role: Role): string {
+  if (role === "chairman" || role === "finance") return n;
+  return `•••• ${n.slice(-4)}`;
+}
+
+export function bandLabel(band: Band): string {
+  if (band === "blocked") return "Frozen";
+  if (band === "watch") return "Will not clear";
+  return "Clear";
+}
+
+export function statusLabel(s: Status): string {
+  if (s === "released") return "Released";
+  if (s === "rejected") return "Refused";
+  if (s === "hard") return "Hard stop";
+  if (s === "needs-proof") return "Needs proof";
+  if (s === "needs-chairman") return "Needs chairman";
+  return "Ready for second key";
+}
+
+export function roleById(id: Role) {
+  const role = ROLES.find((item) => item.id === id);
+  if (!role) throw new Error(`Unknown role ${id}`);
+  return role;
+}
+
+const ROLES_SET = new Set<Role>(ROLES.map((r) => r.id));
+
+export function loadLedger(raw: string | null): Ledger {
+  if (!raw) return initialLedger();
+  try {
+    const parsed = JSON.parse(raw) as Partial<Ledger>;
+    const base = initialLedger();
+    const role = ROLES_SET.has(parsed.role as Role) ? (parsed.role as Role) : base.role;
+    const line = LINES.includes(parsed.line as (typeof LINES)[number]) ? (parsed.line as number) : base.line;
+    return {
+      role,
+      line,
+      released: isRecord(parsed.released) ? parsed.released : {},
+      rejected: isRecord(parsed.rejected) ? parsed.rejected : {},
+      proofs: isRecord(parsed.proofs) ? parsed.proofs : base.proofs,
+      reports: Array.isArray(parsed.reports) ? parsed.reports : base.reports,
+      audit: Array.isArray(parsed.audit) ? parsed.audit : base.audit,
+    };
+  } catch {
+    return initialLedger();
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, never> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function todayStamp(): string {
+  return new Date().toISOString().slice(0, 10);
+}

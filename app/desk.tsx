@@ -1,0 +1,636 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import {
+  HISTORY,
+  LAWS,
+  LINES,
+  PAYMENTS,
+  ROLES,
+  SAMPLE_GONE,
+  STORE_KEY,
+  VENDORS,
+  bandLabel,
+  confirmBlock,
+  flagsFor,
+  loadLedger,
+  maskAccount,
+  naira,
+  nairaFull,
+  paymentById,
+  releaseBlock,
+  roleById,
+  statusLabel,
+  statusOf,
+  todayStamp,
+  totals,
+  vendorById,
+  vendorSignals,
+  type Ledger,
+  type Payment,
+  type Role,
+} from "@/lib/ledger";
+
+type View = "desk" | "holds" | "vendors" | "record";
+type Filter = "open" | "hard" | "proof" | "ready" | "decided";
+
+export default function Desk() {
+  const [ledger, setLedger] = useState<Ledger | null>(null);
+  const [view, setView] = useState<View>("desk");
+  const [filter, setFilter] = useState<Filter>("open");
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [reason, setReason] = useState("");
+  const [note, setNote] = useState("");
+
+  useEffect(() => {
+    setLedger(loadLedger(window.localStorage.getItem(STORE_KEY)));
+  }, []);
+
+  useEffect(() => {
+    if (!ledger) return;
+    window.localStorage.setItem(STORE_KEY, JSON.stringify(ledger));
+  }, [ledger]);
+
+  const figures = useMemo(() => (ledger ? totals(ledger) : null), [ledger]);
+
+  function update(next: Ledger, message: string) {
+    setLedger(next);
+    setNotice(message);
+    setReason("");
+  }
+
+  function setRole(role: Role) {
+    if (!ledger) return;
+    setLedger({ ...ledger, role });
+    setNotice(null);
+    if (role === "witness") setView("record");
+  }
+
+  function setLine(line: number) {
+    if (!ledger) return;
+    if (ledger.role !== "chairman") {
+      setNotice("Only the chairman moves the line.");
+      return;
+    }
+    const stamp = todayStamp();
+    update(
+      {
+        ...ledger,
+        line,
+        audit: [
+          {
+            id: `line-${stamp}-${line}`,
+            at: stamp,
+            actor: "Chairman",
+            text: `Chairman line set at ${nairaFull(line)}.`,
+            tone: "ok",
+          },
+          ...ledger.audit,
+        ],
+      },
+      `Chairman line is now ${nairaFull(line)}.`,
+    );
+  }
+
+  function release(id: string) {
+    if (!ledger) return;
+    const payment = paymentById(id);
+    const block = releaseBlock(payment, ledger);
+    if (block) {
+      setNotice(block);
+      return;
+    }
+    const hard = flagsFor(payment, ledger).some((flag) => flag.severity === "hard");
+    const stamp = todayStamp();
+    const actor = roleById(ledger.role).label;
+    update(
+      {
+        ...ledger,
+        released: {
+          ...ledger.released,
+          [id]: { at: stamp, by: ledger.role, override: hard, reason: reason.trim() },
+        },
+        audit: [
+          {
+            id: `rel-${id}-${stamp}`,
+            at: stamp,
+            actor,
+            text: hard
+              ? `${actor} overrode the hard stop on ${id}. ${reason.trim() || "No reason written."}`
+              : `${actor} released ${id}.`,
+            tone: hard ? "alert" : "ok",
+          },
+          ...ledger.audit,
+        ],
+      },
+      hard ? `${id} released. The override is in the record.` : `${id} released.`,
+    );
+  }
+
+  function refuse(id: string) {
+    if (!ledger) return;
+    const payment = paymentById(id);
+    if (ledger.released[id] || ledger.rejected[id]) {
+      setNotice("Already decided.");
+      return;
+    }
+    if (ledger.role !== "chairman" && ledger.role !== "finance") {
+      setNotice("Only finance or the chairman can refuse a payment.");
+      return;
+    }
+    const stamp = todayStamp();
+    const actor = roleById(ledger.role).label;
+    update(
+      {
+        ...ledger,
+        rejected: {
+          ...ledger.rejected,
+          [id]: { at: stamp, by: ledger.role, override: false, reason: reason.trim() },
+        },
+        audit: [
+          {
+            id: `ref-${id}-${stamp}`,
+            at: stamp,
+            actor,
+            text: `${actor} refused ${id} · ${payment.purpose}. ${reason.trim() || "No reason written."}`,
+            tone: "alert",
+          },
+          ...ledger.audit,
+        ],
+      },
+      `${id} refused.`,
+    );
+  }
+
+  function confirm(id: string) {
+    if (!ledger) return;
+    const payment = paymentById(id);
+    const block = confirmBlock(payment, ledger);
+    if (block) {
+      setNotice(block);
+      return;
+    }
+    const by = ledger.role === "site" ? "Tunde Bakare" : "Chairman, second supervisor";
+    const stamp = todayStamp();
+    update(
+      {
+        ...ledger,
+        proofs: { ...ledger.proofs, [id]: { at: stamp, by } },
+        audit: [
+          {
+            id: `proof-${id}-${stamp}`,
+            at: stamp,
+            actor: by,
+            text: `${by} confirmed ${id} arrived at ${payment.site}.`,
+            tone: "ok",
+          },
+          ...ledger.audit,
+        ],
+      },
+      `${id} confirmed at ${payment.site}.`,
+    );
+  }
+
+  function speak() {
+    if (!ledger) return;
+    const body = note.trim();
+    if (body.length < 12) {
+      setNotice("Write what you saw. A short note is not a record.");
+      return;
+    }
+    const stamp = todayStamp();
+    const receipt = `WR-${String(1000 + ledger.reports.length).padStart(4, "0")}`;
+    update(
+      {
+        ...ledger,
+        reports: [{ id: `rep-${receipt}`, at: stamp, body, receipt }, ...ledger.reports],
+        audit: [
+          {
+            id: `wit-${receipt}`,
+            at: stamp,
+            actor: `Witness ${receipt}`,
+            text: `Note filed. No name was stored.`,
+            tone: "alert",
+          },
+          ...ledger.audit,
+        ],
+      },
+      `Filed. Your receipt is ${receipt}. Only the chairman can read the note.`,
+    );
+    setNote("");
+  }
+
+  function reset() {
+    window.localStorage.removeItem(STORE_KEY);
+    setLedger(loadLedger(null));
+    setNotice("Sample ledger restored.");
+    setOpenId(null);
+    setView("desk");
+  }
+
+  if (!ledger || !figures) {
+    return (
+      <main className="shell">
+        <p className="mark">Mavren</p>
+      </main>
+    );
+  }
+
+  const seat = roleById(ledger.role);
+  const visible = PAYMENTS.filter((payment) => matches(payment, ledger, filter));
+
+  return (
+    <main className="shell">
+      <header className="top">
+        <div>
+          <h1 className="mark">Mavren</h1>
+          <p className="eyebrow">Sample · Bonny Reach Energy</p>
+        </div>
+        <div className="seat">
+          <label htmlFor="seat">View as</label>
+          <select id="seat" value={ledger.role} onChange={(event) => setRole(event.target.value as Role)}>
+            {ROLES.map((role) => (
+              <option key={role.id} value={role.id}>
+                {role.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      </header>
+
+      <section className="hero">
+        <p className="kicker">Held until a second key</p>
+        <h2>{nairaFull(figures.held)}</h2>
+        <p>
+          {seat.person}. {seat.limit}
+        </p>
+      </section>
+
+      <nav className="nav" aria-label="Sections">
+        {(
+          [
+            ["desk", "Desk"],
+            ["holds", "Holds"],
+            ["vendors", "Vendors"],
+            ["record", "Record"],
+          ] as const
+        ).map(([id, label]) => (
+          <button key={id} type="button" aria-current={view === id ? "page" : undefined} onClick={() => setView(id)}>
+            {label}
+          </button>
+        ))}
+      </nav>
+
+      {notice ? <p className="notice">{notice}</p> : null}
+
+      {view === "desk" ? (
+        <DeskView
+          ledger={ledger}
+          hard={figures.hard}
+          ready={figures.ready}
+          released={figures.released}
+          onLine={setLine}
+        />
+      ) : null}
+
+      {view === "holds" ? (
+        <>
+          <div className="chips">
+            {(
+              [
+                ["open", "Open"],
+                ["hard", "Hard stop"],
+                ["proof", "Needs proof"],
+                ["ready", "Ready"],
+                ["decided", "Decided"],
+              ] as const
+            ).map(([id, label]) => (
+              <button key={id} type="button" aria-pressed={filter === id} onClick={() => setFilter(id)}>
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="list">
+            {visible.map((payment) => (
+              <HoldCard
+                key={payment.id}
+                payment={payment}
+                ledger={ledger}
+                open={openId === payment.id}
+                reason={reason}
+                onToggle={() => setOpenId(openId === payment.id ? null : payment.id)}
+                onReason={setReason}
+                onRelease={() => release(payment.id)}
+                onRefuse={() => refuse(payment.id)}
+                onConfirm={() => confirm(payment.id)}
+              />
+            ))}
+            {visible.length === 0 ? <p className="muted">Nothing in this filter.</p> : null}
+          </div>
+        </>
+      ) : null}
+
+      {view === "vendors" ? <VendorList ledger={ledger} /> : null}
+
+      {view === "record" ? (
+        <RecordView ledger={ledger} note={note} onNote={setNote} onSpeak={speak} onReset={reset} />
+      ) : null}
+    </main>
+  );
+}
+
+function matches(payment: Payment, ledger: Ledger, filter: Filter): boolean {
+  const status = statusOf(payment, ledger);
+  if (filter === "open") return status !== "released" && status !== "rejected";
+  if (filter === "hard") return status === "hard";
+  if (filter === "proof") return status === "needs-proof";
+  if (filter === "ready") return status === "ready" || status === "needs-chairman";
+  return status === "released" || status === "rejected";
+}
+
+function DeskView({
+  ledger,
+  hard,
+  ready,
+  released,
+  onLine,
+}: {
+  ledger: Ledger;
+  hard: number;
+  ready: number;
+  released: number;
+  onLine: (line: number) => void;
+}) {
+  const peak = Math.max(...HISTORY.map((row) => row.left + row.held));
+  return (
+    <>
+      <div className="grid stats">
+        <article className="card">
+          <span>Hard stops</span>
+          <strong>{hard}</strong>
+        </article>
+        <article className="card">
+          <span>Ready now</span>
+          <strong>{naira(ready)}</strong>
+        </article>
+        <article className="card">
+          <span>Released in this sitting</span>
+          <strong>{naira(released)}</strong>
+        </article>
+        <article className="card">
+          <span>Sample, gone before Mavren</span>
+          <strong>
+            <em>{naira(SAMPLE_GONE)}</em>
+          </strong>
+        </article>
+      </div>
+
+      <div className="section-title">
+        <h3>The four rules</h3>
+      </div>
+      <div className="laws">
+        {LAWS.map((law) => (
+          <article key={law.n} className="rule">
+            <b>{law.n}</b>
+            <div>
+              <h3>{law.title}</h3>
+              <p>{law.body}</p>
+            </div>
+          </article>
+        ))}
+      </div>
+
+      <div className="split">
+        <section>
+          <div className="section-title">
+            <h3>Chairman line</h3>
+            <p>{nairaFull(ledger.line)}</p>
+          </div>
+          <div className="line-row">
+            {LINES.map((line) => (
+              <button key={line} type="button" aria-pressed={ledger.line === line} onClick={() => onLine(line)}>
+                {naira(line)}
+              </button>
+            ))}
+          </div>
+          <p className="muted">Above this line, only the chairman’s key releases. Invoices in the top tenth under it are a hard stop.</p>
+        </section>
+        <section className="bar-card">
+          <div className="section-title">
+            <h3>Sample history</h3>
+            <p>₦ million</p>
+          </div>
+          <div className="bars" aria-hidden="true">
+            {HISTORY.map((row) => (
+              <div key={row.q} className="col">
+                <div className="stack">
+                  <div className="held" style={{ height: `${(row.held / peak) * 100}%` }} />
+                  <div className="left" style={{ height: `${(row.left / peak) * 100}%` }} />
+                </div>
+                <small>{row.q}</small>
+              </div>
+            ))}
+          </div>
+          <div className="legend">
+            <span>
+              <i className="swatch left" /> Left
+            </span>
+            <span>
+              <i className="swatch held" /> Would have been held
+            </span>
+          </div>
+        </section>
+      </div>
+    </>
+  );
+}
+
+function HoldCard({
+  payment,
+  ledger,
+  open,
+  reason,
+  onToggle,
+  onReason,
+  onRelease,
+  onRefuse,
+  onConfirm,
+}: {
+  payment: Payment;
+  ledger: Ledger;
+  open: boolean;
+  reason: string;
+  onToggle: () => void;
+  onReason: (value: string) => void;
+  onRelease: () => void;
+  onRefuse: () => void;
+  onConfirm: () => void;
+}) {
+  const vendor = vendorById(payment.vendorId);
+  const status = statusOf(payment, ledger);
+  const flags = flagsFor(payment, ledger);
+  const block = releaseBlock(payment, ledger);
+  const proofBlock = confirmBlock(payment, ledger);
+  return (
+    <article className="hold">
+      <div className="hold-head">
+        <div>
+          <h3>
+            {payment.id} · {vendor.name}
+          </h3>
+          <p className="muted">{payment.purpose}</p>
+        </div>
+        <div className="amount">{naira(payment.amount)}</div>
+      </div>
+      <div className="tags">
+        <span className={`tag ${status === "hard" ? "hard" : status === "needs-proof" ? "proof" : status === "ready" ? "ready" : ""}`}>
+          {statusLabel(status)}
+        </span>
+        <span className="tag">{payment.site}</span>
+      </div>
+      <div className="actions" style={{ marginTop: 12 }}>
+        <button type="button" onClick={onToggle}>
+          {open ? "Close" : "Open"}
+        </button>
+      </div>
+      {open ? (
+        <div className="detail">
+          <p className="meta">
+            <span>Requested by {payment.requestedBy}</span>
+            <span>
+              Invoice {payment.invoice}
+              {payment.po ? ` · ${payment.po}` : " · no purchase order"}
+            </span>
+            <span>
+              {vendor.bank} {maskAccount(vendor.accountNumber, ledger.role)} · {vendor.accountName}
+            </span>
+            {ledger.proofs[payment.id] ? <span>Confirmed by {ledger.proofs[payment.id].by}</span> : null}
+          </p>
+          {flags.map((flag) => (
+            <p key={flag.code} className="flag">
+              <strong>{flag.title}</strong>
+              <span>{flag.detail}</span>
+            </p>
+          ))}
+          {block ? <p className="block-note">{block}</p> : null}
+          {!block && status !== "released" && status !== "rejected" ? (
+            <textarea
+              value={reason}
+              onChange={(event) => onReason(event.target.value)}
+              placeholder={flags.some((flag) => flag.severity === "hard") ? "Why this override is worth the record" : "Note for the record, optional"}
+              aria-label="Reason"
+            />
+          ) : null}
+          <div className="actions">
+            <button type="button" className="primary" onClick={onRelease} disabled={Boolean(block)}>
+              {flags.some((flag) => flag.severity === "hard") && ledger.role === "chairman" ? "Override and release" : "Release"}
+            </button>
+            <button type="button" className="warn" onClick={onRefuse}>
+              Refuse
+            </button>
+            {payment.needsField && !ledger.proofs[payment.id] ? (
+              <button type="button" onClick={onConfirm} disabled={Boolean(proofBlock)}>
+                Confirm arrival
+              </button>
+            ) : null}
+          </div>
+          {proofBlock && payment.needsField && !ledger.proofs[payment.id] ? <p className="muted">{proofBlock}</p> : null}
+        </div>
+      ) : null}
+    </article>
+  );
+}
+
+function VendorList({ ledger }: { ledger: Ledger }) {
+  return (
+    <div className="vendors">
+      {VENDORS.map((vendor) => {
+        const signal = vendorSignals(vendor);
+        return (
+          <article key={vendor.id} className="vendor">
+            <div className="vendor-head">
+              <h3>{vendor.name}</h3>
+              <span className={`tag ${signal.band}`}>{bandLabel(signal.band)}</span>
+            </div>
+            <p className="muted">
+              {vendor.cac} · TIN {vendor.tin}
+            </p>
+            <p className="muted">
+              {vendor.bank} {maskAccount(vendor.accountNumber, ledger.role)} · {vendor.accountName}
+            </p>
+            <p className="muted">Directors: {vendor.directors}</p>
+            <p className="muted">Sample paid before this queue: {naira(vendor.historicalPaid)}</p>
+            {signal.lines.map((line) => (
+              <p key={line} className="flag">
+                <span>{line}</span>
+              </p>
+            ))}
+          </article>
+        );
+      })}
+    </div>
+  );
+}
+
+function RecordView({
+  ledger,
+  note,
+  onNote,
+  onSpeak,
+  onReset,
+}: {
+  ledger: Ledger;
+  note: string;
+  onNote: (value: string) => void;
+  onSpeak: () => void;
+  onReset: () => void;
+}) {
+  const canRead = ledger.role === "chairman";
+  return (
+    <>
+      <p className="seat-copy">
+        {canRead
+          ? "Witness notes are sealed. You are the only seat that can read them."
+          : "A witness note stores no name. You will get a receipt. You will not be able to read it back."}
+      </p>
+      <textarea value={note} onChange={(event) => onNote(event.target.value)} placeholder="What did you see, and who benefited?" aria-label="Witness note" />
+      <div className="actions">
+        <button type="button" className="primary" onClick={onSpeak}>
+          File note
+        </button>
+        <button type="button" className="ghost" onClick={onReset}>
+          Restore sample
+        </button>
+      </div>
+      {canRead ? (
+        <div className="list" style={{ marginTop: 16 }}>
+          {ledger.reports.map((report) => (
+            <article key={report.id} className="note">
+              <strong>
+                {report.receipt} · {report.at}
+              </strong>
+              <p>{report.body}</p>
+            </article>
+          ))}
+        </div>
+      ) : (
+        <p className="muted">{ledger.reports.length} sealed note{ledger.reports.length === 1 ? "" : "s"} on file.</p>
+      )}
+      <div className="section-title">
+        <h3>Record</h3>
+      </div>
+      <ol className="audit">
+        {ledger.audit.map((item) => (
+          <li key={item.id}>
+            <time dateTime={item.at}>{item.at}</time>
+            <span className={`tone-${item.tone}`}>
+              <strong>{item.actor}. </strong>
+              {item.text}
+            </span>
+          </li>
+        ))}
+      </ol>
+    </>
+  );
+}

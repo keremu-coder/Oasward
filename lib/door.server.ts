@@ -128,14 +128,23 @@ async function dataKey(): Promise<Buffer> {
   const fromEnv = process.env.MAVREN_DATA_KEY;
   if (fromEnv) {
     const key = Buffer.from(fromEnv, "base64url");
-    if (key.length !== 32) throw new Error("The data key must be 32 bytes.");
+    if (key.length !== 32) throw new Error("The record key does not open this file. Nothing was replaced.");
     return key;
   }
   try {
     const key = await readFile(DATA_KEY);
-    if (key.length === 32) return key;
-  } catch {
-    // a new key is created below
+    if (key.length !== 32) throw new Error("The record key does not open this file. Nothing was replaced.");
+    return key;
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith("The record key")) throw error;
+  }
+  for (const file of [FILE, FACTORS, CODES, KEYS]) {
+    try {
+      const raw = await readFile(file, "utf8");
+      if (raw.startsWith("v1.")) throw new Error("The record key is missing. Nothing was opened.");
+    } catch (error) {
+      if (error instanceof Error && error.message.startsWith("The record key")) throw error;
+    }
   }
   const key = newDataKey();
   await mkdir(path.dirname(DATA_KEY), { recursive: true });
@@ -144,17 +153,16 @@ async function dataKey(): Promise<Buffer> {
 }
 
 async function readSealed<T>(file: string, fallback: T): Promise<T> {
+  let raw: string;
   try {
-    const raw = await readFile(file, "utf8");
-    if (raw.startsWith("v1.")) {
-      const plain = openBox(raw, await dataKey());
-      if (!plain) return fallback;
-      return JSON.parse(plain) as T;
-    }
-    return JSON.parse(raw) as T;
+    raw = await readFile(file, "utf8");
   } catch {
     return fallback;
   }
+  if (!raw.startsWith("v1.")) return JSON.parse(raw) as T;
+  const plain = openBox(raw, await dataKey());
+  if (!plain) throw new Error("The record key does not open this file. Nothing was replaced.");
+  return JSON.parse(plain) as T;
 }
 
 async function writeSealed(file: string, value: unknown): Promise<void> {

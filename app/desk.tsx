@@ -1214,17 +1214,19 @@ function RecordView({
     <>
       <p className="seat-copy">
         {canRead
-          ? "Witness notes are sealed. You are the only seat that can read them."
-          : "A witness note stores no name. You will get a receipt. You will not be able to read it back."}
+          ? "The file is sealed. A copied file cannot be read. An officer is not sent a witness note. Restoring the sample does not erase what was decided. Pay or No is checked on the server, not in the browser."
+          : "A witness note stores no name. You will get a receipt. You will not be able to read it back. You cannot restore the sample."}
       </p>
       <textarea value={note} onChange={(event) => onNote(event.target.value)} placeholder="What did you see, and who benefited?" aria-label="Witness note" />
       <div className="actions">
         <button type="button" className="primary" onClick={onSpeak}>
           File note
         </button>
-        <button type="button" className="ghost" onClick={onReset}>
-          Restore sample
-        </button>
+        {canRead ? (
+          <button type="button" className="ghost" onClick={onReset}>
+            Restore sample
+          </button>
+        ) : null}
       </div>
       {canRead ? (
         <div className="list" style={{ marginTop: 16 }}>

@@ -30,11 +30,9 @@ The owner’s seat takes three things. The code he knows. Six numbers from his p
 
 If the phone is stolen and he has forgotten the code, an officer still cannot open the seat. He uses the house device and one spare code from the paper. That sets a new code and kills the stolen phone. If he never registered the house device, or the paper is gone too, the company cannot open his seat. That is the lock.
 
-The record on the server is encrypted with AES-256-GCM. Each write uses a new nonce. A copied file cannot be read without the key, and a changed byte is rejected. The key is not in git. Set `MAVREN_DATA_KEY` (32 bytes, base64url) or leave `.mavren-key` on the server, not beside a backup of the files. In production the session cookie is only sent over HTTPS.
+The file is sealed with AES-256-GCM. Each save uses a new nonce. The key is not in git. If the key is missing, the book does not open and nothing is replaced. In production the session cookie is only sent over HTTPS. A witness note is not sent to an officer. Pay or No is checked on the server. Restoring the sample puts the practice bills back and keeps what was decided.
 
-These are the same kinds of control Starlink publishes for its own data: encryption in transit, fresh key material, multi-factor access, and least privilege. Starlink decrypts traffic at its point of presence and holds those keys. Mavren is not Starlink, and it does not carry their certificate. The bills are not sent over a satellite.
-
-SpaceX encrypts customer account data at rest, requires more than one factor, and keeps an audit. Tesla does not hand a private recording to someone who does not need it, and some of that data is stored so Tesla itself cannot read it. Mavren follows those rules in the only way this record can. A witness note is not sent to an officer. The pay-or-no decision is checked on the server, not in the browser. Restoring the sample puts the bills back and keeps the record of what was decided. This is not a Tesla, a rocket, or their certificate.
+These are the controls Starlink, SpaceX, and Tesla publish for their own data: encryption, fresh key material, more than one factor, least privilege, and an audit that is not thrown away. Mavren is not those companies and does not carry their certificates.
 
 Sample starting codes, for this demonstration only. Change them in `lib/door.server.ts` before a company uses this.
 

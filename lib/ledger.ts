@@ -53,6 +53,7 @@ export type Ledger = {
   proofs: Record<string, Proof>;
   reports: Report[];
   audit: Audit[];
+  kin: Record<string, string>;
 };
 
 export const LINES = [20_000_000, 50_000_000, 100_000_000] as const;
@@ -834,6 +835,7 @@ export function initialLedger(): Ledger {
     },
     reports: SEED_REPORTS.map((r) => ({ ...r })),
     audit: SEED_AUDIT.map((a) => ({ ...a })),
+    kin: {},
   };
 }
 
@@ -885,11 +887,11 @@ function namesMatch(legal: string, account: string): boolean {
 
 export type Band = "blocked" | "watch" | "cleared";
 
-export function vendorSignals(v: Vendor): { band: Band; lines: string[] } {
+export function vendorSignals(v: Vendor, ledger?: Ledger): { band: Band; lines: string[] } {
   const lines: string[] = [];
   let blocked = false;
   let watch = false;
-  const kin = KIN[v.id];
+  const kin = ledger?.kin?.[v.id] || KIN[v.id];
   if (kin) {
     lines.push(kin);
     blocked = true;
@@ -925,7 +927,7 @@ export function broughtFresh(p: Payment, ledger: Ledger): boolean {
 export function flagsFor(p: Payment, ledger: Ledger): Flag[] {
   const v = vendorById(p.vendorId);
   const flags: Flag[] = [];
-  const signals = vendorSignals(v);
+  const signals = vendorSignals(v, ledger);
   if (signals.band !== "cleared") {
     flags.push({
       code: "vendor",
@@ -1151,7 +1153,7 @@ export type ChainLink = { id: string; label: string; state: LinkState; detail: s
 
 export function chainFor(p: Payment, ledger: Ledger): ChainLink[] {
   const vendor = vendorById(p.vendorId);
-  const signals = vendorSignals(vendor);
+  const signals = vendorSignals(vendor, ledger);
   const proof = ledger.proofs[p.id];
   const stood = Boolean(proof) && hasRealCount(p, ledger);
   const paperGate = Boolean(proof) && !stood;
@@ -1251,6 +1253,30 @@ export function statusLabel(s: Status): string {
   return "Ready for second key";
 }
 
+export function ownerOnly(role: Role): string | null {
+  if (role === "chairman") return null;
+  return "Officers do not move the line, the family list, or a red mark.";
+}
+
+export function addKin(ledger: Ledger, vendorId: string, sentence: string): { ok: Ledger } | { error: string } {
+  const blocked = ownerOnly(ledger.role);
+  if (blocked) return { error: blocked };
+  const text = sentence.trim();
+  if (text.length < 12) return { error: "Write who this company belongs to. A short note is not a record." };
+  if (!VENDORS.some((vendor) => vendor.id === vendorId)) return { error: "That company is not on the list." };
+  if (KIN[vendorId] || ledger.kin[vendorId]) return { error: "This company is already on the family list." };
+  return { ok: { ...ledger, kin: { ...ledger.kin, [vendorId]: text } } };
+}
+
+export function familyLines(ledger: Ledger): { id: string; name: string; line: string }[] {
+  const ids = new Set([...Object.keys(KIN), ...Object.keys(ledger.kin)]);
+  return [...ids].map((id) => ({
+    id,
+    name: vendorById(id).name,
+    line: ledger.kin[id] || KIN[id],
+  }));
+}
+
 export function roleById(id: Role) {
   const role = ROLES.find((item) => item.id === id);
   if (!role) throw new Error(`Unknown role ${id}`);
@@ -1274,6 +1300,7 @@ export function loadLedger(raw: string | null): Ledger {
       proofs: isRecord(parsed.proofs) ? parsed.proofs : base.proofs,
       reports: Array.isArray(parsed.reports) ? parsed.reports : base.reports,
       audit: Array.isArray(parsed.audit) ? parsed.audit : base.audit,
+      kin: kinRecord(parsed.kin),
     };
   } catch {
     return initialLedger();
@@ -1282,6 +1309,15 @@ export function loadLedger(raw: string | null): Ledger {
 
 function isRecord(value: unknown): value is Record<string, never> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function kinRecord(value: unknown): Record<string, string> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
+  const kin: Record<string, string> = {};
+  for (const [id, line] of Object.entries(value)) {
+    if (typeof line === "string" && line.trim()) kin[id] = line.trim();
+  }
+  return kin;
 }
 
 export function todayStamp(): string {

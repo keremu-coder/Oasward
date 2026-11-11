@@ -13,10 +13,12 @@ import {
   STORE_KEY,
   VENDORS,
   bandLabel,
+  addKin,
   chainFor,
   confirmBlock,
   COUNTERS,
   flagsFor,
+  familyLines,
   goodsLine,
   isOfficer,
   countFault,
@@ -25,6 +27,7 @@ import {
   morningRows,
   naira,
   nairaFull,
+  ownerOnly,
   paymentById,
   releaseBlock,
   roleById,
@@ -54,6 +57,8 @@ export default function Desk() {
   const [reason, setReason] = useState("");
   const [counter, setCounter] = useState("");
   const [note, setNote] = useState("");
+  const [kinVendor, setKinVendor] = useState("brightmop");
+  const [kinText, setKinText] = useState("");
 
   useEffect(() => {
     const loaded = loadLedger(window.localStorage.getItem(STORE_KEY));
@@ -85,8 +90,9 @@ export default function Desk() {
 
   function setLine(line: number) {
     if (!ledger) return;
-    if (ledger.role !== "chairman") {
-      setNotice("Only the chairman moves the line.");
+    const blocked = ownerOnly(ledger.role);
+    if (blocked) {
+      setNotice(blocked);
       return;
     }
     const stamp = todayStamp();
@@ -217,6 +223,34 @@ export default function Desk() {
     setCounter("");
   }
 
+  function freezeFamily() {
+    if (!ledger) return;
+    const result = addKin(ledger, kinVendor, kinText);
+    if ("error" in result) {
+      setNotice(result.error);
+      return;
+    }
+    const stamp = todayStamp();
+    const name = vendorById(kinVendor).name;
+    update(
+      {
+        ...result.ok,
+        audit: [
+          {
+            id: `kin-${stamp}-${kinVendor}`,
+            at: stamp,
+            actor: "Chairman",
+            text: `Family list: ${name}. ${kinText.trim()}`,
+            tone: "alert",
+          },
+          ...result.ok.audit,
+        ],
+      },
+      `${name} is on the family list. The bills stay red.`,
+    );
+    setKinText("");
+  }
+
   function speak() {
     if (!ledger) return;
     const body = note.trim();
@@ -326,6 +360,17 @@ export default function Desk() {
           }}
         />
       ) : null}
+      {view === "today" && ledger.role === "chairman" ? (
+        <OwnerLocks
+          ledger={ledger}
+          vendorId={kinVendor}
+          sentence={kinText}
+          onVendor={setKinVendor}
+          onSentence={setKinText}
+          onLine={setLine}
+          onFreeze={freezeFamily}
+        />
+      ) : null}
 
       {view === "departments" ? (
         <DepartmentsView
@@ -406,6 +451,71 @@ function matches(payment: Payment, ledger: Ledger, filter: Filter): boolean {
   if (filter === "owner") return status === "needs-owner";
   if (filter === "ready") return status === "ready" || status === "needs-chairman";
   return status === "released" || status === "rejected";
+}
+
+function OwnerLocks({
+  ledger,
+  vendorId,
+  sentence,
+  onVendor,
+  onSentence,
+  onLine,
+  onFreeze,
+}: {
+  ledger: Ledger;
+  vendorId: string;
+  sentence: string;
+  onVendor: (value: string) => void;
+  onSentence: (value: string) => void;
+  onLine: (line: number) => void;
+  onFreeze: () => void;
+}) {
+  const listed = new Set(familyLines(ledger).map((item) => item.id));
+  const open = VENDORS.filter((vendor) => !listed.has(vendor.id));
+  return (
+    <section className="locks">
+      <div className="section-title">
+        <h3>Your line</h3>
+        <p>{nairaFull(ledger.line)}</p>
+      </div>
+      <div className="line-row">
+        {LINES.map((line) => (
+          <button key={line} type="button" aria-pressed={ledger.line === line} onClick={() => onLine(line)}>
+            {naira(line)}
+          </button>
+        ))}
+      </div>
+      <p className="muted">Only you move this. A red mark stays red until you release it. No officer can clear it.</p>
+      <div className="section-title">
+        <h3>Family list</h3>
+      </div>
+      {familyLines(ledger).map((item) => (
+        <p key={item.id} className="flag">
+          <strong>{item.name}</strong>
+          <span>{item.line}</span>
+        </p>
+      ))}
+      <div className="actions">
+        <select value={vendorId} onChange={(event) => onVendor(event.target.value)} aria-label="Company">
+          {open.map((vendor) => (
+            <option key={vendor.id} value={vendor.id}>
+              {vendor.name}
+            </option>
+          ))}
+        </select>
+        <input
+          className="counter"
+          value={sentence}
+          onChange={(event) => onSentence(event.target.value)}
+          placeholder="Who this company belongs to"
+          aria-label="Who this company belongs to"
+        />
+        <button type="button" onClick={onFreeze}>
+          Freeze this company
+        </button>
+      </div>
+    </section>
+  );
 }
 
 function TodayView({ ledger, onOpen }: { ledger: Ledger; onOpen: (id: string) => void }) {
@@ -550,11 +660,15 @@ function DeskView({
             <p>{nairaFull(ledger.line)}</p>
           </div>
           <div className="line-row">
-            {LINES.map((line) => (
-              <button key={line} type="button" aria-pressed={ledger.line === line} onClick={() => onLine(line)}>
-                {naira(line)}
-              </button>
-            ))}
+            {ledger.role === "chairman" ? (
+              LINES.map((line) => (
+                <button key={line} type="button" aria-pressed={ledger.line === line} onClick={() => onLine(line)}>
+                  {naira(line)}
+                </button>
+              ))
+            ) : (
+              <p className="muted">Officers do not move the line, the family list, or a red mark.</p>
+            )}
           </div>
           <p className="muted">Above this line, only the chairman’s key releases. Invoices in the top tenth under it are a hard stop.</p>
         </section>
@@ -753,7 +867,7 @@ function VendorList({ ledger }: { ledger: Ledger }) {
   return (
     <div className="vendors">
       {VENDORS.map((vendor) => {
-        const signal = vendorSignals(vendor);
+        const signal = vendorSignals(vendor, ledger);
         return (
           <article key={vendor.id} className="vendor">
             <div className="vendor-head">

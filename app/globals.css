@@ -103,7 +103,8 @@ a { color: inherit; }
   color: var(--paper);
   border-color: var(--ink);
 }
-.steps { margin: 0 0 16px; padding-left: 1.2rem; font-size: 20px; line-height: 1.35; }
+.locks { margin-top: 18px; }
+.locks select { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: white; }
 .steps li { margin: 8px 0; }
 .pile {
   width: 100%;

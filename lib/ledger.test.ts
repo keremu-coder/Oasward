@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   broughtFresh,
+  addKin,
   chainFor,
   confirmBlock,
   countFault,
@@ -12,6 +13,7 @@ import {
   goodsLine,
   morningRows,
   naira,
+  ownerOnly,
   paymentById,
   plainLine,
   priceJump,
@@ -213,6 +215,21 @@ test("a count is a person on the owner's list", () => {
     proofs: { ...ledger.proofs, "ED-4410": { at: "2026-11-19", by: "Fatima Lawal" } },
   };
   assert.equal(hasRealCount(paymentById("ED-4410"), other), true);
+});
+
+test("officers cannot move the line, the family list, or a red mark", () => {
+  assert.match(ownerOnly("finance") ?? "", /do not move the line/);
+  assert.equal(ownerOnly("procurement"), ownerOnly("finance"));
+  assert.equal(ownerOnly("chairman"), null);
+  const finance = { ...initialLedger(), role: "finance" as const };
+  const refused = addKin(finance, "atumafuel", "Director Ebi Atuma is the sister of Amaka Briggs.");
+  assert.ok("error" in refused);
+  const added = addKin(initialLedger(), "atumafuel", "Director Ebi Atuma is the sister of Amaka Briggs.");
+  assert.ok("ok" in added);
+  if (!("ok" in added)) return;
+  const detail = flagsFor(paymentById("DS-402"), added.ok).find((flag) => flag.code === "vendor")?.detail ?? "";
+  assert.match(detail, /sister of Amaka Briggs/);
+  assert.match(releaseBlock(paymentById("DS-402"), { ...added.ok, role: "finance" }) ?? "", /Hard stop|does not invent a count|Only the owner/);
 });
 
 test("procurement cannot release", () => {

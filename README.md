@@ -20,6 +20,8 @@ The same goods, at the same place, in the same week, are one bill. Three diesel 
 
 A price more than double the last price this company paid for the same thing is red. The sentence shows the old price. The goods can be real. The price is still a leak.
 
+Officers do not move the owner's line, the family list, or a red mark. Only the owner can.
+
 A hard stop can be overridden only by the owner. The override stays in the record. A witness note stores no name. Only the owner can read it.
 
 ## The channel

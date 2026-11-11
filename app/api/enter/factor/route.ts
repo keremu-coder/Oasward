@@ -6,5 +6,6 @@ export async function POST(request: Request) {
   if ("error" in result) return Response.json({ error: result.error }, { status: 401 });
   const headers = new Headers();
   for (const cookie of result.cookies) headers.append("set-cookie", cookie);
+  if ("step" in result) return Response.json({ step: result.step }, { headers });
   return Response.json({ person: result.person }, { headers });
 }

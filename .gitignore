@@ -9,3 +9,5 @@ out
 tsconfig.tsbuildinfo
 data/ledger.json
 data/factors.json
+data/codes.json
+data/keys.json

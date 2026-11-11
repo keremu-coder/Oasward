@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { startAuthentication, startRegistration } from "@simplewebauthn/browser";
 import {
   DEPARTMENTS,
   HISTORY,
@@ -58,8 +59,11 @@ export default function Desk() {
   const [who, setWho] = useState("owner");
   const [code, setCode] = useState("");
   const [second, setSecond] = useState("");
-  const [step, setStep] = useState<"code" | "factor" | "setup">("code");
+  const [step, setStep] = useState<"code" | "factor" | "setup" | "face" | "face-setup" | "recover">("code");
   const [setup, setSetup] = useState<{ secret: string; backups: string[] } | null>(null);
+  const [house, setHouse] = useState(true);
+  const [spare, setSpare] = useState("");
+  const [nextCode, setNextCode] = useState("");
   const [ready, setReady] = useState(false);
   const [view, setView] = useState<View>("today");
   const [filter, setFilter] = useState<Filter>("open");
@@ -367,6 +371,11 @@ export default function Desk() {
       setNotice(data.error ?? "Those six numbers are wrong.");
       return;
     }
+    if (data.step === "face" || data.step === "face-setup") {
+      setStep(data.step);
+      setNotice(null);
+      return;
+    }
     const book = await fetch("/api/ledger").then((response) => response.json());
     setPerson(data.person);
     setLedger(book.ledger);
@@ -375,6 +384,64 @@ export default function Desk() {
     setStep("code");
     setNotice(null);
     setView(data.person.role === "chairman" ? "today" : data.person.role === "witness" ? "record" : "holds");
+  }
+
+  async function useFace() {
+    const opt = await fetch("/api/enter/face").then((res) => res.json());
+    if (!opt.options) {
+      setNotice(opt.error ?? "This device did not check your face or fingerprint.");
+      return;
+    }
+    try {
+      const response =
+        opt.step === "face-setup" ? await startRegistration({ optionsJSON: opt.options }) : await startAuthentication({ optionsJSON: opt.options });
+      const res = await fetch("/api/enter/face", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ response, home: house }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setNotice(data.error ?? "This device did not check your face or fingerprint.");
+        return;
+      }
+      const book = await fetch("/api/ledger").then((response) => response.json());
+      setPerson(data.person);
+      setLedger(book.ledger);
+      setNotice(null);
+      setStep("code");
+      setView("today");
+    } catch {
+      setNotice("This device did not check your face or fingerprint.");
+    }
+  }
+
+  async function recover() {
+    const opt = await fetch("/api/enter/recover").then((res) => res.json());
+    if (!opt.options) {
+      setNotice(opt.error ?? "The company cannot open this seat.");
+      return;
+    }
+    try {
+      const response = await startAuthentication({ optionsJSON: opt.options });
+      const res = await fetch("/api/enter/recover", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ response, spare, nextCode }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setNotice(data.error ?? "The house device or the spare code was refused.");
+        return;
+      }
+      setSetup({ secret: data.secret, backups: data.backups });
+      setStep("setup");
+      setSpare("");
+      setNextCode("");
+      setNotice("The stolen phone can no longer open the seat. Type the new key into a new phone, then the six numbers.");
+    } catch {
+      setNotice("The house device did not check your face or fingerprint.");
+    }
   }
 
   async function leave() {
@@ -399,8 +466,13 @@ export default function Desk() {
     return (
       <main className="shell">
         <p className="mark">Mavren</p>
-        <form className="locks" onSubmit={step === "code" ? enter : finish}>
-          <p className="seat-copy">Two steps. Your code, then six numbers from the authenticator on your phone. The password alone does not open the seat.</p>
+        <form
+          className="locks"
+          onSubmit={step === "code" ? enter : step === "factor" || step === "setup" ? finish : (event) => event.preventDefault()}
+        >
+          <p className="seat-copy">
+            Three things for the owner. The code he knows. Six numbers from his phone. His face or fingerprint on the device that stays at the house. An officer stops after the six numbers.
+          </p>
           {step === "code" ? (
             <div className="actions">
               <select value={who} onChange={(event) => setWho(event.target.value)} aria-label="Person">
@@ -421,8 +493,12 @@ export default function Desk() {
               <button type="submit" className="primary">
                 Next
               </button>
+              <button type="button" onClick={() => setStep("recover")}>
+                The phone is gone and I do not remember the code
+              </button>
             </div>
-          ) : (
+          ) : null}
+          {step === "factor" || step === "setup" ? (
             <div className="actions">
               {step === "setup" && setup ? (
                 <div>
@@ -430,11 +506,11 @@ export default function Desk() {
                   <p>
                     <strong>{setup.secret.replace(/(.{4})/g, "$1 ").trim()}</strong>
                   </p>
-                  <p>Write these spare codes on paper. Keep them. Do not give them to an officer. Each one works once if the phone is gone.</p>
+                  <p>Write these spare codes on paper and keep them at the house, not with the phone. Each one works once.</p>
                   <p>{setup.backups.join("  ")}</p>
                 </div>
               ) : (
-                <p>Type the six numbers on your phone. A spare code works once if the phone is gone.</p>
+                <p>Type the six numbers on your phone. A spare code from the paper works once if the phone is gone and you still know the code.</p>
               )}
               <input
                 className="counter"
@@ -446,10 +522,40 @@ export default function Desk() {
                 aria-label="Six numbers"
               />
               <button type="submit" className="primary">
-                Enter
+                Next
               </button>
             </div>
-          )}
+          ) : null}
+          {step === "face" || step === "face-setup" ? (
+            <div className="actions">
+              <p>
+                {step === "face-setup"
+                  ? "Use the computer or phone that stays at the house. It will ask for your face or fingerprint. Do not use the phone you carry if you can avoid it."
+                  : "The house device will ask for your face or fingerprint."}
+              </p>
+              {step === "face-setup" ? (
+                <label>
+                  <input type="checkbox" checked={house} onChange={(event) => setHouse(event.target.checked)} /> This device stays at the house
+                </label>
+              ) : null}
+              <button type="button" className="primary" onClick={() => void useFace()}>
+                Check my face or fingerprint
+              </button>
+            </div>
+          ) : null}
+          {step === "recover" ? (
+            <div className="actions">
+              <p>No officer can do this. The device that stays at the house checks your face or fingerprint. Then one spare code from the paper. The stolen phone stops working.</p>
+              <input className="counter" value={spare} onChange={(event) => setSpare(event.target.value)} placeholder="Spare code from the paper" aria-label="Spare code" />
+              <input className="counter" type="password" value={nextCode} onChange={(event) => setNextCode(event.target.value)} placeholder="New code" aria-label="New code" />
+              <button type="button" className="primary" onClick={() => void recover()}>
+                Open the seat from the house
+              </button>
+              <button type="button" onClick={() => setStep("code")}>
+                Back
+              </button>
+            </div>
+          ) : null}
           {notice ? <p className="notice">{notice}</p> : null}
         </form>
       </main>

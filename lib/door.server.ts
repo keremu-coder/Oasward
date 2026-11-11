@@ -1,6 +1,13 @@
 import { createHmac, timingSafeEqual } from "crypto";
 import { mkdir, readFile, writeFile } from "fs/promises";
 import path from "path";
+import {
+  generateAuthenticationOptions,
+  generateRegistrationOptions,
+  verifyAuthenticationResponse,
+  verifyRegistrationResponse,
+} from "@simplewebauthn/server";
+import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simplewebauthn/server";
 import { initialLedger, seatChange, type Ledger, type Role } from "./ledger";
 import { hashCode, randomSecret, spareCode, totpMatches, codeMatches } from "./totp";
 
@@ -9,6 +16,8 @@ const SEAT = "mavren-seat";
 const WAIT = "mavren-wait";
 const FILE = path.join(process.cwd(), "data", "ledger.json");
 const FACTORS = path.join(process.cwd(), "data", "factors.json");
+const CODES = path.join(process.cwd(), "data", "codes.json");
+const KEYS = path.join(process.cwd(), "data", "keys.json");
 
 export const DOOR: { id: string; name: string; role: Role; code: string }[] = [
   { id: "owner", name: "The owner", role: "chairman", code: "1908" },
@@ -21,15 +30,20 @@ export const DOOR: { id: string; name: string; role: Role; code: string }[] = [
 type Factor = { secret: string; backup: string[] };
 type Wait =
   | { id: string; exp: number; kind: "factor" }
-  | { id: string; exp: number; kind: "setup"; secret: string; backup: string[] };
+  | { id: string; exp: number; kind: "setup"; secret: string; backup: string[] }
+  | { id: string; exp: number; kind: "face"; challenge?: string }
+  | { id: string; exp: number; kind: "face-setup"; challenge?: string }
+  | { id: string; exp: number; kind: "recover"; challenge?: string };
 
 export function doorNames() {
   return DOOR.map((person) => ({ id: person.id, name: person.name }));
 }
 
-export function signIn(id: string, code: string): { id: string; name: string; role: Role } | null {
-  const person = DOOR.find((item) => item.id === id && item.code === code);
+export async function signIn(id: string, code: string): Promise<{ id: string; name: string; role: Role } | null> {
+  const person = DOOR.find((item) => item.id === id);
   if (!person) return null;
+  const codes = await readCodes();
+  if ((codes[id] ?? person.code) !== code) return null;
   return { id: person.id, name: person.name, role: person.role };
 }
 
@@ -117,7 +131,7 @@ async function writeFactors(factors: Record<string, Factor>): Promise<void> {
 }
 
 export async function beginSignIn(id: string, code: string): Promise<{ error: string } | { step: "setup" | "factor"; secret?: string; backups?: string[]; cookie: string }> {
-  const person = signIn(id, code);
+  const person = await signIn(id, code);
   if (!person) return { error: "That code does not match that person." };
   const factors = await readFactors();
   const factor = factors[person.id];
@@ -131,9 +145,12 @@ export async function beginSignIn(id: string, code: string): Promise<{ error: st
   return { step: "factor", cookie: waitCookie(token) };
 }
 
-export async function finishSignIn(token: string | null, digits: string): Promise<{ error: string } | { person: { id: string; name: string; role: Role }; cookies: string[] }> {
+export async function finishSignIn(
+  token: string | null,
+  digits: string,
+): Promise<{ error: string } | { person: { id: string; name: string; role: Role }; cookies: string[] } | { step: "face" | "face-setup"; cookies: string[] }> {
   const wait = openBody<Wait>("wait", token);
-  if (!wait) return { error: "Enter your code again, then the six numbers." };
+  if (!wait || (wait.kind !== "setup" && wait.kind !== "factor")) return { error: "Enter your code again, then the six numbers." };
   const person = personFrom(wait.id);
   if (!person) return { error: "That person is not on the door." };
   if (wait.kind === "setup") {
@@ -145,9 +162,7 @@ export async function finishSignIn(token: string | null, digits: string): Promis
     const factors = await readFactors();
     const factor = factors[person.id];
     if (!factor) return { error: "Set up the phone first." };
-    if (totpMatches(factor.secret, digits)) {
-      // the six numbers stand
-    } else {
+    if (!totpMatches(factor.secret, digits)) {
       const index = factor.backup.findIndex((hash) => codeMatches(hash, digits));
       if (index < 0) return { error: "Those numbers are wrong." };
       factor.backup.splice(index, 1);
@@ -155,7 +170,181 @@ export async function finishSignIn(token: string | null, digits: string): Promis
       await writeFactors(factors);
     }
   }
+  if (person.role === "chairman") {
+    const keys = await readKeys();
+    const step = keys.some((key) => key.person === person.id) ? "face" : "face-setup";
+    const held = sealBody("wait", { id: person.id, kind: step }, 10 * 60 * 1000);
+    return { step, cookies: [waitCookie(held)] };
+  }
   return { person, cookies: [setCookie(seal(person.id)), clearWait()] };
+}
+
+async function readCodes(): Promise<Record<string, string>> {
+  try {
+    return JSON.parse(await readFile(CODES, "utf8")) as Record<string, string>;
+  } catch {
+    return {};
+  }
+}
+
+async function writeCodes(codes: Record<string, string>): Promise<void> {
+  await mkdir(path.dirname(CODES), { recursive: true });
+  await writeFile(CODES, JSON.stringify(codes));
+}
+
+type Passkey = { person: string; id: string; publicKey: string; counter: number; home: boolean };
+
+async function readKeys(): Promise<Passkey[]> {
+  try {
+    const parsed = JSON.parse(await readFile(KEYS, "utf8")) as Passkey[];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+async function writeKeys(keys: Passkey[]): Promise<void> {
+  await mkdir(path.dirname(KEYS), { recursive: true });
+  await writeFile(KEYS, JSON.stringify(keys));
+}
+
+export function relyingParty(request: Request): { origin: string; rpID: string } {
+  const url = new URL(request.url);
+  return { origin: url.origin, rpID: url.hostname };
+}
+
+function toBytes(value: string): Uint8Array<ArrayBuffer> {
+  return new Uint8Array(Buffer.from(value, "base64url"));
+}
+
+export async function faceOptions(request: Request): Promise<{ error: string } | { step: "face" | "face-setup"; options: unknown; cookie: string }> {
+  const wait = openBody<Wait>("wait", readWait(request));
+  if (!wait || (wait.kind !== "face" && wait.kind !== "face-setup")) return { error: "The six numbers come first." };
+  const { rpID } = relyingParty(request);
+  if (wait.kind === "face-setup") {
+    const options = await generateRegistrationOptions({
+      rpName: "Mavren",
+      rpID,
+      userName: "owner",
+      userDisplayName: "The owner",
+      userID: new TextEncoder().encode("owner"),
+      attestationType: "none",
+      authenticatorSelection: { userVerification: "required", residentKey: "preferred" },
+    });
+    const cookie = waitCookie(sealBody("wait", { id: "owner", kind: "face-setup", challenge: options.challenge }, 10 * 60 * 1000));
+    return { step: "face-setup", options, cookie };
+  }
+  const keys = (await readKeys()).filter((key) => key.person === "owner");
+  if (!keys.length) return { error: "This device has not learned your face or fingerprint." };
+  const options = await generateAuthenticationOptions({
+    rpID,
+    userVerification: "required",
+    allowCredentials: keys.map((key) => ({ id: key.id })),
+  });
+  const cookie = waitCookie(sealBody("wait", { id: "owner", kind: "face", challenge: options.challenge }, 10 * 60 * 1000));
+  return { step: "face", options, cookie };
+}
+
+export async function faceCheck(
+  request: Request,
+  response: RegistrationResponseJSON | AuthenticationResponseJSON,
+  home: boolean,
+): Promise<{ error: string } | { person: { id: string; name: string; role: Role }; cookies: string[] }> {
+  const wait = openBody<Wait>("wait", readWait(request));
+  if (!wait || (wait.kind !== "face" && wait.kind !== "face-setup") || !wait.challenge) return { error: "Start the face check again." };
+  const person = personFrom("owner");
+  if (!person) return { error: "The owner is not on the door." };
+  const { origin, rpID } = relyingParty(request);
+  if (wait.kind === "face-setup") {
+    const verified = await verifyRegistrationResponse({
+      response: response as RegistrationResponseJSON,
+      expectedChallenge: wait.challenge,
+      expectedOrigin: origin,
+      expectedRPID: rpID,
+      requireUserVerification: true,
+    }).catch(() => null);
+    if (!verified?.verified || !verified.registrationInfo.userVerified) return { error: "This device did not check your face or fingerprint." };
+    const credential = verified.registrationInfo.credential;
+    const keys = await readKeys();
+    keys.push({
+      person: "owner",
+      id: credential.id,
+      publicKey: Buffer.from(credential.publicKey).toString("base64url"),
+      counter: credential.counter,
+      home,
+    });
+    await writeKeys(keys);
+  } else {
+    const keys = await readKeys();
+    const key = keys.find((item) => item.person === "owner" && item.id === (response as AuthenticationResponseJSON).id);
+    if (!key) return { error: "This device is not the one you registered." };
+    const verified = await verifyAuthenticationResponse({
+      response: response as AuthenticationResponseJSON,
+      expectedChallenge: wait.challenge,
+      expectedOrigin: origin,
+      expectedRPID: rpID,
+      requireUserVerification: true,
+      credential: { id: key.id, publicKey: toBytes(key.publicKey), counter: key.counter },
+    }).catch(() => null);
+    if (!verified?.verified || !verified.authenticationInfo.userVerified) return { error: "This device did not check your face or fingerprint." };
+    key.counter = verified.authenticationInfo.newCounter;
+    await writeKeys(keys);
+  }
+  return { person, cookies: [setCookie(seal(person.id)), clearWait()] };
+}
+
+export async function recoverOptions(request: Request): Promise<{ error: string } | { options: unknown; cookie: string }> {
+  const home = (await readKeys()).filter((key) => key.person === "owner" && key.home);
+  if (!home.length) return { error: "You did not register the device that stays at the house. The company cannot open this seat." };
+  const { rpID } = relyingParty(request);
+  const options = await generateAuthenticationOptions({
+    rpID,
+    userVerification: "required",
+    allowCredentials: home.map((key) => ({ id: key.id })),
+  });
+  const cookie = waitCookie(sealBody("wait", { id: "owner", kind: "recover", challenge: options.challenge }, 10 * 60 * 1000));
+  return { options, cookie };
+}
+
+export async function recoverSeat(
+  request: Request,
+  response: AuthenticationResponseJSON,
+  spare: string,
+  nextCode: string,
+): Promise<{ error: string } | { step: "setup"; secret: string; backups: string[]; cookie: string }> {
+  const wait = openBody<Wait>("wait", readWait(request));
+  if (!wait || wait.kind !== "recover" || !wait.challenge) return { error: "Start again from the house device." };
+  const code = nextCode.trim();
+  if (code.length < 4) return { error: "The new code needs at least four characters." };
+  const keys = await readKeys();
+  const key = keys.find((item) => item.person === "owner" && item.home && item.id === response.id);
+  if (!key) return { error: "That was not the device that stays at the house." };
+  const { origin, rpID } = relyingParty(request);
+  const verified = await verifyAuthenticationResponse({
+    response,
+    expectedChallenge: wait.challenge,
+    expectedOrigin: origin,
+    expectedRPID: rpID,
+    requireUserVerification: true,
+    credential: { id: key.id, publicKey: toBytes(key.publicKey), counter: key.counter },
+  }).catch(() => null);
+  if (!verified?.verified || !verified.authenticationInfo.userVerified) return { error: "This device did not check your face or fingerprint." };
+  const factors = await readFactors();
+  const factor = factors.owner;
+  if (!factor) return { error: "There is no paper code on file." };
+  const index = factor.backup.findIndex((hash) => codeMatches(hash, spare));
+  if (index < 0) return { error: "That spare code is wrong or already used." };
+  key.counter = verified.authenticationInfo.newCounter;
+  await writeKeys(keys.filter((item) => item.person !== "owner" || item.home));
+  const codes = await readCodes();
+  codes.owner = code;
+  await writeCodes(codes);
+  const secret = randomSecret();
+  const backups = Array.from({ length: 8 }, () => spareCode());
+  delete factors.owner;
+  await writeFactors(factors);
+  const cookie = waitCookie(sealBody("wait", { id: "owner", kind: "setup", secret, backup: backups.map(hashCode) }, 10 * 60 * 1000));
+  return { step: "setup", secret, backups, cookie };
 }
 
 export async function readLedger(): Promise<Ledger> {

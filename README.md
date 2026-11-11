@@ -26,9 +26,11 @@ The same rules cover a Nigerian company in any industry: oil, construction, manu
 
 Start with one gate. For this oil company that is the yard, for two weeks. Then electrical and cleaning. Then loading and people. Offshore last. The owner opens the next gate. Officers cannot.
 
-The owner’s seat is a person, not a menu. Sign-in is two steps: the code only that person knows, then six numbers from an authenticator on their phone. The first time, the screen shows a key to type into the phone, and eight spare codes to write on paper. A spare code works once. The password alone does not open the seat. The record stays on the server.
+The owner’s seat takes three things. The code he knows. Six numbers from his phone. His face or fingerprint on the device that stays at the house. The device checks the face. Mavren only checks that it is the device he registered. Officers stop after the six numbers. They never reach his seat.
 
-Sample codes, for this demonstration only. Change them in `lib/door.server.ts` before a company uses this. The phone key is not in this file. It is created on first sign-in.
+If the phone is stolen and he has forgotten the code, an officer still cannot open the seat. He uses the house device and one spare code from the paper. That sets a new code and kills the stolen phone. If he never registered the house device, or the paper is gone too, the company cannot open his seat. That is the lock.
+
+Sample starting codes, for this demonstration only. Change them in `lib/door.server.ts` before a company uses this. A new code he sets later is kept on the server, not in this file. The phone key appears once, on first sign-in.
 
 | Person | Code |
 | --- | --- |

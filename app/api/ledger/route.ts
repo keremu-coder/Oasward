@@ -29,7 +29,7 @@ export async function POST(request: Request) {
     return await exclusive("ledger", async () => {
       const stored = await readLedger();
       const prev = forPerson(stored, person.role);
-      const result = acceptLedger(prev, keepStoredNotes(stored, next, person.role), person.role);
+      const result = acceptLedger(prev, keepStoredNotes(stored, next, person.role), person.role, person.name);
       if ("error" in result) return Response.json({ error: result.error }, { status: 403 });
       await writeLedger(result.ok);
       return Response.json({ ledger: redactNotes(result.ok, person.role), person });

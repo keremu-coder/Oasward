@@ -81,18 +81,18 @@ test("the server writes the audit line for a decision, with the real seat", () =
   assert.deepEqual(out.audit.slice(1), prev.audit);
 });
 
-test("a typed name is not a count, and a listed counter is stamped by the server", () => {
-  const prev = open("site");
+test("a typed name is not a count, and a name the owner picks from the list is stamped by the server", () => {
+  const prev = open("chairman");
   const bill = PAYMENTS.find((p) => p.needsField && p.requestedBy !== "Tunde Bakare" && !prev.proofs[p.id] && !prev.released[p.id]);
   assert.ok(bill);
-  const typed: Ledger = { ...prev, proofs: { ...prev.proofs, [bill.id]: { at: TODAY, by: "Somebody Typed", enteredBy: "site" } } };
-  const refused = authorChange(prev, typed, "site", TODAY);
+  const typed: Ledger = { ...prev, proofs: { ...prev.proofs, [bill.id]: { at: TODAY, by: "Somebody Typed", enteredBy: "chairman" } } };
+  const refused = authorChange(prev, typed, "chairman", TODAY, "The owner");
   assert.ok("error" in refused && /typed name/.test(refused.error));
   const counter = COUNTERS[0].name;
-  const real: Ledger = { ...prev, proofs: { ...prev.proofs, [bill.id]: { at: "1999-01-01", by: counter, enteredBy: "chairman" } } };
-  const out = ok(authorChange(prev, real, "site", TODAY));
+  const real: Ledger = { ...prev, proofs: { ...prev.proofs, [bill.id]: { at: "1999-01-01", by: counter, enteredBy: "site" } } };
+  const out = ok(authorChange(prev, real, "chairman", TODAY, "The owner"));
   assert.equal(out.proofs[bill.id].at, TODAY);
-  assert.equal(out.proofs[bill.id].enteredBy, "site");
+  assert.equal(out.proofs[bill.id].enteredBy, "chairman");
 });
 
 test("the server makes the receipt and the id of a witness note, and keeps older notes", () => {
@@ -152,4 +152,45 @@ test("an officer cannot move the line, and a decision cannot be refused after it
     TODAY,
   );
   assert.ok("error" in both);
+});
+
+test("a count filed by a gate counter is always under that counter's own name", () => {
+  const prev = open("counter");
+  const bill = PAYMENTS.find((p) => p.needsField && !prev.proofs[p.id] && !prev.released[p.id]);
+  assert.ok(bill);
+  const claim = (by: string): Ledger => ({ ...prev, proofs: { ...prev.proofs, [bill.id]: { at: TODAY, by, enteredBy: "counter" } } });
+  // Naming the other counter changes nothing: the record carries the signed-in name.
+  const out = ok(authorChange(prev, claim(COUNTERS[1].name), "counter", TODAY, COUNTERS[0].name));
+  assert.equal(out.proofs[bill.id].by, COUNTERS[0].name);
+  assert.equal(out.proofs[bill.id].enteredBy, "counter");
+});
+
+test("a seat that is not on the owner's list of counters cannot file a count", () => {
+  const prev = open("counter");
+  const bill = PAYMENTS.find((p) => p.needsField && !prev.proofs[p.id] && !prev.released[p.id]);
+  assert.ok(bill);
+  const next: Ledger = { ...prev, proofs: { ...prev.proofs, [bill.id]: { at: TODAY, by: "Someone Else", enteredBy: "counter" } } };
+  assert.ok("error" in authorChange(prev, next, "counter", TODAY, "Someone Else"));
+  assert.ok("error" in authorChange(prev, next, "counter", TODAY, ""));
+});
+
+test("the site seat can no longer file a count, even naming a listed counter", () => {
+  const prev = open("site");
+  const bill = PAYMENTS.find((p) => p.needsField && !prev.proofs[p.id] && !prev.released[p.id]);
+  assert.ok(bill);
+  const next: Ledger = { ...prev, proofs: { ...prev.proofs, [bill.id]: { at: TODAY, by: COUNTERS[0].name, enteredBy: "site" } } };
+  const result = authorChange(prev, next, "site", TODAY, "Tunde Bakare");
+  assert.ok("error" in result && /gate counter/.test(result.error));
+});
+
+test("a gate counter can file counts and nothing else", () => {
+  const prev = open("counter");
+  const bill = PAYMENTS.find((p) => !prev.released[p.id] && !prev.rejected[p.id] && releaseBlock(p, { ...prev, role: "chairman" }) === null);
+  assert.ok(bill);
+  const release: Ledger = { ...prev, released: { ...prev.released, [bill.id]: { at: TODAY, by: "counter", override: false, reason: "" } } };
+  assert.ok("error" in authorChange(prev, release, "counter", TODAY, COUNTERS[0].name));
+  const line: Ledger = { ...prev, line: prev.line === 20_000_000 ? 50_000_000 : 20_000_000 };
+  assert.ok("error" in authorChange(prev, line, "counter", TODAY, COUNTERS[0].name));
+  const note: Ledger = { ...prev, reports: [{ id: "x", at: TODAY, body: "a long enough note here", receipt: "" }, ...prev.reports] };
+  assert.ok("error" in authorChange(prev, note, "counter", TODAY, COUNTERS[0].name));
 });

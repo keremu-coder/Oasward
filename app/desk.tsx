@@ -225,8 +225,9 @@ export default function Desk() {
       setNotice(block);
       return;
     }
-    const by = counter.trim();
-    if (!COUNTERS.some((person) => person.name === by)) {
+    // A gate counter always files under their own sign-in. Nobody types a name for them.
+    const by = ledger.role === "counter" ? (person?.name ?? "") : counter.trim();
+    if (!COUNTERS.some((item) => item.name === by)) {
       setNotice("Choose a person from the owner's list. A typed name is not a count.");
       return;
     }
@@ -403,6 +404,15 @@ export default function Desk() {
     setCode("");
     setSecond("");
     setNotice(null);
+    if (data.step === "in") {
+      const book = await fetch("/api/ledger").then((response) => response.json());
+      setPerson(data.person);
+      setLedger(book.ledger);
+      setSetup(null);
+      setStep("code");
+      setView("holds");
+      return;
+    }
     if (data.step === "setup") {
       setSetup({ secret: data.secret, backups: data.backups });
       setStep("setup");
@@ -1214,21 +1224,23 @@ function HoldCard({
             <button type="button" className="warn" onClick={onRefuse}>
               Refuse
             </button>
-            {payment.needsField && !proofBlock?.startsWith("Already counted") ? (
+            {payment.needsField && !proofBlock?.startsWith("Already counted") && (ledger.role === "counter" || ledger.role === "chairman") ? (
               <>
-                <select
-                  className="counter"
-                  value={counter}
-                  onChange={(event) => onCounter(event.target.value)}
-                  aria-label="Who counted the goods"
-                >
-                  <option value="">Who counted the goods</option>
-                  {COUNTERS.map((person) => (
-                    <option key={person.name} value={person.name}>
-                      {person.name}, {person.seat}
-                    </option>
-                  ))}
-                </select>
+                {ledger.role === "chairman" ? (
+                  <select
+                    className="counter"
+                    value={counter}
+                    onChange={(event) => onCounter(event.target.value)}
+                    aria-label="Who counted the goods"
+                  >
+                    <option value="">Who counted the goods</option>
+                    {COUNTERS.map((person) => (
+                      <option key={person.name} value={person.name}>
+                        {person.name}, {person.seat}
+                      </option>
+                    ))}
+                  </select>
+                ) : null}
                 <button type="button" onClick={onConfirm} disabled={Boolean(proofBlock)}>
                   File the gate
                 </button>

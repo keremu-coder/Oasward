@@ -59,6 +59,8 @@ export const DOOR: { id: string; name: string; role: Role }[] = [
   { id: "amaka", name: "Amaka Briggs", role: "finance" },
   { id: "chinedu", name: "Chinedu Okoro", role: "procurement" },
   { id: "tunde", name: "Tunde Bakare", role: "site" },
+  { id: "ibrahim", name: "Ibrahim Musa", role: "counter" },
+  { id: "fatima", name: "Fatima Lawal", role: "counter" },
   { id: "witness", name: "A witness", role: "witness" },
 ];
 
@@ -240,7 +242,10 @@ async function forgiven(step: string, id: string): Promise<void> {
   });
 }
 
-type Begun = { error: string; locked?: boolean } | { step: "setup" | "factor"; secret?: string; backups?: string[]; cookie: string };
+type Begun =
+  | { error: string; locked?: boolean }
+  | { step: "setup" | "factor"; secret?: string; backups?: string[]; cookie: string }
+  | { step: "in"; person: { id: string; name: string; role: Role }; cookies: string[] };
 
 /** One attempt at a time per person, so many guesses sent together cannot all be checked before the first miss is counted. */
 export function beginSignIn(id: string, code: string): Promise<Begun> {
@@ -264,6 +269,8 @@ async function beginSignInNow(id: string, code: string): Promise<Begun> {
     return { error: "That code does not match that person." };
   }
   await forgiven("code", id);
+  // A gate counter signs in with a personal code only, so no phone is needed. They can file counts and nothing else.
+  if (person.role === "counter") return { step: "in", person, cookies: [setCookie(seal(person.id)), clearWait()] };
   const factors = await readFactors();
   const factor = factors[person.id];
   if (!factor) {
@@ -294,7 +301,10 @@ async function claimOwnerNow(code: string, setupKey: string): Promise<{ error: s
   await forgiven("claim", "owner");
   await saveCode("owner", code.trim());
   await recordInAudit("The owner seat was claimed and its code chosen.");
-  return beginSignIn("owner", code.trim());
+  const next = await beginSignIn("owner", code.trim());
+  if ("error" in next) return next;
+  if (next.step === "in") return { error: "The owner seat needs the phone and the house device." };
+  return next;
 }
 
 export async function giveCode(request: Request, id: string, code: string): Promise<{ error: string } | { ok: true }> {
@@ -602,9 +612,9 @@ export function forPerson(ledger: Ledger, role: Role): Ledger {
   return { ...ledger, role };
 }
 
-export function acceptLedger(prev: Ledger, next: Ledger, role: Role): { ok: Ledger } | { error: string } {
+export function acceptLedger(prev: Ledger, next: Ledger, role: Role, who = ""): { ok: Ledger } | { error: string } {
   try {
-    return authorChange(prev, next, role, todayStamp());
+    return authorChange(prev, next, role, todayStamp(), who);
   } catch {
     return { error: "That change is not a bill this company has." };
   }

@@ -1,4 +1,4 @@
-export type Role = "chairman" | "finance" | "procurement" | "site" | "witness";
+export type Role = "chairman" | "finance" | "procurement" | "site" | "witness" | "counter";
 
 export type Severity = "hard" | "proof";
 
@@ -86,6 +86,12 @@ export const ROLES: { id: Role; label: string; person: string; limit: string }[]
     label: "Site",
     person: "Tunde Bakare, Eleme and Trans Amadi",
     limit: "You confirm what arrived. A confirmation does not pay the bill, even when every officer has signed.",
+  },
+  {
+    id: "counter",
+    label: "Gate counter",
+    person: "A gate counter on the owner's list",
+    limit: "You count what arrived, under your own name. You cannot request or release money, and nobody can file a count for you.",
   },
   {
     id: "witness",
@@ -1225,7 +1231,7 @@ export function releaseBlock(p: Payment, ledger: Ledger): string | null {
   if (ledger.released[p.id] || ledger.rejected[p.id]) return "Already decided.";
   const role = ledger.role;
   if (role === "procurement") return "Procurement cannot release money. A different seat holds the second key.";
-  if (role === "site" || role === "witness") return "This seat does not release money.";
+  if (role === "site" || role === "witness" || role === "counter") return "This seat does not release money.";
   if (p.requestedBy === "Amaka Briggs" && role === "finance") return "You requested this. Someone else must release it.";
   if (!hasRealCount(p, ledger)) {
     return "Nobody outside the bosses has counted this. Pay does not invent a count.";
@@ -1246,13 +1252,10 @@ export function confirmBlock(p: Payment, ledger: Ledger): string | null {
   if (ledger.released[p.id] || ledger.rejected[p.id]) return "Already decided.";
   const proof = ledger.proofs[p.id];
   if (proof && hasRealCount(p, ledger)) return "Already counted by someone on the owner's list.";
-  if (ledger.role !== "site" && ledger.role !== "chairman") {
-    return "Only the site can file the yard book. Only the owner can replace a count that does not stand.";
+  if (ledger.role !== "counter" && ledger.role !== "chairman") {
+    return "Only a gate counter files a count, under their own name. Only the owner can replace a count that does not stand.";
   }
-  if (ledger.role === "site" && proof) return "This count does not stand. Only the owner can replace it.";
-  if (ledger.role === "site" && p.requestedBy === "Tunde Bakare") {
-    return "You raised this request. Another person has to count it.";
-  }
+  if (ledger.role === "counter" && proof) return "This count does not stand. Only the owner can replace it.";
   return null;
 }
 
@@ -1383,6 +1386,20 @@ export function keepStoredNotes(prev: Ledger, next: Ledger, role: Role): Ledger 
 
 export function seatChange(prev: Ledger, next: Ledger, role: Role): string | null {
   if (next.role !== role) return "That seat is not yours.";
+  if (role === "counter") {
+    const same = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
+    if (
+      next.line !== prev.line ||
+      next.industry !== prev.industry ||
+      next.rollout !== prev.rollout ||
+      !same(next.kin, prev.kin) ||
+      !same(next.released, prev.released) ||
+      !same(next.rejected, prev.rejected) ||
+      !same(next.reports, prev.reports)
+    ) {
+      return "A gate counter files counts and nothing else.";
+    }
+  }
   if (role !== "chairman") {
     if (next.line !== prev.line || next.industry !== prev.industry || next.rollout !== prev.rollout) return ownerOnly(role);
     if (JSON.stringify(next.kin) !== JSON.stringify(prev.kin)) return ownerOnly(role);
@@ -1435,7 +1452,7 @@ function cleanText(value: unknown, max: number): string {
  * The server writes the record: the date, who did it, the override mark, the receipt and the audit
  * trail all come from here, never from what was sent. Anything not asked for is kept as it was.
  */
-export function authorChange(prev: Ledger, next: Ledger, role: Role, today: string): { ok: Ledger } | { error: string } {
+export function authorChange(prev: Ledger, next: Ledger, role: Role, today: string, who = ""): { ok: Ledger } | { error: string } {
   const sent: Ledger = { ...next, role };
   const base: Ledger = { ...prev, role };
   const refused = seatChange(base, sent, role);
@@ -1504,7 +1521,8 @@ export function authorChange(prev: Ledger, next: Ledger, role: Role, today: stri
   for (const id of Object.keys(sent.proofs)) {
     if (JSON.stringify(sent.proofs[id]) === JSON.stringify(prev.proofs[id])) continue;
     const payment = paymentById(id);
-    const by = cleanText(sent.proofs[id]?.by, 80);
+    // A counter's count is always under their own sign-in. Nobody can name them.
+    const by = role === "counter" ? who.trim() : cleanText(sent.proofs[id]?.by, 80);
     if (!isCounter(by)) return { error: "Choose a person from the owner's list. A typed name is not a count." };
     out = { ...out, proofs: { ...out.proofs, [id]: { at: today, by, enteredBy: role } } };
     const fault = countFault(payment, out);

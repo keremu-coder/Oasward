@@ -103,11 +103,12 @@ test("a junior bill can still be finished by finance once it is proved", () => {
   assert.equal(releaseBlock(paymentById("NK-0144"), { ...proved, role: "finance" }), null);
 });
 
-test("site cannot confirm a job they requested", () => {
-  const site = { ...initialLedger(), role: "site" as const };
-  assert.match(confirmBlock(paymentById("ED-4411"), site) ?? "", /Another person/);
-  assert.equal(confirmBlock(paymentById("NK-0144"), site), null);
-  assert.match(confirmBlock(paymentById("NK-0144"), { ...site, role: "finance" }) ?? "", /Only the site/);
+test("only a gate counter or the owner files a count, never the site or finance", () => {
+  const base = initialLedger();
+  const counter = { ...base, role: "counter" as const };
+  assert.equal(confirmBlock(paymentById("NK-0144"), counter), null);
+  assert.match(confirmBlock(paymentById("NK-0144"), { ...base, role: "site" }) ?? "", /Only a gate counter/);
+  assert.match(confirmBlock(paymentById("NK-0144"), { ...base, role: "finance" }) ?? "", /Only a gate counter/);
 });
 
 test("an officer’s yard signature is paper, not a count", () => {
@@ -116,8 +117,8 @@ test("an officer’s yard signature is paper, not a count", () => {
   const gate = chain.find((link) => link.id === "gate");
   assert.equal(gate?.state, "paper");
   assert.ok(flagsFor(paymentById("PW-0901"), ledger).some((flag) => flag.code === "counter"));
-  const site = { ...ledger, role: "site" as const };
-  assert.match(confirmBlock(paymentById("PW-0901"), site) ?? "", /Only the owner/);
+  const counter = { ...ledger, role: "counter" as const };
+  assert.match(confirmBlock(paymentById("PW-0901"), counter) ?? "", /Only the owner/);
   assert.equal(confirmBlock(paymentById("PW-0901"), ledger), null);
 });
 

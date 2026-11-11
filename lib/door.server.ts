@@ -10,6 +10,8 @@ import {
 } from "@simplewebauthn/server";
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simplewebauthn/server";
 import { authorChange, initialLedger, todayStamp, type Ledger, type Role } from "./ledger";
+import { codeOk, codeProblem, hashSecretCode, isHashed } from "./codehash";
+import { exclusive } from "./exclusive";
 import { afterMiss, tooMany, waitMs, type Strikes } from "./guard";
 import { checkSecret, checkSetupKey } from "./secret";
 import { hashCode, randomSecret, spareCode, totpMatches, codeMatches } from "./totp";
@@ -80,7 +82,8 @@ export async function signIn(id: string, code: string): Promise<{ id: string; na
   const person = DOOR.find((item) => item.id === id);
   if (!person) return null;
   const codes = await readCodes();
-  if (!codes[id] || codes[id] !== code) return null;
+  if (!codeOk(codes[id], code)) return null;
+  if (!isHashed(codes[id])) await saveCode(id, code);
   return { id: person.id, name: person.name, role: person.role };
 }
 
@@ -221,19 +224,30 @@ async function lockedFor(step: string, id: string): Promise<number> {
 }
 
 async function missed(step: string, id: string): Promise<void> {
-  const book = await readSealed<StrikeBook>(STRIKES, {});
-  book[`${step}:${id}`] = afterMiss(book[`${step}:${id}`], Date.now());
-  await writeSealed(STRIKES, book);
+  await exclusive("strikes", async () => {
+    const book = await readSealed<StrikeBook>(STRIKES, {});
+    book[`${step}:${id}`] = afterMiss(book[`${step}:${id}`], Date.now());
+    await writeSealed(STRIKES, book);
+  });
 }
 
 async function forgiven(step: string, id: string): Promise<void> {
-  const book = await readSealed<StrikeBook>(STRIKES, {});
-  if (!(`${step}:${id}` in book)) return;
-  delete book[`${step}:${id}`];
-  await writeSealed(STRIKES, book);
+  await exclusive("strikes", async () => {
+    const book = await readSealed<StrikeBook>(STRIKES, {});
+    if (!(`${step}:${id}` in book)) return;
+    delete book[`${step}:${id}`];
+    await writeSealed(STRIKES, book);
+  });
 }
 
-export async function beginSignIn(id: string, code: string): Promise<{ error: string; locked?: boolean } | { step: "setup" | "factor"; secret?: string; backups?: string[]; cookie: string }> {
+type Begun = { error: string; locked?: boolean } | { step: "setup" | "factor"; secret?: string; backups?: string[]; cookie: string };
+
+/** One attempt at a time per person, so many guesses sent together cannot all be checked before the first miss is counted. */
+export function beginSignIn(id: string, code: string): Promise<Begun> {
+  return exclusive(`attempt:code:${id}`, () => beginSignInNow(id, code));
+}
+
+async function beginSignInNow(id: string, code: string): Promise<Begun> {
   const known = DOOR.some((item) => item.id === id);
   if (known) {
     const left = await lockedFor("code", id);
@@ -262,9 +276,12 @@ export async function beginSignIn(id: string, code: string): Promise<{ error: st
   return { step: "factor", cookie: waitCookie(token) };
 }
 
-export async function claimOwner(code: string, setupKey: string): Promise<{ error: string; locked?: boolean } | { step: "setup" | "factor"; secret?: string; backups?: string[]; cookie: string }> {
-  const codesNow = await readCodes();
-  if (codesNow.owner) return { error: "The owner already has a code." };
+export function claimOwner(code: string, setupKey: string): Promise<{ error: string; locked?: boolean } | { step: "setup" | "factor"; secret?: string; backups?: string[]; cookie: string }> {
+  return exclusive("attempt:claim", () => claimOwnerNow(code, setupKey));
+}
+
+async function claimOwnerNow(code: string, setupKey: string): Promise<{ error: string; locked?: boolean } | { step: "setup" | "factor"; secret?: string; backups?: string[]; cookie: string }> {
+  if ((await readCodes()).owner) return { error: "The owner already has a code." };
   const left = await lockedFor("claim", "owner");
   if (left > 0) return { error: tooMany(left), locked: true };
   const refused = checkSetupKey(process.env.MAVREN_SETUP_TOKEN, setupKey, process.env.NODE_ENV === "production");
@@ -272,26 +289,44 @@ export async function claimOwner(code: string, setupKey: string): Promise<{ erro
     if (process.env.MAVREN_SETUP_TOKEN) await missed("claim", "owner");
     return { error: refused };
   }
-  const clean = code.trim();
-  if (clean.length < 4) return { error: "The code needs at least four characters." };
-  const codes = await readCodes();
-  if (codes.owner) return { error: "The owner already has a code." };
+  const weak = codeProblem("owner", code);
+  if (weak) return { error: weak };
   await forgiven("claim", "owner");
-  codes.owner = clean;
-  await writeCodes(codes);
-  return beginSignIn("owner", clean);
+  await saveCode("owner", code.trim());
+  await recordInAudit("The owner seat was claimed and its code chosen.");
+  return beginSignIn("owner", code.trim());
 }
 
 export async function giveCode(request: Request, id: string, code: string): Promise<{ error: string } | { ok: true }> {
   const person = openSeal(readCookie(request));
   if (!person || person.role !== "chairman") return { error: "Only the owner can give a code." };
-  if (!DOOR.some((item) => item.id === id)) return { error: "That person is not on the door." };
-  const clean = code.trim();
-  if (clean.length < 4) return { error: "The code needs at least four characters." };
-  const codes = await readCodes();
-  codes[id] = clean;
-  await writeCodes(codes);
+  const target = DOOR.find((item) => item.id === id);
+  if (!target) return { error: "That person is not on the door." };
+  const weak = codeProblem(id === "owner" ? "owner" : "other", code);
+  if (weak) return { error: weak };
+  await saveCode(id, code.trim());
+  await recordInAudit(`A new code was set for ${target.name}.`);
   return { ok: true };
+}
+
+/** Stores a code as a salted hash. Two saves at once cannot undo each other. */
+async function saveCode(id: string, code: string): Promise<void> {
+  const hashed = hashSecretCode(code);
+  await exclusive("codes", async () => {
+    const codes = await readCodes();
+    codes[id] = hashed;
+    await writeCodes(codes);
+  });
+}
+
+/** Adds one line to the audit trail that the browser cannot edit. */
+async function recordInAudit(text: string): Promise<void> {
+  await exclusive("ledger", async () => {
+    const ledger = await readLedger();
+    const at = todayStamp();
+    const entry = { id: `door-${at}-${ledger.audit.length}`, at, actor: "Chairman", text, tone: "ok" as const };
+    await writeLedger({ ...ledger, audit: [entry, ...ledger.audit] });
+  });
 }
 
 export async function finishSignIn(
@@ -308,22 +343,26 @@ export async function finishSignIn(
     factors[person.id] = { secret: wait.secret, backup: wait.backup };
     await writeFactors(factors);
   } else {
-    const factors = await readFactors();
-    const factor = factors[person.id];
-    if (!factor) return { error: "Set up the phone first." };
-    const left = await lockedFor("factor", person.id);
-    if (left > 0) return { error: tooMany(left), locked: true };
-    if (!totpMatches(factor.secret, digits)) {
-      const index = factor.backup.findIndex((hash) => codeMatches(hash, digits));
-      if (index < 0) {
-        await missed("factor", person.id);
-        return { error: "Those numbers are wrong." };
+    const refused = await exclusive(`attempt:factor:${person.id}`, async (): Promise<{ error: string; locked?: boolean } | null> => {
+      const factors = await readFactors();
+      const factor = factors[person.id];
+      if (!factor) return { error: "Set up the phone first." };
+      const left = await lockedFor("factor", person.id);
+      if (left > 0) return { error: tooMany(left), locked: true };
+      if (!totpMatches(factor.secret, digits)) {
+        const index = factor.backup.findIndex((hash) => codeMatches(hash, digits));
+        if (index < 0) {
+          await missed("factor", person.id);
+          return { error: "Those numbers are wrong." };
+        }
+        factor.backup.splice(index, 1);
+        factors[person.id] = factor;
+        await writeFactors(factors);
       }
-      factor.backup.splice(index, 1);
-      factors[person.id] = factor;
-      await writeFactors(factors);
-    }
-    await forgiven("factor", person.id);
+      await forgiven("factor", person.id);
+      return null;
+    });
+    if (refused) return refused;
   }
   if (person.role === "chairman") {
     const keys = await readKeys();
@@ -460,7 +499,8 @@ export async function recoverSeat(
   const wait = openBody<Wait>("wait", readWait(request));
   if (!wait || wait.kind !== "recover" || !wait.challenge) return { error: "Start again from a device you still have." };
   const code = nextCode.trim();
-  if (code.length < 4) return { error: "The new code needs at least four characters." };
+  const weak = codeProblem("owner", code);
+  if (weak) return { error: weak };
   const keys = await readKeys();
   const key = keys.find((item) => item.person === "owner" && (item.home || item.away) && item.id === response.id);
   if (!key) return { error: "That was not the house, or the place kept away from it." };
@@ -477,19 +517,22 @@ export async function recoverSeat(
   const factors = await readFactors();
   const factor = factors.owner;
   if (!factor) return { error: "There is no paper code on file." };
-  const left = await lockedFor("spare", "owner");
-  if (left > 0) return { error: tooMany(left), locked: true };
+  const spareRefused = await exclusive("attempt:spare:owner", async (): Promise<{ error: string; locked?: boolean } | null> => {
+    const left = await lockedFor("spare", "owner");
+    if (left > 0) return { error: tooMany(left), locked: true };
+    if (factor.backup.findIndex((hash) => codeMatches(hash, spare)) < 0) {
+      await missed("spare", "owner");
+      return { error: "That spare code is wrong or already used." };
+    }
+    await forgiven("spare", "owner");
+    return null;
+  });
+  if (spareRefused) return spareRefused;
   const index = factor.backup.findIndex((hash) => codeMatches(hash, spare));
-  if (index < 0) {
-    await missed("spare", "owner");
-    return { error: "That spare code is wrong or already used." };
-  }
-  await forgiven("spare", "owner");
   key.counter = verified.authenticationInfo.newCounter;
   await writeKeys(keys.filter((item) => item.person !== "owner" || item.id === key.id));
-  const codes = await readCodes();
-  codes.owner = code;
-  await writeCodes(codes);
+  await saveCode("owner", code);
+  await recordInAudit("The owner reset his code from a device he holds, with a spare code.");
   const secret = randomSecret();
   const backups = Array.from({ length: 8 }, () => spareCode());
   delete factors.owner;

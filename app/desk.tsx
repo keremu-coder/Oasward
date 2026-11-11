@@ -48,7 +48,7 @@ import {
   type Ledger,
   type Payment,
 } from "@/lib/ledger";
-import { CUSTOMERS, MOVES, NOT_A_CUT, PROMISE, VOLUME, offerLine, type Customer, type Volume } from "@/lib/offer";
+import { BILLING, CUSTOMERS, MOVES, NOT_A_CUT, PROMISE, VOLUME, offerLine, type Billing, type Customer, type Volume } from "@/lib/offer";
 
 type View = "today" | "departments" | "desk" | "channel" | "holds" | "vendors" | "record" | "offer";
 type Filter = "open" | "hard" | "proof" | "owner" | "ready" | "decided";
@@ -83,6 +83,7 @@ export default function Desk() {
   const [sites, setSites] = useState(1);
   const [companies, setCompanies] = useState(1);
   const [volume, setVolume] = useState<Volume>("over");
+  const [billing, setBilling] = useState<Billing>("year");
 
   useEffect(() => {
     void (async () => {
@@ -820,7 +821,7 @@ export default function Desk() {
       ) : null}
 
       {view === "offer" && ledger.role === "chairman" ? (
-        <OfferView buyer={buyer} sites={sites} companies={companies} volume={volume} onBuyer={setBuyer} onSites={setSites} onCompanies={setCompanies} onVolume={setVolume} />
+        <OfferView buyer={buyer} sites={sites} companies={companies} volume={volume} billing={billing} onBilling={setBilling} onBuyer={setBuyer} onSites={setSites} onCompanies={setCompanies} onVolume={setVolume} />
       ) : null}
     </main>
   );
@@ -1320,6 +1321,8 @@ function OfferView({
   sites,
   companies,
   volume,
+  billing,
+  onBilling,
   onBuyer,
   onSites,
   onCompanies,
@@ -1329,6 +1332,8 @@ function OfferView({
   sites: number;
   companies: number;
   volume: Volume;
+  billing: Billing;
+  onBilling: (value: Billing) => void;
   onBuyer: (value: Customer) => void;
   onSites: (value: number) => void;
   onCompanies: (value: number) => void;
@@ -1337,10 +1342,17 @@ function OfferView({
   return (
     <>
       <p className="seat-copy">{PROMISE}</p>
-      <p className="seat-copy">{offerLine(buyer, sites, companies, volume)}</p>
+      <p className="seat-copy">{offerLine(buyer, sites, companies, volume, billing)}</p>
       <div className="actions">
         <select value={buyer} onChange={(event) => onBuyer(event.target.value as Customer)} aria-label="Kind of company">
           {CUSTOMERS.map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.name}
+            </option>
+          ))}
+        </select>
+        <select value={billing} onChange={(event) => onBilling(event.target.value as Billing)} aria-label="How it is paid">
+          {BILLING.map((item) => (
             <option key={item.id} value={item.id}>
               {item.name}
             </option>

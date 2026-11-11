@@ -1,5 +1,11 @@
 export type Customer = "small" | "contractor" | "oil" | "group";
 export type Volume = "under" | "mid" | "over";
+export type Billing = "year" | "month";
+
+export const BILLING: { id: Billing; name: string; says: string }[] = [
+  { id: "year", name: "Pay once a year", says: "Paid once a year." },
+  { id: "month", name: "Pay every month", says: "Paid every month. The fee follows the same measures as the yearly plan." },
+];
 
 export const CUSTOMERS: { id: Customer; name: string; buy: string }[] = [
   { id: "small", name: "A small industrial company", buy: "One annual fee for the whole company." },
@@ -27,12 +33,13 @@ export const NOT_A_CUT = "The fee is not a cut of money stopped. Stopping more d
 export const PROMISE =
   "Mavren does not claim fraud is gone. It holds a payment until someone who did not request it has seen the work, and the vendor is not tied to staff.";
 
-export function offerLine(customer: Customer, sites: number, companies: number, volume: Volume): string {
+export function offerLine(customer: Customer, sites: number, companies: number, volume: Volume, billing: Billing = "year"): string {
+  const plan = BILLING.find((item) => item.id === billing) ?? BILLING[0];
   const kind = CUSTOMERS.find((item) => item.id === customer) ?? CUSTOMERS[0];
   const band = VOLUME.find((item) => item.id === volume) ?? VOLUME[0];
   const siteCount = Math.max(1, Math.min(99, Math.floor(Number.isFinite(sites) ? sites : 1) || 1));
   const companyCount = Math.max(1, Math.min(99, Math.floor(Number.isFinite(companies) ? companies : 1) || 1));
   const siteWord = siteCount === 1 ? "site" : "sites";
   const companyWord = companyCount === 1 ? "company" : "companies";
-  return `${kind.name}. ${siteCount} ${siteWord}. ${companyCount} ${companyWord}. ${band.name}. ${kind.buy} ${NOT_A_CUT}`;
+  return `${kind.name}. ${siteCount} ${siteWord}. ${companyCount} ${companyWord}. ${band.name}. ${kind.buy} ${plan.says} ${NOT_A_CUT}`;
 }

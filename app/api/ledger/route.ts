@@ -1,3 +1,4 @@
+import { exclusive } from "@/lib/exclusive";
 import { acceptLedger, forPerson, openSeal, readCookie, readLedger, writeLedger } from "@/lib/door.server";
 import { initialLedger, keepStoredNotes, redactNotes, todayStamp, type Ledger } from "@/lib/ledger";
 
@@ -24,12 +25,15 @@ export async function POST(request: Request) {
   const next = (await request.json().catch(() => null)) as Ledger | null;
   if (!next) return Response.json({ error: "Nothing was sent." }, { status: 400 });
   try {
-    const stored = await readLedger();
-    const prev = forPerson(stored, person.role);
-    const result = acceptLedger(prev, keepStoredNotes(stored, next, person.role), person.role);
-    if ("error" in result) return Response.json({ error: result.error }, { status: 403 });
-    await writeLedger(result.ok);
-    return Response.json({ ledger: redactNotes(result.ok, person.role), person });
+    // One change at a time, so two seats saving together cannot overwrite each other.
+    return await exclusive("ledger", async () => {
+      const stored = await readLedger();
+      const prev = forPerson(stored, person.role);
+      const result = acceptLedger(prev, keepStoredNotes(stored, next, person.role), person.role);
+      if ("error" in result) return Response.json({ error: result.error }, { status: 403 });
+      await writeLedger(result.ok);
+      return Response.json({ ledger: redactNotes(result.ok, person.role), person });
+    });
   } catch (error) {
     return locked(error);
   }

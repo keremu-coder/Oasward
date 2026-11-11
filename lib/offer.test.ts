@@ -18,3 +18,15 @@ test("four buyers, and the promise does not say fraud is gone for good", () => {
   assert.equal(PROMISE.includes("eliminat"), false);
   assert.match(PROMISE, /does not claim fraud is gone/);
 });
+
+test("the offer can be paid every month or every year, and neither is a cut", () => {
+  const year = offerLine("small", 1, 1, "under", "year");
+  const month = offerLine("small", 1, 1, "under", "month");
+  assert.match(year, /Paid once a year\./);
+  assert.match(month, /Paid every month\./);
+  assert.equal(offerLine("small", 1, 1, "under"), year, "yearly is the default");
+  for (const line of [year, month]) {
+    assert.ok(line.includes(NOT_A_CUT));
+    assert.equal(line.includes("%"), false);
+  }
+});

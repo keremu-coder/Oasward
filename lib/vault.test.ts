@@ -9,7 +9,8 @@ test("the record is unreadable without the key, and a changed byte fails", () =>
   assert.equal(openBox(sealed, key), '{"held":1}');
   assert.equal(openBox(sealed, newDataKey()), null);
   const [version, iv, tag, body] = sealed.split(".");
-  const flipped = body.slice(0, -1) + (body.endsWith("a") ? "b" : "a");
+  // Flip the first character: the last one can hold padding bits that decode the same.
+  const flipped = (body.startsWith("a") ? "b" : "a") + body.slice(1);
   assert.equal(openBox(`${version}.${iv}.${tag}.${flipped}`, key), null);
   assert.notEqual(lockBox('{"held":1}', key), sealed);
 });

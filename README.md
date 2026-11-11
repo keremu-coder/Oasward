@@ -62,6 +62,16 @@ The ledger in the app is a sample for Bonny Reach Energy. It is not a bank conne
 
 Switch the seat in the header. Chairman, finance, procurement, site, and witness do not see the same actions.
 
+## Before you run it for a company
+
+Set `MAVREN_SESSION_SECRET` to a long random value, at least 32 characters. In production the app will not start without it, and it refuses the old sample value.
+
+```bash
+node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
+```
+
+Keep it outside git. Changing it signs everyone out. Outside production, a random secret is made once and kept in `.mavren-session`, which git ignores.
+
 ## Run
 
 ```bash

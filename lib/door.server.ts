@@ -1,4 +1,5 @@
-import { createHmac, timingSafeEqual } from "crypto";
+import { createHmac, randomBytes, timingSafeEqual } from "crypto";
+import { readFileSync, writeFileSync } from "fs";
 import { mkdir, readFile, writeFile } from "fs/promises";
 import path from "path";
 import {
@@ -9,10 +10,10 @@ import {
 } from "@simplewebauthn/server";
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simplewebauthn/server";
 import { initialLedger, seatChange, type Ledger, type Role } from "./ledger";
+import { checkSecret } from "./secret";
 import { hashCode, randomSecret, spareCode, totpMatches, codeMatches } from "./totp";
 import { lockBox, newDataKey, openBox } from "./vault";
 
-const SECRET = "mavren-sample-door-change-before-a-company";
 const SEAT = "mavren-seat";
 const WAIT = "mavren-wait";
 const AWAY = "mavren-away";
@@ -21,6 +22,33 @@ const FACTORS = path.join(process.cwd(), "data", "factors.json");
 const CODES = path.join(process.cwd(), "data", "codes.json");
 const KEYS = path.join(process.cwd(), "data", "keys.json");
 const DATA_KEY = process.env.MAVREN_DATA_KEY_FILE || path.join(process.cwd(), ".mavren-key");
+const SESSION_FILE = path.join(process.cwd(), ".mavren-session");
+
+let sessionKey: string | null = null;
+
+/**
+ * Signs and checks sign-in cookies. In production the secret must come from MAVREN_SESSION_SECRET,
+ * and a missing or weak one stops the app rather than falling back to anything.
+ * Only outside production, a random secret is made once and kept in a local file that git ignores.
+ */
+function sessionSecret(): string {
+  if (sessionKey) return sessionKey;
+  const fromEnv = process.env.MAVREN_SESSION_SECRET;
+  if (fromEnv !== undefined && fromEnv !== "") {
+    sessionKey = checkSecret(fromEnv);
+    return sessionKey;
+  }
+  if (process.env.NODE_ENV === "production") return checkSecret(undefined);
+  try {
+    sessionKey = checkSecret(readFileSync(SESSION_FILE, "utf8"));
+    return sessionKey;
+  } catch {
+    const made = randomBytes(32).toString("base64url");
+    writeFileSync(SESSION_FILE, made, { mode: 0o600 });
+    sessionKey = made;
+    return made;
+  }
+}
 
 export const DOOR: { id: string; name: string; role: Role; code: string }[] = [
   { id: "owner", name: "The owner", role: "chairman", code: "1908" },
@@ -52,14 +80,14 @@ export async function signIn(id: string, code: string): Promise<{ id: string; na
 
 function sealBody(prefix: string, payload: unknown, ms: number): string {
   const body = Buffer.from(JSON.stringify({ ...(payload as object), exp: Date.now() + ms })).toString("base64url");
-  const sig = createHmac("sha256", SECRET).update(`${prefix}.${body}`).digest("base64url");
+  const sig = createHmac("sha256", sessionSecret()).update(`${prefix}.${body}`).digest("base64url");
   return `${body}.${sig}`;
 }
 
 function openBody<T>(prefix: string, token: string | null): (T & { exp: number }) | null {
   if (!token || !token.includes(".")) return null;
   const [body, sig] = token.split(".");
-  const expected = createHmac("sha256", SECRET).update(`${prefix}.${body}`).digest("base64url");
+  const expected = createHmac("sha256", sessionSecret()).update(`${prefix}.${body}`).digest("base64url");
   const left = Buffer.from(sig);
   const right = Buffer.from(expected);
   if (left.length !== right.length || !timingSafeEqual(left, right)) return null;

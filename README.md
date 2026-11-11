@@ -22,6 +22,10 @@ A price more than double the last price this company paid for the same thing is 
 
 Officers do not move the owner's line, the family list, or a red mark. Only the owner can.
 
+The same rules cover a Nigerian company in any industry: oil, construction, manufacturing, power, mining, cement, ports, aviation, water, fishing, agriculture, food, textiles, timber, transport, trade, telecoms, healthcare, hospitality, real estate, education, security, financial services, professional services, and public works. Fitters and welders are named, not folded into "labour".
+
+Start with one gate. For this oil company that is the yard, for two weeks. Then electrical and cleaning. Then loading and people. Offshore last. The owner opens the next gate. Officers cannot.
+
 A hard stop can be overridden only by the owner. The override stays in the record. A witness note stores no name. Only the owner can read it.
 
 ## The channel

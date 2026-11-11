@@ -4,10 +4,12 @@ import { useEffect, useMemo, useState } from "react";
 import {
   DEPARTMENTS,
   HISTORY,
+  INDUSTRIES,
   LAWS,
   LINES,
   OFFICERS,
   PAYMENTS,
+  ROLLOUT,
   ROLES,
   SAMPLE_GONE,
   STORE_KEY,
@@ -20,6 +22,7 @@ import {
   flagsFor,
   familyLines,
   goodsLine,
+  industryById,
   isOfficer,
   countFault,
   loadLedger,
@@ -27,11 +30,15 @@ import {
   morningRows,
   naira,
   nairaFull,
+  onThisStep,
   ownerOnly,
   paymentById,
   releaseBlock,
   roleById,
+  rolloutNow,
   sameGoods,
+  setIndustry,
+  setRollout,
   statusLabel,
   statusOf,
   todayStamp,
@@ -223,6 +230,27 @@ export default function Desk() {
     setCounter("");
   }
 
+  function moveIndustry(id: string) {
+    if (!ledger) return;
+    const result = setIndustry(ledger, id);
+    if ("error" in result) {
+      setNotice(result.error);
+      return;
+    }
+    const industry = INDUSTRIES.find((item) => item.id === id);
+    update(result.ok, industry ? industry.name : "Industry set.");
+  }
+
+  function moveRollout(step: number) {
+    if (!ledger) return;
+    const result = setRollout(ledger, step);
+    if ("error" in result) {
+      setNotice(result.error);
+      return;
+    }
+    update(result.ok, ROLLOUT[step].line);
+  }
+
   function freezeFamily() {
     if (!ledger) return;
     const result = addKin(ledger, kinVendor, kinText);
@@ -358,6 +386,8 @@ export default function Desk() {
             setOpenId(id);
             setView("holds");
           }}
+          onIndustry={moveIndustry}
+          onRollout={moveRollout}
         />
       ) : null}
       {view === "today" && ledger.role === "chairman" ? (
@@ -518,12 +548,26 @@ function OwnerLocks({
   );
 }
 
-function TodayView({ ledger, onOpen }: { ledger: Ledger; onOpen: (id: string) => void }) {
-  const open = PAYMENTS.filter((payment) => {
+function TodayView({
+  ledger,
+  onOpen,
+  onIndustry,
+  onRollout,
+}: {
+  ledger: Ledger;
+  onOpen: (id: string) => void;
+  onIndustry: (id: string) => void;
+  onRollout: (step: number) => void;
+}) {
+  const plan = rolloutNow(ledger);
+  const industry = industryById(ledger.industry || "oil");
+  const mine = PAYMENTS.filter((payment) => onThisStep(payment, ledger));
+  const open = mine.filter((payment) => {
     const status = statusOf(payment, ledger);
     return status === "hard" || status === "needs-owner";
   });
-  const waiting = PAYMENTS.filter((payment) => statusOf(payment, ledger) === "needs-proof").length;
+  const waiting = mine.filter((payment) => statusOf(payment, ledger) === "needs-proof").length;
+  const oil = (ledger.industry || "oil") === "oil";
   return (
     <>
       <ol className="steps">
@@ -531,6 +575,27 @@ function TodayView({ ledger, onOpen }: { ledger: Ledger; onOpen: (id: string) =>
         <li>Red means do not pay.</li>
         <li>You only press Pay or No.</li>
       </ol>
+      {ledger.role === "chairman" ? (
+        <div className="actions">
+          <select value={ledger.industry || "oil"} onChange={(event) => onIndustry(event.target.value)} aria-label="Industry">
+            {INDUSTRIES.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
+          </select>
+          {oil && plan.step < ROLLOUT.length - 1 ? (
+            <button type="button" onClick={() => onRollout(plan.step + 1)}>
+              Open the next gate
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      <p className="seat-copy">
+        {oil
+          ? `${plan.week}. ${plan.line}`
+          : `${industry.name} starts at ${industry.start.toLowerCase()}. ${industry.trades}. The same rules. This sample's bills are an oil company, so they stay off this list.`}
+      </p>
       <div className="list">
         {morningRows(open, ledger).map((payment) => (
           <button key={payment.id} type="button" className="pile" onClick={() => onOpen(payment.id)}>
@@ -556,7 +621,10 @@ function DepartmentsView({ ledger, onOpen }: { ledger: Ledger; onOpen: (id: stri
   });
   return (
     <>
-      <p className="seat-copy">Offshore, loading, electrical, people, cleaning, and the yard use the same door. A worker’s performance, here, is simple. The work you paid for arrived, or it did not.</p>
+      <p className="seat-copy">
+        Offshore, loading, electrical, people, cleaning, and the yard use the same door. Fitters and welders are counted at the yard. A worker’s performance, here, is simple. The work you paid for arrived, or it did not. Still on paper this step:{" "}
+        {DEPARTMENTS.filter((name) => !rolloutNow(ledger).open.includes(name)).join(", ") || "none"}.
+      </p>
       <div className="chips">
         <button type="button" aria-pressed={dept === "All"} onClick={() => setDept("All")}>
           All

@@ -9,16 +9,20 @@ import {
   departmentOf,
   flagsFor,
   hasRealCount,
+  INDUSTRIES,
   initialLedger,
   goodsLine,
   morningRows,
   naira,
+  onThisStep,
   ownerOnly,
   paymentById,
   plainLine,
   priceJump,
   releaseBlock,
   sameGoods,
+  setIndustry,
+  setRollout,
   statusOf,
   vendorSignals,
   vendorById,
@@ -230,6 +234,29 @@ test("officers cannot move the line, the family list, or a red mark", () => {
   const detail = flagsFor(paymentById("DS-402"), added.ok).find((flag) => flag.code === "vendor")?.detail ?? "";
   assert.match(detail, /sister of Amaka Briggs/);
   assert.match(releaseBlock(paymentById("DS-402"), { ...added.ok, role: "finance" }) ?? "", /Hard stop|does not invent a count|Only the owner/);
+});
+
+test("the yard opens first, and fitters and welders are on it", () => {
+  const ledger = initialLedger();
+  assert.equal(ledger.rollout, 0);
+  assert.equal(onThisStep(paymentById("FW-110"), ledger), true);
+  assert.equal(onThisStep(paymentById("HK-4418"), ledger), false);
+  assert.match(plainLine(paymentById("FW-110"), ledger), /Fitters and welders/);
+  const finance = { ...ledger, role: "finance" as const };
+  assert.ok("error" in setRollout(finance, 1));
+  const next = setRollout(ledger, 1);
+  assert.ok("ok" in next);
+  if (!("ok" in next)) return;
+  assert.equal(onThisStep(paymentById("EL-090"), next.ok), true);
+  assert.equal(onThisStep(paymentById("CK-2208"), next.ok), false);
+  const last = setRollout(ledger, 3);
+  assert.ok("ok" in last && onThisStep(paymentById("CK-2208"), last.ok));
+  const other = setIndustry(ledger, "construction");
+  assert.ok("ok" in other);
+  if (!("ok" in other)) return;
+  assert.equal(onThisStep(paymentById("FW-110"), other.ok), false);
+  assert.ok(INDUSTRIES.some((item) => item.name === "Agriculture"));
+  assert.ok(INDUSTRIES.some((item) => item.trades.includes("Fitters and welders")));
 });
 
 test("procurement cannot release", () => {

@@ -54,6 +54,8 @@ export type Ledger = {
   reports: Report[];
   audit: Audit[];
   kin: Record<string, string>;
+  industry: string;
+  rollout: number;
 };
 
 export const LINES = [20_000_000, 50_000_000, 100_000_000] as const;
@@ -641,10 +643,75 @@ export const PAYMENTS: Payment[] = [
     splitGroup: null,
     date: "2026-11-18",
   },
+  {
+    id: "FW-110",
+    vendorId: "primewell",
+    amount: 9_400_000,
+    purpose: "Fitters and welders, flowline spool, Eleme yard",
+    requestedBy: "Emeka Nwosu",
+    site: "Eleme yard",
+    po: "PO-9901",
+    poAmount: 9_400_000,
+    invoice: "PW-110",
+    needsField: true,
+    splitGroup: null,
+    date: "2026-11-16",
+  },
 ];
 
 export const DEPARTMENTS = ["Offshore", "Loading", "Electrical", "People", "Cleaning", "Yard"] as const;
 export type Department = (typeof DEPARTMENTS)[number];
+
+export const INDUSTRIES: { id: string; name: string; start: string; trades: string }[] = [
+  { id: "oil", name: "Oil and gas", start: "The yard", trades: "Fitters and welders, riggers, scaffolders" },
+  { id: "construction", name: "Construction", start: "The site store", trades: "Fitters and welders, masons, carpenters, steel fixers" },
+  { id: "manufacturing", name: "Manufacturing", start: "The factory store", trades: "Fitters and welders, machinists, fabricators" },
+  { id: "power", name: "Power", start: "The station store", trades: "Fitters and welders, linesmen, electricians" },
+  { id: "mining", name: "Mining and solid minerals", start: "The pit store", trades: "Fitters and welders, plant operators" },
+  { id: "cement", name: "Cement and building materials", start: "The plant store", trades: "Fitters and welders, kiln hands" },
+  { id: "maritime", name: "Maritime and ports", start: "The quay", trades: "Fitters and welders, dockers, riggers" },
+  { id: "aviation", name: "Aviation", start: "The hangar store", trades: "Fitters and welders" },
+  { id: "water", name: "Water and waste", start: "The plant store", trades: "Fitters and welders, plant hands" },
+  { id: "fishing", name: "Fishing", start: "The jetty store", trades: "Fitters and welders, deck hands" },
+  { id: "agriculture", name: "Agriculture", start: "The farm store", trades: "Storekeepers, mechanics, fitters" },
+  { id: "food", name: "Food and drink", start: "The store", trades: "Fitters, plant hands" },
+  { id: "textiles", name: "Textiles and garments", start: "The cutting room", trades: "Fitters, mechanics" },
+  { id: "timber", name: "Timber and furniture", start: "The timber yard", trades: "Fitters, carpenters" },
+  { id: "transport", name: "Transport and logistics", start: "The yard", trades: "Fitters, mechanics, drivers" },
+  { id: "trade", name: "Trade and distribution", start: "The warehouse", trades: "Storekeepers" },
+  { id: "telecoms", name: "Telecoms", start: "The warehouse", trades: "Riggers, electricians" },
+  { id: "healthcare", name: "Healthcare", start: "The hospital store", trades: "Storekeepers, plant fitters" },
+  { id: "hospitality", name: "Hospitality", start: "The hotel store", trades: "Storekeepers" },
+  { id: "realestate", name: "Real estate", start: "The site store", trades: "Fitters and welders, masons" },
+  { id: "education", name: "Education", start: "The bursary store", trades: "Storekeepers" },
+  { id: "security", name: "Security", start: "The guard store", trades: "Storekeepers" },
+  { id: "finance", name: "Financial services", start: "The office store", trades: "No field crew. A service bill still waits for the owner." },
+  { id: "professional", name: "Professional services", start: "The office", trades: "A service bill still waits for the owner." },
+  { id: "public", name: "Public works", start: "The site store", trades: "Fitters and welders, masons, plant operators" },
+];
+
+export const ROLLOUT: { week: string; open: Department[]; line: string }[] = [
+  {
+    week: "Weeks 1–2",
+    open: ["Yard"],
+    line: "Yard only. Fitters and welders are counted at this gate. Every other department is still on paper.",
+  },
+  {
+    week: "Week 3",
+    open: ["Yard", "Electrical", "Cleaning"],
+    line: "Electrical and cleaning are on. Offshore stays on paper.",
+  },
+  {
+    week: "Week 4",
+    open: ["Yard", "Electrical", "Cleaning", "Loading", "People"],
+    line: "Loading and people are on. Offshore is last.",
+  },
+  {
+    week: "After 30 days",
+    open: ["Yard", "Electrical", "Cleaning", "Loading", "People", "Offshore"],
+    line: "Offshore is on. This is where the large money was. The habit is already proved.",
+  },
+];
 
 const DEPARTMENT_OF: Record<string, Department> = {
   "HK-4418": "Offshore",
@@ -670,10 +737,47 @@ const DEPARTMENT_OF: Record<string, Department> = {
   "DS-402": "Loading",
   "DS-403": "Loading",
   "CB-501": "Electrical",
+  "FW-110": "Yard",
 };
 
 export function departmentOf(p: Payment): Department {
   return DEPARTMENT_OF[p.id] ?? "Yard";
+}
+
+const TRADE: Record<string, string> = {
+  "FW-110": "Fitters and welders",
+};
+
+export function tradeOf(p: Payment): string | null {
+  return TRADE[p.id] ?? null;
+}
+
+export function industryById(id: string) {
+  return INDUSTRIES.find((item) => item.id === id) ?? INDUSTRIES[0];
+}
+
+export function rolloutNow(ledger: Ledger) {
+  const step = Math.min(ROLLOUT.length - 1, Math.max(0, ledger.rollout || 0));
+  return { step, ...ROLLOUT[step] };
+}
+
+export function onThisStep(p: Payment, ledger: Ledger): boolean {
+  if ((ledger.industry || "oil") !== "oil") return false;
+  return rolloutNow(ledger).open.includes(departmentOf(p));
+}
+
+export function setIndustry(ledger: Ledger, id: string): { ok: Ledger } | { error: string } {
+  const blocked = ownerOnly(ledger.role);
+  if (blocked) return { error: blocked };
+  if (!INDUSTRIES.some((item) => item.id === id)) return { error: "That industry is not on the list." };
+  return { ok: { ...ledger, industry: id } };
+}
+
+export function setRollout(ledger: Ledger, step: number): { ok: Ledger } | { error: string } {
+  const blocked = ownerOnly(ledger.role);
+  if (blocked) return { error: blocked };
+  if (!Number.isInteger(step) || step < 0 || step >= ROLLOUT.length) return { error: "That step is not on the plan." };
+  return { ok: { ...ledger, rollout: step } };
 }
 
 function weekOf(date: string): string {
@@ -780,13 +884,15 @@ export function morningRows(payments: Payment[], ledger: Ledger): Payment[] {
 export function plainLine(p: Payment, ledger: Ledger): string {
   const dept = departmentOf(p);
   const money = naira(p.amount);
+  const trade = tradeOf(p);
+  const head = trade ? `${dept}. ${trade}. ${money}` : `${dept}. ${money}`;
   const hard = flagsFor(p, ledger).find((flag) => flag.severity === "hard");
-  if (hard) return `${dept}. ${money}. ${hard.title}.`;
+  if (hard) return `${head}. ${hard.title}.`;
   const status = statusOf(p, ledger);
-  if (status === "needs-proof") return `${dept}. ${money}. Nobody outside the bosses has counted this.`;
-  if (status === "needs-owner") return `${dept}. ${money}. The bosses signed it. Only you can pay it.`;
-  if (status === "ready") return `${dept}. ${money}. A junior bill. Finance can pay it.`;
-  return `${dept}. ${money}. ${statusLabel(status)}.`;
+  if (status === "needs-proof") return `${head}. Nobody outside the bosses has counted this.`;
+  if (status === "needs-owner") return `${head}. The bosses signed it. Only you can pay it.`;
+  if (status === "ready") return `${head}. A junior bill. Finance can pay it.`;
+  return `${head}. ${statusLabel(status)}.`;
 }
 
 export const HISTORY = [
@@ -803,7 +909,7 @@ const SEED_AUDIT: Audit[] = [
   { id: "a2", at: "2025-03-04", actor: "Mavren", text: "Froze Creekline Haulage and DeltaFoam Supplies. One account, one family.", tone: "alert" },
   { id: "a3", at: "2025-03-12", actor: "Mavren", text: "Harborlight Technical failed its TIN check.", tone: "mute" },
   { id: "a4", at: "2025-04-02", actor: "Chairman", text: "Two-key rule on. Chairman line set at ₦50,000,000.", tone: "ok" },
-  { id: "a5", at: "2026-11-09", actor: "Mavren", text: "Twenty-three bills entered the queue, from every department. An officer’s bill cannot be released by another officer.", tone: "alert" },
+  { id: "a5", at: "2026-11-09", actor: "Mavren", text: "Twenty-four bills entered the queue, from every department. An officer’s bill cannot be released by another officer.", tone: "alert" },
 ];
 
 const SEED_REPORTS: Report[] = [
@@ -832,10 +938,13 @@ export function initialLedger(): Ledger {
       "DS-402": { at: "2026-11-17", by: "Ibrahim Musa" },
       "DS-403": { at: "2026-11-18", by: "Ibrahim Musa" },
       "CB-501": { at: "2026-11-18", by: "Ibrahim Musa" },
+      "FW-110": { at: "2026-11-16", by: "Fatima Lawal" },
     },
     reports: SEED_REPORTS.map((r) => ({ ...r })),
     audit: SEED_AUDIT.map((a) => ({ ...a })),
     kin: {},
+    industry: "oil",
+    rollout: 0,
   };
 }
 
@@ -1301,6 +1410,8 @@ export function loadLedger(raw: string | null): Ledger {
       reports: Array.isArray(parsed.reports) ? parsed.reports : base.reports,
       audit: Array.isArray(parsed.audit) ? parsed.audit : base.audit,
       kin: kinRecord(parsed.kin),
+      industry: INDUSTRIES.some((item) => item.id === parsed.industry) ? (parsed.industry as string) : "oil",
+      rollout: typeof parsed.rollout === "number" && parsed.rollout >= 0 && parsed.rollout < ROLLOUT.length ? parsed.rollout : 0,
     };
   } catch {
     return initialLedger();

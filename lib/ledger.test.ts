@@ -19,6 +19,7 @@ import {
   paymentById,
   plainLine,
   priceJump,
+  redactNotes,
   releaseBlock,
   sameGoods,
   seatChange,
@@ -268,6 +269,13 @@ test("an officer cannot take the owner's seat or wipe a decision", () => {
   assert.match(seatChange({ ...prev, role: "finance", released: { "NK-0144": { at: "2026-11-11", by: "finance", override: false, reason: "" } } }, wiped, "finance") ?? "", /cannot be wiped/);
   const line = { ...prev, role: "finance" as const, line: 20_000_000 };
   assert.match(seatChange({ ...prev, role: "finance" }, line, "finance") ?? "", /do not move the line/);
+});
+
+test("an officer cannot read a witness note", () => {
+  const ledger = initialLedger();
+  const hidden = redactNotes(ledger, "finance");
+  assert.equal(hidden.reports[0]?.body, "");
+  assert.equal(redactNotes(ledger, "chairman").reports[0]?.body, ledger.reports[0]?.body);
 });
 
 test("procurement cannot release", () => {

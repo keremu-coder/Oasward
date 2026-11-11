@@ -1,10 +1,10 @@
 import { acceptLedger, forPerson, openSeal, readCookie, readLedger, writeLedger } from "@/lib/door.server";
-import { initialLedger, type Ledger } from "@/lib/ledger";
+import { initialLedger, keepStoredNotes, redactNotes, todayStamp, type Ledger } from "@/lib/ledger";
 
 export async function GET(request: Request) {
   const person = openSeal(readCookie(request));
   if (!person) return Response.json({ error: "Sign in as yourself." }, { status: 401 });
-  const ledger = forPerson(await readLedger(), person.role);
+  const ledger = redactNotes(forPerson(await readLedger(), person.role), person.role);
   return Response.json({ ledger, person });
 }
 
@@ -13,11 +13,12 @@ export async function POST(request: Request) {
   if (!person) return Response.json({ error: "Sign in as yourself." }, { status: 401 });
   const next = (await request.json().catch(() => null)) as Ledger | null;
   if (!next) return Response.json({ error: "Nothing was sent." }, { status: 400 });
-  const prev = forPerson(await readLedger(), person.role);
-  const result = acceptLedger(prev, next, person.role);
+  const stored = await readLedger();
+  const prev = forPerson(stored, person.role);
+  const result = acceptLedger(prev, keepStoredNotes(stored, next, person.role), person.role);
   if ("error" in result) return Response.json({ error: result.error }, { status: 403 });
   await writeLedger(result.ok);
-  return Response.json({ ledger: result.ok, person });
+  return Response.json({ ledger: redactNotes(result.ok, person.role), person });
 }
 
 export async function PUT(request: Request) {
@@ -26,7 +27,24 @@ export async function PUT(request: Request) {
   if (person.role !== "chairman") {
     return Response.json({ error: "Only the owner can restore the sample. A decision cannot be wiped." }, { status: 403 });
   }
-  const ledger = forPerson(initialLedger(), person.role);
+  const prev = await readLedger();
+  const seed = initialLedger();
+  const extra = prev.reports.filter((report) => !seed.reports.some((item) => item.id === report.id));
+  const ledger: Ledger = {
+    ...seed,
+    role: person.role,
+    reports: [...extra, ...seed.reports],
+    audit: [
+      {
+        id: `restore-${todayStamp()}`,
+        at: todayStamp(),
+        actor: "Chairman",
+        text: "Sample bills restored. The record of what was decided was kept.",
+        tone: "alert",
+      },
+      ...prev.audit,
+    ],
+  };
   await writeLedger(ledger);
-  return Response.json({ ledger, person });
+  return Response.json({ ledger: redactNotes(ledger, person.role), person });
 }

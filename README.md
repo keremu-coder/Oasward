@@ -34,6 +34,8 @@ The record on the server is encrypted with AES-256-GCM. Each write uses a new no
 
 These are the same kinds of control Starlink publishes for its own data: encryption in transit, fresh key material, multi-factor access, and least privilege. Starlink decrypts traffic at its point of presence and holds those keys. Mavren is not Starlink, and it does not carry their certificate. The bills are not sent over a satellite.
 
+SpaceX encrypts customer account data at rest, requires more than one factor, and keeps an audit. Tesla does not hand a private recording to someone who does not need it, and some of that data is stored so Tesla itself cannot read it. Mavren follows those rules in the only way this record can. A witness note is not sent to an officer. The pay-or-no decision is checked on the server, not in the browser. Restoring the sample puts the bills back and keeps the record of what was decided. This is not a Tesla, a rocket, or their certificate.
+
 Sample starting codes, for this demonstration only. Change them in `lib/door.server.ts` before a company uses this.
 
 | Person | Code |

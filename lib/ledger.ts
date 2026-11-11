@@ -1367,6 +1367,20 @@ export function ownerOnly(role: Role): string | null {
   return "Officers do not move the line, the family list, or a red mark.";
 }
 
+export function redactNotes(ledger: Ledger, role: Role): Ledger {
+  if (role === "chairman") return ledger;
+  return { ...ledger, reports: ledger.reports.map((report) => ({ ...report, body: "" })) };
+}
+
+export function keepStoredNotes(prev: Ledger, next: Ledger, role: Role): Ledger {
+  if (role === "chairman") return next;
+  const stored = new Map(prev.reports.map((report) => [report.id, report]));
+  return {
+    ...next,
+    reports: next.reports.map((report) => stored.get(report.id) ?? report),
+  };
+}
+
 export function seatChange(prev: Ledger, next: Ledger, role: Role): string | null {
   if (next.role !== role) return "That seat is not yours.";
   if (role !== "chairman") {

@@ -12,6 +12,7 @@ import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simp
 import { authorChange, initialLedger, todayStamp, type Ledger, type Role } from "./ledger";
 import { codeOk, codeProblem, hashSecretCode, isHashed } from "./codehash";
 import { exclusive } from "./exclusive";
+import { store } from "./store";
 import { afterMiss, tooMany, waitMs, type Strikes } from "./guard";
 import { checkSecret, checkSetupKey } from "./secret";
 import { hashCode, randomSecret, spareCode, totpMatches, codeMatches } from "./totp";
@@ -180,8 +181,8 @@ async function dataKey(): Promise<Buffer> {
   }
   for (const file of [FILE, FACTORS, CODES, KEYS, STRIKES]) {
     try {
-      const raw = await readFile(file, "utf8");
-      if (raw.startsWith("v1.")) throw new Error("The record key is missing. Nothing was opened.");
+      const raw = await store().get(file);
+      if (raw?.startsWith("v1.")) throw new Error("The record key is missing. Nothing was opened.");
     } catch (error) {
       if (error instanceof Error && error.message.startsWith("The record key")) throw error;
     }
@@ -193,12 +194,8 @@ async function dataKey(): Promise<Buffer> {
 }
 
 async function readSealed<T>(file: string, fallback: T): Promise<T> {
-  let raw: string;
-  try {
-    raw = await readFile(file, "utf8");
-  } catch {
-    return fallback;
-  }
+  const raw = await store().get(file);
+  if (raw === null) return fallback;
   if (!raw.startsWith("v1.")) return JSON.parse(raw) as T;
   const plain = openBox(raw, await dataKey());
   if (!plain) throw new Error("The record key does not open this file. Nothing was replaced.");
@@ -206,8 +203,7 @@ async function readSealed<T>(file: string, fallback: T): Promise<T> {
 }
 
 async function writeSealed(file: string, value: unknown): Promise<void> {
-  await mkdir(path.dirname(file), { recursive: true });
-  await writeFile(file, lockBox(JSON.stringify(value), await dataKey()), { mode: 0o600 });
+  await store().put(file, lockBox(JSON.stringify(value), await dataKey()));
 }
 
 async function readFactors(): Promise<Record<string, Factor>> {

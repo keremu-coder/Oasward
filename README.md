@@ -16,6 +16,8 @@ A company an officer brings, which this company has never paid, is not quiet. Th
 
 Small bills add up. When one vendor, or one department, crosses the owner's line in a week, the next bill is his, even if a junior raised it.
 
+The same goods, at the same place, in the same week, are one bill. Three diesel invoices and three company names still show as one line. A new invoice number does not reset the line.
+
 A hard stop can be overridden only by the owner. The override stays in the record. A witness note stores no name. Only the owner can read it.
 
 ## The channel

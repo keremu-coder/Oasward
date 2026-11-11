@@ -7,10 +7,13 @@ import {
   departmentOf,
   flagsFor,
   initialLedger,
+  goodsLine,
+  morningRows,
   naira,
   paymentById,
   plainLine,
   releaseBlock,
+  sameGoods,
   statusOf,
   vendorSignals,
   vendorById,
@@ -160,6 +163,21 @@ test("small bills add up across the week", () => {
     proofs: { ...ledger.proofs, "DL-301": { at: "2026-11-11", by: "Ibrahim Musa" } },
   };
   assert.equal(releaseBlock(early, { ...countedEarly, role: "finance" }), null);
+});
+
+test("the same goods in one week are one bill", () => {
+  const ledger = initialLedger();
+  const first = paymentById("DS-401");
+  const group = sameGoods(first, ledger);
+  assert.deepEqual(group.map((item) => item.id), ["DS-401", "DS-402", "DS-403"]);
+  assert.equal(new Set(group.map((item) => item.invoice)).size, 3);
+  assert.ok(flagsFor(first, ledger).some((flag) => flag.code === "goods"));
+  assert.ok(flagsFor(paymentById("DS-403"), ledger).some((flag) => flag.code === "goods"));
+  assert.match(goodsLine(first, ledger), /Same diesel, 3 companies, one week/);
+  assert.equal(morningRows(group, ledger).length, 1);
+  assert.match(releaseBlock(first, { ...ledger, role: "finance" }) ?? "", /Hard stop/);
+  assert.equal(releaseBlock(paymentById("DS-402"), ledger), null);
+  assert.equal(sameGoods(paymentById("DL-303"), ledger).length, 1);
 });
 
 test("procurement cannot release", () => {

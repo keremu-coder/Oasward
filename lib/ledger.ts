@@ -276,6 +276,36 @@ export const VENDORS: Vendor[] = [
     directors: "Adaeze Nwankwo",
     historicalPaid: 0,
   },
+  {
+    id: "atumafuel",
+    name: "Atuma Fuel Services Ltd",
+    cac: "RC 1552201",
+    tin: "18820041-0001",
+    tinValid: true,
+    incorporated: "9 Mar 2019",
+    firstPaid: "2 Jun 2019",
+    shelf: false,
+    bank: "Zenith",
+    accountName: "Atuma Fuel Services Ltd",
+    accountNumber: "1019982104",
+    directors: "Ebi Atuma",
+    historicalPaid: 40_000_000,
+  },
+  {
+    id: "warrafuel",
+    name: "Warra Fuel Mart Ltd",
+    cac: "RC 1664308",
+    tin: "19004421-0001",
+    tinValid: true,
+    incorporated: "14 Jan 2020",
+    firstPaid: "3 Mar 2020",
+    shelf: false,
+    bank: "UBA",
+    accountName: "Warra Fuel Mart Ltd",
+    accountNumber: "2201983341",
+    directors: "Ini Warra",
+    historicalPaid: 28_000_000,
+  },
 ];
 
 export const PAYMENTS: Payment[] = [
@@ -545,6 +575,48 @@ export const PAYMENTS: Payment[] = [
     splitGroup: null,
     date: "2026-11-13",
   },
+  {
+    id: "DS-401",
+    vendorId: "diesel",
+    amount: 18_000_000,
+    purpose: "Diesel, Eleme yard",
+    requestedBy: "Ngozi Eze",
+    site: "Eleme flow station",
+    po: "PO-9701",
+    poAmount: 18_000_000,
+    invoice: "ZZ-1",
+    needsField: true,
+    splitGroup: null,
+    date: "2026-11-16",
+  },
+  {
+    id: "DS-402",
+    vendorId: "atumafuel",
+    amount: 18_000_000,
+    purpose: "Diesel, Eleme yard",
+    requestedBy: "Seyi Adamu",
+    site: "Eleme flow station",
+    po: "PO-9702",
+    poAmount: 18_000_000,
+    invoice: "AT-88",
+    needsField: true,
+    splitGroup: null,
+    date: "2026-11-17",
+  },
+  {
+    id: "DS-403",
+    vendorId: "warrafuel",
+    amount: 18_000_000,
+    purpose: "Diesel, Eleme yard",
+    requestedBy: "Halima Bello",
+    site: "Eleme flow station",
+    po: "PO-9703",
+    poAmount: 18_000_000,
+    invoice: "WF-3",
+    needsField: true,
+    splitGroup: null,
+    date: "2026-11-18",
+  },
 ];
 
 export const DEPARTMENTS = ["Offshore", "Loading", "Electrical", "People", "Cleaning", "Yard"] as const;
@@ -570,6 +642,9 @@ const DEPARTMENT_OF: Record<string, Department> = {
   "DL-301": "Loading",
   "DL-302": "Loading",
   "DL-303": "Loading",
+  "DS-401": "Loading",
+  "DS-402": "Loading",
+  "DS-403": "Loading",
 };
 
 export function departmentOf(p: Payment): Department {
@@ -611,6 +686,54 @@ function weekSide(p: Payment, ledger: Ledger, kind: "vendor" | "department"): { 
   return { over, sum: running, count: group.length };
 }
 
+const GOODS = ["diesel", "coating", "haulage", "labour", "cleaning", "boat", "foam", "catering", "bunker", "hose", "generator"];
+
+export function goodsOf(p: Payment): string {
+  const text = p.purpose.toLowerCase();
+  return GOODS.find((word) => text.includes(word)) ?? "other";
+}
+
+export function sameGoods(p: Payment, ledger: Ledger): Payment[] {
+  const goods = goodsOf(p);
+  if (goods === "other") return [p];
+  const week = weekOf(p.date);
+  const group = PAYMENTS.filter((other) => {
+    if (ledger.rejected[other.id]) return false;
+    if (goodsOf(other) !== goods) return false;
+    if (other.site !== p.site) return false;
+    return weekOf(other.date) === week;
+  }).sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+  const vendors = new Set(group.map((item) => item.vendorId));
+  if (vendors.size < 2) return [p];
+  return group;
+}
+
+export function goodsLine(p: Payment, ledger: Ledger): string {
+  const group = sameGoods(p, ledger);
+  const vendors = new Set(group.map((item) => item.vendorId));
+  if (group.length < 2 || vendors.size < 2) return plainLine(p, ledger);
+  const sum = group.reduce((total, item) => total + item.amount, 0);
+  return `${departmentOf(p)}. ${naira(sum)}. Same ${goodsOf(p)}, ${vendors.size} companies, one week.`;
+}
+
+export function morningRows(payments: Payment[], ledger: Ledger): Payment[] {
+  const seen = new Set<string>();
+  const rows: Payment[] = [];
+  for (const payment of payments) {
+    const group = sameGoods(payment, ledger);
+    const vendors = new Set(group.map((item) => item.vendorId));
+    if (vendors.size < 2) {
+      rows.push(payment);
+      continue;
+    }
+    const key = group.map((item) => item.id).join("|");
+    if (seen.has(key)) continue;
+    seen.add(key);
+    rows.push(group[0]);
+  }
+  return rows;
+}
+
 export function plainLine(p: Payment, ledger: Ledger): string {
   const dept = departmentOf(p);
   const money = naira(p.amount);
@@ -637,7 +760,7 @@ const SEED_AUDIT: Audit[] = [
   { id: "a2", at: "2025-03-04", actor: "Mavren", text: "Froze Creekline Haulage and DeltaFoam Supplies. One account, one family.", tone: "alert" },
   { id: "a3", at: "2025-03-12", actor: "Mavren", text: "Harborlight Technical failed its TIN check.", tone: "mute" },
   { id: "a4", at: "2025-04-02", actor: "Chairman", text: "Two-key rule on. Chairman line set at ₦50,000,000.", tone: "ok" },
-  { id: "a5", at: "2026-11-09", actor: "Mavren", text: "Nineteen bills entered the queue, from every department. An officer’s bill cannot be released by another officer.", tone: "alert" },
+  { id: "a5", at: "2026-11-09", actor: "Mavren", text: "Twenty-two bills entered the queue, from every department. An officer’s bill cannot be released by another officer.", tone: "alert" },
 ];
 
 const SEED_REPORTS: Report[] = [
@@ -661,6 +784,9 @@ export function initialLedger(): Ledger {
       "SC-3302": { at: "2026-11-09", by: "Ibrahim Musa" },
       "BL-014": { at: "2026-11-10", by: "Ibrahim Musa" },
       "DL-303": { at: "2026-11-13", by: "Ibrahim Musa" },
+      "DS-401": { at: "2026-11-16", by: "Ibrahim Musa" },
+      "DS-402": { at: "2026-11-17", by: "Ibrahim Musa" },
+      "DS-403": { at: "2026-11-18", by: "Ibrahim Musa" },
     },
     reports: SEED_REPORTS.map((r) => ({ ...r })),
     audit: SEED_AUDIT.map((a) => ({ ...a })),
@@ -830,6 +956,17 @@ export function flagsFor(p: Payment, ledger: Ledger): Flag[] {
   }
   const ring = ringFlag(p, ledger);
   if (ring) flags.push(ring);
+  const alike = sameGoods(p, ledger);
+  const names = new Set(alike.map((item) => item.vendorId));
+  const together = alike.reduce((total, item) => total + item.amount, 0);
+  if (names.size >= 2 && together >= ledger.line) {
+    flags.push({
+      code: "goods",
+      severity: "hard",
+      title: "Same goods, split across names",
+      detail: `${names.size} companies billed ${goodsOf(p)} at ${p.site} this week. Together ${nairaFull(together)}. A new invoice number does not reset the line. Only the owner releases them.`,
+    });
+  }
   const week = weekCeiling(p, ledger);
   if (week.over) {
     flags.push({

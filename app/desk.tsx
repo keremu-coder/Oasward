@@ -16,15 +16,17 @@ import {
   chainFor,
   confirmBlock,
   flagsFor,
+  goodsLine,
   isOfficer,
   loadLedger,
   maskAccount,
+  morningRows,
   naira,
   nairaFull,
   paymentById,
-  plainLine,
   releaseBlock,
   roleById,
+  sameGoods,
   statusLabel,
   statusOf,
   todayStamp,
@@ -417,9 +419,9 @@ function TodayView({ ledger, onOpen }: { ledger: Ledger; onOpen: (id: string) =>
         <li>You only press Pay or No.</li>
       </ol>
       <div className="list">
-        {open.map((payment) => (
+        {morningRows(open, ledger).map((payment) => (
           <button key={payment.id} type="button" className="pile" onClick={() => onOpen(payment.id)}>
-            {plainLine(payment, ledger)}
+            {goodsLine(payment, ledger)}
           </button>
         ))}
       </div>
@@ -453,9 +455,9 @@ function DepartmentsView({ ledger, onOpen }: { ledger: Ledger; onOpen: (id: stri
         ))}
       </div>
       <div className="list">
-        {rows.map((payment) => (
+        {morningRows(rows, ledger).map((payment) => (
           <button key={payment.id} type="button" className="pile" onClick={() => onOpen(payment.id)}>
-            {plainLine(payment, ledger)}
+            {goodsLine(payment, ledger)}
           </button>
         ))}
       </div>
@@ -647,6 +649,9 @@ function HoldCard({
               {vendor.bank} {maskAccount(vendor.accountNumber, ledger.role)} · {vendor.accountName}
             </span>
             {ledger.proofs[payment.id] ? <span>Confirmed by {ledger.proofs[payment.id].by}</span> : null}
+            {sameGoods(payment, ledger).length > 1 ? (
+              <span>Same goods this week: {sameGoods(payment, ledger).map((item) => item.id).join(", ")}</span>
+            ) : null}
           </p>
           {flags.map((flag) => (
             <p key={flag.code} className="flag">

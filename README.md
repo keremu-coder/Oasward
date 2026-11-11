@@ -18,6 +18,8 @@ Small bills add up. When one vendor, or one department, crosses the owner's line
 
 The same goods, at the same place, in the same week, are one bill. Three diesel invoices and three company names still show as one line. A new invoice number does not reset the line.
 
+A price more than double the last price this company paid for the same thing is red. The sentence shows the old price. The goods can be real. The price is still a leak.
+
 A hard stop can be overridden only by the owner. The override stays in the record. A witness note stores no name. Only the owner can read it.
 
 ## The channel

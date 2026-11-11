@@ -12,6 +12,7 @@ import {
   naira,
   paymentById,
   plainLine,
+  priceJump,
   releaseBlock,
   sameGoods,
   statusOf,
@@ -178,6 +179,19 @@ test("the same goods in one week are one bill", () => {
   assert.match(releaseBlock(first, { ...ledger, role: "finance" }) ?? "", /Hard stop/);
   assert.equal(releaseBlock(paymentById("DS-402"), ledger), null);
   assert.equal(sameGoods(paymentById("DL-303"), ledger).length, 1);
+});
+
+test("a price more than double the last one is red", () => {
+  const ledger = initialLedger();
+  const bill = paymentById("CB-501");
+  const jump = priceJump(bill);
+  assert.equal(jump?.last, 20_000);
+  assert.equal(jump?.now, 60_000);
+  assert.equal(priceJump(paymentById("DS-401")), null);
+  assert.ok(flagsFor(bill, ledger).some((flag) => flag.code === "price"));
+  assert.match(plainLine(bill, ledger), /Last price was ₦20,000\. This is ₦60,000/);
+  assert.match(releaseBlock(bill, { ...ledger, role: "finance" }) ?? "", /Hard stop/);
+  assert.equal(releaseBlock(bill, ledger), null);
 });
 
 test("procurement cannot release", () => {

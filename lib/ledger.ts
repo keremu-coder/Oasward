@@ -617,6 +617,20 @@ export const PAYMENTS: Payment[] = [
     splitGroup: null,
     date: "2026-11-18",
   },
+  {
+    id: "CB-501",
+    vendorId: "primewell",
+    amount: 24_000_000,
+    purpose: "Power cable, Eleme",
+    requestedBy: "Halima Bello",
+    site: "Eleme flow station",
+    po: "PO-9801",
+    poAmount: 24_000_000,
+    invoice: "PW-501",
+    needsField: true,
+    splitGroup: null,
+    date: "2026-11-18",
+  },
 ];
 
 export const DEPARTMENTS = ["Offshore", "Loading", "Electrical", "People", "Cleaning", "Yard"] as const;
@@ -645,6 +659,7 @@ const DEPARTMENT_OF: Record<string, Department> = {
   "DS-401": "Loading",
   "DS-402": "Loading",
   "DS-403": "Loading",
+  "CB-501": "Electrical",
 };
 
 export function departmentOf(p: Payment): Department {
@@ -686,11 +701,29 @@ function weekSide(p: Payment, ledger: Ledger, kind: "vendor" | "department"): { 
   return { over, sum: running, count: group.length };
 }
 
-const GOODS = ["diesel", "coating", "haulage", "labour", "cleaning", "boat", "foam", "catering", "bunker", "hose", "generator"];
+const GOODS = ["diesel", "cable", "coating", "haulage", "labour", "cleaning", "boat", "foam", "catering", "bunker", "hose", "generator"];
+
+const LAST_PRICE: Record<string, number> = {
+  cable: 20_000,
+};
+
+const UNITS: Record<string, number> = {
+  "CB-501": 400,
+};
 
 export function goodsOf(p: Payment): string {
   const text = p.purpose.toLowerCase();
   return GOODS.find((word) => text.includes(word)) ?? "other";
+}
+
+export function priceJump(p: Payment): { goods: string; last: number; now: number } | null {
+  const units = UNITS[p.id];
+  const goods = goodsOf(p);
+  const last = LAST_PRICE[goods];
+  if (!units || !last) return null;
+  const now = p.amount / units;
+  if (now <= last * 2) return null;
+  return { goods, last, now };
 }
 
 export function sameGoods(p: Payment, ledger: Ledger): Payment[] {
@@ -760,7 +793,7 @@ const SEED_AUDIT: Audit[] = [
   { id: "a2", at: "2025-03-04", actor: "Mavren", text: "Froze Creekline Haulage and DeltaFoam Supplies. One account, one family.", tone: "alert" },
   { id: "a3", at: "2025-03-12", actor: "Mavren", text: "Harborlight Technical failed its TIN check.", tone: "mute" },
   { id: "a4", at: "2025-04-02", actor: "Chairman", text: "Two-key rule on. Chairman line set at ₦50,000,000.", tone: "ok" },
-  { id: "a5", at: "2026-11-09", actor: "Mavren", text: "Twenty-two bills entered the queue, from every department. An officer’s bill cannot be released by another officer.", tone: "alert" },
+  { id: "a5", at: "2026-11-09", actor: "Mavren", text: "Twenty-three bills entered the queue, from every department. An officer’s bill cannot be released by another officer.", tone: "alert" },
 ];
 
 const SEED_REPORTS: Report[] = [
@@ -787,6 +820,7 @@ export function initialLedger(): Ledger {
       "DS-401": { at: "2026-11-16", by: "Ibrahim Musa" },
       "DS-402": { at: "2026-11-17", by: "Ibrahim Musa" },
       "DS-403": { at: "2026-11-18", by: "Ibrahim Musa" },
+      "CB-501": { at: "2026-11-18", by: "Ibrahim Musa" },
     },
     reports: SEED_REPORTS.map((r) => ({ ...r })),
     audit: SEED_AUDIT.map((a) => ({ ...a })),
@@ -956,6 +990,15 @@ export function flagsFor(p: Payment, ledger: Ledger): Flag[] {
   }
   const ring = ringFlag(p, ledger);
   if (ring) flags.push(ring);
+  const jump = priceJump(p);
+  if (jump) {
+    flags.push({
+      code: "price",
+      severity: "hard",
+      title: `Last price was ${nairaFull(jump.last)}. This is ${nairaFull(jump.now)}`,
+      detail: `The last time this company paid for ${jump.goods}, the price was ${nairaFull(jump.last)}. This bill is ${nairaFull(jump.now)}, more than double. The goods can be real. The price is the leak. Only the owner releases it.`,
+    });
+  }
   const alike = sameGoods(p, ledger);
   const names = new Set(alike.map((item) => item.vendorId));
   const together = alike.reduce((total, item) => total + item.amount, 0);

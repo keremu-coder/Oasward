@@ -9,7 +9,7 @@ import {
   verifyRegistrationResponse,
 } from "@simplewebauthn/server";
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simplewebauthn/server";
-import { initialLedger, seatChange, type Ledger, type Role } from "./ledger";
+import { authorChange, initialLedger, todayStamp, type Ledger, type Role } from "./ledger";
 import { afterMiss, tooMany, waitMs, type Strikes } from "./guard";
 import { checkSecret } from "./secret";
 import { hashCode, randomSecret, spareCode, totpMatches, codeMatches } from "./totp";
@@ -521,9 +521,7 @@ export function forPerson(ledger: Ledger, role: Role): Ledger {
 
 export function acceptLedger(prev: Ledger, next: Ledger, role: Role): { ok: Ledger } | { error: string } {
   try {
-    const error = seatChange(prev, { ...next, role }, role);
-    if (error) return { error };
-    return { ok: { ...next, role } };
+    return authorChange(prev, next, role, todayStamp());
   } catch {
     return { error: "That change is not a bill this company has." };
   }

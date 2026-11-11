@@ -1422,6 +1422,113 @@ export function seatChange(prev: Ledger, next: Ledger, role: Role): string | nul
   return null;
 }
 
+const MAX_REASON = 300;
+const MAX_NOTE = 2000;
+const MAX_KIN = 500;
+
+function cleanText(value: unknown, max: number): string {
+  return typeof value === "string" ? value.trim().slice(0, max) : "";
+}
+
+/**
+ * Builds the next ledger from what the browser asked for. The browser says what it wants.
+ * The server writes the record: the date, who did it, the override mark, the receipt and the audit
+ * trail all come from here, never from what was sent. Anything not asked for is kept as it was.
+ */
+export function authorChange(prev: Ledger, next: Ledger, role: Role, today: string): { ok: Ledger } | { error: string } {
+  const sent: Ledger = { ...next, role };
+  const base: Ledger = { ...prev, role };
+  const refused = seatChange(base, sent, role);
+  if (refused) return { error: refused };
+
+  const actor = roleById(role).label;
+  const trail: Audit[] = [];
+  const note = (kind: string, who: string, text: string, tone: Audit["tone"]) => {
+    trail.push({ id: `${kind}-${today}-${prev.audit.length + trail.length}`, at: today, actor: who, text, tone });
+  };
+  let out: Ledger = base;
+
+  if (sent.line !== prev.line) {
+    if (!(LINES as readonly number[]).includes(sent.line)) return { error: "That line is not on the list." };
+    out = { ...out, line: sent.line };
+    note("line", "Chairman", `Chairman line set at ${nairaFull(sent.line)}.`, "ok");
+  }
+  if (sent.industry !== prev.industry) {
+    const result = setIndustry(out, sent.industry);
+    if ("error" in result) return result;
+    out = result.ok;
+    note("industry", "Chairman", `Industry set to ${industryById(sent.industry).name}.`, "ok");
+  }
+  if (sent.rollout !== prev.rollout) {
+    const result = setRollout(out, sent.rollout);
+    if ("error" in result) return result;
+    out = result.ok;
+    note("rollout", "Chairman", `Rollout moved to step ${sent.rollout + 1}.`, "ok");
+  }
+  for (const id of Object.keys(prev.kin)) {
+    if (sent.kin[id] !== prev.kin[id]) return { error: "A tie already on the family list cannot be rewritten or removed." };
+  }
+  for (const id of Object.keys(sent.kin)) {
+    if (id in prev.kin) continue;
+    const sentence = cleanText(sent.kin[id], MAX_KIN);
+    const result = addKin(out, id, sentence);
+    if ("error" in result) return result;
+    out = result.ok;
+    note("kin", "Chairman", `Family list: ${vendorById(id).name}. ${sentence}`, "alert");
+  }
+
+  const decided = (id: string) => Boolean(prev.released[id] || prev.rejected[id]);
+  const newReleases = Object.keys(sent.released).filter((id) => !prev.released[id]);
+  const newRefusals = Object.keys(sent.rejected).filter((id) => !prev.rejected[id]);
+  for (const id of newReleases) {
+    if (decided(id) || newRefusals.includes(id)) return { error: "Already decided." };
+    const payment = paymentById(id);
+    const hard = flagsFor(payment, base).some((flag) => flag.severity === "hard");
+    const reason = cleanText(sent.released[id]?.reason, MAX_REASON);
+    out = { ...out, released: { ...out.released, [id]: { at: today, by: role, override: hard, reason } } };
+    note(
+      "rel",
+      actor,
+      hard ? `${actor} overrode the hard stop on ${id}. ${reason || "No reason written."}` : `${actor} released ${id}.`,
+      hard ? "alert" : "ok",
+    );
+  }
+  for (const id of newRefusals) {
+    if (decided(id)) return { error: "Already decided." };
+    const payment = paymentById(id);
+    const reason = cleanText(sent.rejected[id]?.reason, MAX_REASON);
+    out = { ...out, rejected: { ...out.rejected, [id]: { at: today, by: role, override: false, reason } } };
+    note("ref", actor, `${actor} refused ${id} · ${payment.purpose}. ${reason || "No reason written."}`, "alert");
+  }
+
+  for (const id of Object.keys(sent.proofs)) {
+    if (JSON.stringify(sent.proofs[id]) === JSON.stringify(prev.proofs[id])) continue;
+    const payment = paymentById(id);
+    const by = cleanText(sent.proofs[id]?.by, 80);
+    if (!isCounter(by)) return { error: "Choose a person from the owner's list. A typed name is not a count." };
+    out = { ...out, proofs: { ...out.proofs, [id]: { at: today, by, enteredBy: role } } };
+    const fault = countFault(payment, out);
+    note(
+      "proof",
+      actor,
+      fault ? `${by} was entered on ${id}. ${fault}` : `${by} counted ${id} at ${payment.site}. Entered by ${actor}.`,
+      fault ? "alert" : "ok",
+    );
+  }
+
+  const filed = sent.reports.filter((report) => !prev.reports.some((item) => item.id === report.id));
+  if (filed.length > 1) return { error: "File one note at a time." };
+  if (filed.length === 1) {
+    const body = cleanText(filed[0].body, MAX_NOTE);
+    if (body.length < 12) return { error: "Write what you saw. A short note is not a record." };
+    const receipt = `WR-${String(1000 + prev.reports.length).padStart(4, "0")}`;
+    out = { ...out, reports: [{ id: `rep-${receipt}`, at: today, body, receipt }, ...prev.reports] };
+    note("wit", `Witness ${receipt}`, "Note filed. No name was stored.", "alert");
+  }
+
+  return { ok: { ...out, role, audit: [...trail.reverse(), ...prev.audit] } };
+}
+
 export function addKin(ledger: Ledger, vendorId: string, sentence: string): { ok: Ledger } | { error: string } {
   const blocked = ownerOnly(ledger.role);
   if (blocked) return { error: blocked };

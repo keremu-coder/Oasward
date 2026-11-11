@@ -57,6 +57,9 @@ export default function Desk() {
   const [people, setPeople] = useState<{ id: string; name: string }[]>([]);
   const [who, setWho] = useState("owner");
   const [code, setCode] = useState("");
+  const [second, setSecond] = useState("");
+  const [step, setStep] = useState<"code" | "factor" | "setup">("code");
+  const [setup, setSetup] = useState<{ secret: string; backups: string[] } | null>(null);
   const [ready, setReady] = useState(false);
   const [view, setView] = useState<View>("today");
   const [filter, setFilter] = useState<Filter>("open");
@@ -340,10 +343,36 @@ export default function Desk() {
       setNotice(data.error ?? "That code does not match that person.");
       return;
     }
+    setCode("");
+    setSecond("");
+    setNotice(null);
+    if (data.step === "setup") {
+      setSetup({ secret: data.secret, backups: data.backups });
+      setStep("setup");
+      return;
+    }
+    setSetup(null);
+    setStep("factor");
+  }
+
+  async function finish(event: FormEvent) {
+    event.preventDefault();
+    const res = await fetch("/api/enter/factor", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ code: second }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setNotice(data.error ?? "Those six numbers are wrong.");
+      return;
+    }
     const book = await fetch("/api/ledger").then((response) => response.json());
     setPerson(data.person);
     setLedger(book.ledger);
-    setCode("");
+    setSecond("");
+    setSetup(null);
+    setStep("code");
     setNotice(null);
     setView(data.person.role === "chairman" ? "today" : data.person.role === "witness" ? "record" : "holds");
   }
@@ -353,6 +382,8 @@ export default function Desk() {
     setPerson(null);
     setLedger(null);
     setNotice(null);
+    setStep("code");
+    setSetup(null);
     setView("today");
   }
 
@@ -368,28 +399,57 @@ export default function Desk() {
     return (
       <main className="shell">
         <p className="mark">Mavren</p>
-        <form className="locks" onSubmit={enter}>
-          <p className="seat-copy">Sign in as yourself. The owner’s seat is not a choice on a menu.</p>
-          <div className="actions">
-            <select value={who} onChange={(event) => setWho(event.target.value)} aria-label="Person">
-              {people.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name}
-                </option>
-              ))}
-            </select>
-            <input
-              className="counter"
-              type="password"
-              value={code}
-              onChange={(event) => setCode(event.target.value)}
-              placeholder="Your code"
-              aria-label="Your code"
-            />
-            <button type="submit" className="primary">
-              Enter
-            </button>
-          </div>
+        <form className="locks" onSubmit={step === "code" ? enter : finish}>
+          <p className="seat-copy">Two steps. Your code, then six numbers from the authenticator on your phone. The password alone does not open the seat.</p>
+          {step === "code" ? (
+            <div className="actions">
+              <select value={who} onChange={(event) => setWho(event.target.value)} aria-label="Person">
+                {people.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name}
+                  </option>
+                ))}
+              </select>
+              <input
+                className="counter"
+                type="password"
+                value={code}
+                onChange={(event) => setCode(event.target.value)}
+                placeholder="Your code"
+                aria-label="Your code"
+              />
+              <button type="submit" className="primary">
+                Next
+              </button>
+            </div>
+          ) : (
+            <div className="actions">
+              {step === "setup" && setup ? (
+                <div>
+                  <p>Type this key into an authenticator on your phone. Then type the six numbers it shows.</p>
+                  <p>
+                    <strong>{setup.secret.replace(/(.{4})/g, "$1 ").trim()}</strong>
+                  </p>
+                  <p>Write these spare codes on paper. Keep them. Do not give them to an officer. Each one works once if the phone is gone.</p>
+                  <p>{setup.backups.join("  ")}</p>
+                </div>
+              ) : (
+                <p>Type the six numbers on your phone. A spare code works once if the phone is gone.</p>
+              )}
+              <input
+                className="counter"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                value={second}
+                onChange={(event) => setSecond(event.target.value)}
+                placeholder="Six numbers"
+                aria-label="Six numbers"
+              />
+              <button type="submit" className="primary">
+                Enter
+              </button>
+            </div>
+          )}
           {notice ? <p className="notice">{notice}</p> : null}
         </form>
       </main>

@@ -1,0 +1,10 @@
+import { finishSignIn, readWait } from "@/lib/door.server";
+
+export async function POST(request: Request) {
+  const body = (await request.json().catch(() => null)) as { code?: string } | null;
+  const result = await finishSignIn(readWait(request), body?.code ?? "");
+  if ("error" in result) return Response.json({ error: result.error }, { status: 401 });
+  const headers = new Headers();
+  for (const cookie of result.cookies) headers.append("set-cookie", cookie);
+  return Response.json({ person: result.person }, { headers });
+}

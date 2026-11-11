@@ -1,4 +1,4 @@
-import { clearCookie, doorNames, openSeal, readCookie, seal, setCookie, signIn } from "@/lib/door.server";
+import { beginSignIn, clearedCookies, doorNames, openSeal, readCookie } from "@/lib/door.server";
 
 export async function GET(request: Request) {
   const person = openSeal(readCookie(request));
@@ -7,13 +7,16 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   const body = (await request.json().catch(() => null)) as { id?: string; code?: string } | null;
-  const person = signIn(body?.id ?? "", body?.code ?? "");
-  if (!person) {
-    return Response.json({ error: "That code does not match that person." }, { status: 401 });
-  }
-  return Response.json({ person }, { headers: { "set-cookie": setCookie(seal(person.id)) } });
+  const result = await beginSignIn(body?.id ?? "", body?.code ?? "");
+  if ("error" in result) return Response.json({ error: result.error }, { status: 401 });
+  return Response.json(
+    { step: result.step, secret: result.secret, backups: result.backups },
+    { headers: { "set-cookie": result.cookie } },
+  );
 }
 
 export async function DELETE() {
-  return Response.json({ ok: true }, { headers: { "set-cookie": clearCookie() } });
+  const headers = new Headers();
+  for (const cookie of clearedCookies()) headers.append("set-cookie", cookie);
+  return Response.json({ ok: true }, { headers });
 }

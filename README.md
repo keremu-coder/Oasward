@@ -26,9 +26,9 @@ The same rules cover a Nigerian company in any industry: oil, construction, manu
 
 Start with one gate. For this oil company that is the yard, for two weeks. Then electrical and cleaning. Then loading and people. Offshore last. The owner opens the next gate. Officers cannot.
 
-The owner’s seat is a person, not a menu. Sign in with a code. The record is kept by the server. Clearing the browser does not wipe a decision, and an officer cannot post a change that makes them the owner.
+The owner’s seat is a person, not a menu. Sign-in is two steps: the code only that person knows, then six numbers from an authenticator on their phone. The first time, the screen shows a key to type into the phone, and eight spare codes to write on paper. A spare code works once. The password alone does not open the seat. The record stays on the server.
 
-Sample codes, for this demonstration only. Change them in `lib/door.server.ts` before a company uses this.
+Sample codes, for this demonstration only. Change them in `lib/door.server.ts` before a company uses this. The phone key is not in this file. It is created on first sign-in.
 
 | Person | Code |
 | --- | --- |

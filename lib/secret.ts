@@ -1,3 +1,5 @@
+import { timingSafeEqual } from "crypto";
+
 // The key that signs every sign-in cookie. It must never be written in the source.
 // A copy of the old sample value is kept here only so it can be refused.
 const RETIRED = ["mavren-sample-door-change-before-a-company"];
@@ -12,4 +14,23 @@ export function checkSecret(value: string | undefined | null): string {
     throw new Error(`The session secret is too short. Use at least ${MIN_SECRET_LENGTH} characters. Nothing was opened.`);
   }
   return text;
+}
+
+/**
+ * The first person to reach a fresh book can claim the owner seat, so claiming needs a setup key that
+ * only the person who deployed it knows. In production a missing key refuses the claim.
+ * Returns a sentence when the claim must be refused, or null when it may go on.
+ */
+export function checkSetupKey(expected: string | undefined, given: string, production: boolean): string | null {
+  const want = (expected ?? "").trim();
+  if (!want) {
+    return production ? "This book has no setup key. Set MAVREN_SETUP_TOKEN on the server, then try again." : null;
+  }
+  if (want.length < MIN_SECRET_LENGTH) {
+    return `The setup key on the server is too short. Use at least ${MIN_SECRET_LENGTH} characters.`;
+  }
+  const left = Buffer.from(given.trim());
+  const right = Buffer.from(want);
+  if (left.length !== right.length || !timingSafeEqual(left, right)) return "That setup key is wrong.";
+  return null;
 }

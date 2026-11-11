@@ -11,7 +11,7 @@ import {
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simplewebauthn/server";
 import { authorChange, initialLedger, todayStamp, type Ledger, type Role } from "./ledger";
 import { afterMiss, tooMany, waitMs, type Strikes } from "./guard";
-import { checkSecret } from "./secret";
+import { checkSecret, checkSetupKey } from "./secret";
 import { hashCode, randomSecret, spareCode, totpMatches, codeMatches } from "./totp";
 import { lockBox, newDataKey, openBox } from "./vault";
 
@@ -262,11 +262,21 @@ export async function beginSignIn(id: string, code: string): Promise<{ error: st
   return { step: "factor", cookie: waitCookie(token) };
 }
 
-export async function claimOwner(code: string): Promise<{ error: string } | { step: "setup" | "factor"; secret?: string; backups?: string[]; cookie: string }> {
+export async function claimOwner(code: string, setupKey: string): Promise<{ error: string; locked?: boolean } | { step: "setup" | "factor"; secret?: string; backups?: string[]; cookie: string }> {
+  const codesNow = await readCodes();
+  if (codesNow.owner) return { error: "The owner already has a code." };
+  const left = await lockedFor("claim", "owner");
+  if (left > 0) return { error: tooMany(left), locked: true };
+  const refused = checkSetupKey(process.env.MAVREN_SETUP_TOKEN, setupKey, process.env.NODE_ENV === "production");
+  if (refused) {
+    if (process.env.MAVREN_SETUP_TOKEN) await missed("claim", "owner");
+    return { error: refused };
+  }
   const clean = code.trim();
   if (clean.length < 4) return { error: "The code needs at least four characters." };
   const codes = await readCodes();
   if (codes.owner) return { error: "The owner already has a code." };
+  await forgiven("claim", "owner");
   codes.owner = clean;
   await writeCodes(codes);
   return beginSignIn("owner", clean);

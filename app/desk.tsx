@@ -60,6 +60,7 @@ export default function Desk() {
   const [needsOwnerCode, setNeedsOwnerCode] = useState(false);
   const [seatWho, setSeatWho] = useState("amaka");
   const [seatCode, setSeatCode] = useState("");
+  const [setupKey, setSetupKey] = useState("");
   const [who, setWho] = useState("owner");
   const [code, setCode] = useState("");
   const [second, setSecond] = useState("");
@@ -349,7 +350,7 @@ export default function Desk() {
     const res = await fetch("/api/enter/claim", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ code }),
+      body: JSON.stringify({ code, setup: setupKey }),
     });
     const data = await res.json();
     if (!res.ok) {
@@ -357,6 +358,7 @@ export default function Desk() {
       return;
     }
     setCode("");
+    setSetupKey("");
     setNeedsOwnerCode(false);
     setNotice(null);
     if (data.step === "setup") {
@@ -551,6 +553,14 @@ export default function Desk() {
           {step === "code" && needsOwnerCode ? (
             <div className="actions">
               <p>Choose the code only you will know. At least four characters. Then the phone, then the house device.</p>
+              <input
+                className="counter"
+                type="password"
+                value={setupKey}
+                onChange={(event) => setSetupKey(event.target.value)}
+                placeholder="Setup key from the server"
+                aria-label="Setup key"
+              />
               <input
                 className="counter"
                 type="password"

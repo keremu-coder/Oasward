@@ -19,3 +19,17 @@ test("a short secret is refused and a long one is kept as given", () => {
   assert.equal(checkSecret(good), good);
   assert.equal(checkSecret(` ${good}\n`), good);
 });
+
+import { checkSetupKey } from "./secret";
+
+test("claiming the owner seat needs the setup key, and production refuses without one", () => {
+  const key = "s".repeat(MIN_SECRET_LENGTH);
+  assert.equal(checkSetupKey(key, key, true), null);
+  assert.equal(checkSetupKey(key, `  ${key}\n`, true), null);
+  assert.match(checkSetupKey(key, "wrong", true) ?? "", /wrong/);
+  assert.match(checkSetupKey(key, "", false) ?? "", /wrong/);
+  assert.match(checkSetupKey(undefined, key, true) ?? "", /no setup key/);
+  assert.match(checkSetupKey("", key, true) ?? "", /no setup key/);
+  assert.equal(checkSetupKey(undefined, "", false), null);
+  assert.match(checkSetupKey("short", "short", true) ?? "", /too short/);
+});

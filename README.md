@@ -32,9 +32,9 @@ If the phone is stolen and he has forgotten the code, an officer still cannot op
 
 The file is sealed with AES-256-GCM. Each save uses a new nonce. The key is not in git. If the key is missing, the book does not open and nothing is replaced. In production the session cookie is only sent over HTTPS. A witness note is not sent to an officer. Pay or No is checked on the server. Restoring the sample puts the practice bills back and keeps what was decided.
 
-These are the controls Starlink, SpaceX, and Tesla publish for their own data: encryption, fresh key material, more than one factor, least privilege, and an audit that is not thrown away. Mavren is not those companies and does not carry their certificates.
+Controls in use: encryption, fresh key material, more than one factor, least privilege, and an audit that is not thrown away. Mavren has no outside security certificate yet.
 
-The first time, the owner chooses his own code. He then sets a code for each person. Those codes are kept on the server. They are not written in this book. An officer cannot set one.
+The first time, the owner enters the setup key from the server (`MAVREN_SETUP_TOKEN`, at least 32 characters, kept by whoever deployed it) and chooses his own code. Without that key nobody can claim the seat, so a stranger who reaches a new book first gets nothing. He then sets a code for each person. Those codes are kept on the server. They are not written in this book. An officer cannot set one.
 
 The company pays an annual fee. A small industrial company pays one fee. A medium oil contractor pays the fee and the work to put it in. A large oil company takes a contract. A group with many sites takes one licence. The fee moves with sites, companies in the group, the band of money that moves in a year, books that must be joined, and the help to put it in. It is not a cut of money stopped. Workers are not charged. Mavren does not claim fraud is gone.
 

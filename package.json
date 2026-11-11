@@ -8,7 +8,7 @@
     "build": "next build",
     "start": "next start",
     "check": "tsc --noEmit",
-    "test": "tsx --test lib/ledger.test.ts lib/totp.test.ts lib/vault.test.ts lib/secret.test.ts lib/door.test.ts lib/guard.test.ts lib/guard.door.test.ts lib/author.test.ts lib/offer.test.ts"
+    "test": "tsx --test lib/ledger.test.ts lib/totp.test.ts lib/vault.test.ts lib/secret.test.ts lib/door.test.ts lib/guard.test.ts lib/guard.door.test.ts lib/author.test.ts lib/offer.test.ts lib/claim.test.ts lib/claim2.test.ts"
   },
   "dependencies": {
     "@simplewebauthn/browser": "^13.3.0",

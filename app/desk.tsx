@@ -48,8 +48,9 @@ import {
   type Ledger,
   type Payment,
 } from "@/lib/ledger";
+import { CUSTOMERS, MOVES, NOT_A_CUT, PROMISE, VOLUME, offerLine, type Customer, type Volume } from "@/lib/offer";
 
-type View = "today" | "departments" | "desk" | "channel" | "holds" | "vendors" | "record";
+type View = "today" | "departments" | "desk" | "channel" | "holds" | "vendors" | "record" | "offer";
 type Filter = "open" | "hard" | "proof" | "owner" | "ready" | "decided";
 
 export default function Desk() {
@@ -77,6 +78,10 @@ export default function Desk() {
   const [note, setNote] = useState("");
   const [kinVendor, setKinVendor] = useState("brightmop");
   const [kinText, setKinText] = useState("");
+  const [buyer, setBuyer] = useState<Customer>("oil");
+  const [sites, setSites] = useState(1);
+  const [companies, setCompanies] = useState(1);
+  const [volume, setVolume] = useState<Volume>("over");
 
   useEffect(() => {
     void (async () => {
@@ -683,6 +688,7 @@ export default function Desk() {
               ["departments", "Departments"],
               ["holds", "Bills"],
               ["record", "Notes"],
+              ["offer", "Offer"],
             ] as const)
           : ([
               ["holds", "Bills"],
@@ -801,6 +807,10 @@ export default function Desk() {
           onReset={reset}
           onAway={addAway}
         />
+      ) : null}
+
+      {view === "offer" && ledger.role === "chairman" ? (
+        <OfferView buyer={buyer} sites={sites} companies={companies} volume={volume} onBuyer={setBuyer} onSites={setSites} onCompanies={setCompanies} onVolume={setVolume} />
       ) : null}
     </main>
   );
@@ -1292,6 +1302,79 @@ function VendorList({ ledger }: { ledger: Ledger }) {
         );
       })}
     </div>
+  );
+}
+
+function OfferView({
+  buyer,
+  sites,
+  companies,
+  volume,
+  onBuyer,
+  onSites,
+  onCompanies,
+  onVolume,
+}: {
+  buyer: Customer;
+  sites: number;
+  companies: number;
+  volume: Volume;
+  onBuyer: (value: Customer) => void;
+  onSites: (value: number) => void;
+  onCompanies: (value: number) => void;
+  onVolume: (value: Volume) => void;
+}) {
+  return (
+    <>
+      <p className="seat-copy">{PROMISE}</p>
+      <p className="seat-copy">{offerLine(buyer, sites, companies, volume)}</p>
+      <div className="actions">
+        <select value={buyer} onChange={(event) => onBuyer(event.target.value as Customer)} aria-label="Kind of company">
+          {CUSTOMERS.map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.name}
+            </option>
+          ))}
+        </select>
+        <select value={volume} onChange={(event) => onVolume(event.target.value as Volume)} aria-label="Money that moves in a year">
+          {VOLUME.map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.name}
+            </option>
+          ))}
+        </select>
+        <input
+          className="counter"
+          type="number"
+          min={1}
+          max={99}
+          value={sites}
+          onChange={(event) => onSites(Number(event.target.value))}
+          aria-label="Sites"
+        />
+        <input
+          className="counter"
+          type="number"
+          min={1}
+          max={99}
+          value={companies}
+          onChange={(event) => onCompanies(Number(event.target.value))}
+          aria-label="Companies in the group"
+        />
+      </div>
+      <p className="muted">Sites. Companies in the group.</p>
+      <div className="section-title">
+        <h3>What moves the fee</h3>
+      </div>
+      <ol className="audit">
+        {MOVES.map((item) => (
+          <li key={item}>
+            <span>{item}</span>
+          </li>
+        ))}
+      </ol>
+      <p className="muted">{NOT_A_CUT} Workers are not charged. The record of payments is not for sale.</p>
+    </>
   );
 }
 

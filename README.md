@@ -36,6 +36,8 @@ These are the controls Starlink, SpaceX, and Tesla publish for their own data: e
 
 The first time, the owner chooses his own code. He then sets a code for each person. Those codes are kept on the server. They are not written in this book. An officer cannot set one.
 
+The company pays an annual fee. A small industrial company pays one fee. A medium oil contractor pays the fee and the work to put it in. A large oil company takes a contract. A group with many sites takes one licence. The fee moves with sites, companies in the group, the band of money that moves in a year, books that must be joined, and the help to put it in. It is not a cut of money stopped. Workers are not charged. Mavren does not claim fraud is gone.
+
 A hard stop can be overridden only by the owner. The override stays in the record. A witness note stores no name. Only the owner can read it.
 
 ## The channel

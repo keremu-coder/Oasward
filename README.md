@@ -34,15 +34,7 @@ The file is sealed with AES-256-GCM. Each save uses a new nonce. The key is not 
 
 These are the controls Starlink, SpaceX, and Tesla publish for their own data: encryption, fresh key material, more than one factor, least privilege, and an audit that is not thrown away. Mavren is not those companies and does not carry their certificates.
 
-Sample starting codes, for this demonstration only. Change them in `lib/door.server.ts` before a company uses this.
-
-| Person | Code |
-| --- | --- |
-| The owner | 1908 |
-| Amaka Briggs | 5521 |
-| Chinedu Okoro | 7730 |
-| Tunde Bakare | 6614 |
-| A witness | 2288 |
+The first time, the owner chooses his own code. He then sets a code for each person. Those codes are kept on the server. They are not written in this book. An officer cannot set one.
 
 A hard stop can be overridden only by the owner. The override stays in the record. A witness note stores no name. Only the owner can read it.
 

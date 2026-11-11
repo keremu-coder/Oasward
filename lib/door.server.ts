@@ -52,12 +52,12 @@ function sessionSecret(): string {
   }
 }
 
-export const DOOR: { id: string; name: string; role: Role; code: string }[] = [
-  { id: "owner", name: "The owner", role: "chairman", code: "1908" },
-  { id: "amaka", name: "Amaka Briggs", role: "finance", code: "5521" },
-  { id: "chinedu", name: "Chinedu Okoro", role: "procurement", code: "7730" },
-  { id: "tunde", name: "Tunde Bakare", role: "site", code: "6614" },
-  { id: "witness", name: "A witness", role: "witness", code: "2288" },
+export const DOOR: { id: string; name: string; role: Role }[] = [
+  { id: "owner", name: "The owner", role: "chairman" },
+  { id: "amaka", name: "Amaka Briggs", role: "finance" },
+  { id: "chinedu", name: "Chinedu Okoro", role: "procurement" },
+  { id: "tunde", name: "Tunde Bakare", role: "site" },
+  { id: "witness", name: "A witness", role: "witness" },
 ];
 
 type Factor = { secret: string; backup: string[] };
@@ -68,15 +68,19 @@ type Wait =
   | { id: string; exp: number; kind: "face-setup"; challenge?: string }
   | { id: string; exp: number; kind: "recover"; challenge?: string };
 
-export function doorNames() {
-  return DOOR.map((person) => ({ id: person.id, name: person.name }));
+export async function doorState() {
+  const codes = await readCodes();
+  return {
+    people: DOOR.map((person) => ({ id: person.id, name: person.name, hasCode: Boolean(codes[person.id]) })),
+    needsOwnerCode: !codes.owner,
+  };
 }
 
 export async function signIn(id: string, code: string): Promise<{ id: string; name: string; role: Role } | null> {
   const person = DOOR.find((item) => item.id === id);
   if (!person) return null;
   const codes = await readCodes();
-  if ((codes[id] ?? person.code) !== code) return null;
+  if (!codes[id] || codes[id] !== code) return null;
   return { id: person.id, name: person.name, role: person.role };
 }
 
@@ -211,7 +215,6 @@ async function writeFactors(factors: Record<string, Factor>): Promise<void> {
 
 type StrikeBook = Record<string, Strikes>;
 
-/** Milliseconds left on a lock for this step and person, or 0 when they may try. */
 async function lockedFor(step: string, id: string): Promise<number> {
   const book = await readSealed<StrikeBook>(STRIKES, {});
   return waitMs(book[`${step}:${id}`], Date.now());
@@ -236,6 +239,11 @@ export async function beginSignIn(id: string, code: string): Promise<{ error: st
     const left = await lockedFor("code", id);
     if (left > 0) return { error: tooMany(left), locked: true };
   }
+  const codes = await readCodes();
+  if (!codes[id]) {
+    if (known) await missed("code", id);
+    return { error: "The owner has not given you a code." };
+  }
   const person = await signIn(id, code);
   if (!person) {
     if (known) await missed("code", id);
@@ -252,6 +260,28 @@ export async function beginSignIn(id: string, code: string): Promise<{ error: st
   }
   const token = sealBody("wait", { id: person.id, kind: "factor" }, 10 * 60 * 1000);
   return { step: "factor", cookie: waitCookie(token) };
+}
+
+export async function claimOwner(code: string): Promise<{ error: string } | { step: "setup" | "factor"; secret?: string; backups?: string[]; cookie: string }> {
+  const clean = code.trim();
+  if (clean.length < 4) return { error: "The code needs at least four characters." };
+  const codes = await readCodes();
+  if (codes.owner) return { error: "The owner already has a code." };
+  codes.owner = clean;
+  await writeCodes(codes);
+  return beginSignIn("owner", clean);
+}
+
+export async function giveCode(request: Request, id: string, code: string): Promise<{ error: string } | { ok: true }> {
+  const person = openSeal(readCookie(request));
+  if (!person || person.role !== "chairman") return { error: "Only the owner can give a code." };
+  if (!DOOR.some((item) => item.id === id)) return { error: "That person is not on the door." };
+  const clean = code.trim();
+  if (clean.length < 4) return { error: "The code needs at least four characters." };
+  const codes = await readCodes();
+  codes[id] = clean;
+  await writeCodes(codes);
+  return { ok: true };
 }
 
 export async function finishSignIn(

@@ -55,7 +55,10 @@ type Filter = "open" | "hard" | "proof" | "owner" | "ready" | "decided";
 export default function Desk() {
   const [ledger, setLedger] = useState<Ledger | null>(null);
   const [person, setPerson] = useState<{ id: string; name: string } | null>(null);
-  const [people, setPeople] = useState<{ id: string; name: string }[]>([]);
+  const [people, setPeople] = useState<{ id: string; name: string; hasCode?: boolean }[]>([]);
+  const [needsOwnerCode, setNeedsOwnerCode] = useState(false);
+  const [seatWho, setSeatWho] = useState("amaka");
+  const [seatCode, setSeatCode] = useState("");
   const [who, setWho] = useState("owner");
   const [code, setCode] = useState("");
   const [second, setSecond] = useState("");
@@ -79,6 +82,7 @@ export default function Desk() {
     void (async () => {
       const door = await fetch("/api/enter").then((res) => res.json());
       setPeople(door.people ?? []);
+      setNeedsOwnerCode(Boolean(door.needsOwnerCode));
       if (!door.person) {
         setReady(true);
         return;
@@ -335,6 +339,47 @@ export default function Desk() {
     setView("today");
   }
 
+  async function claim(event: FormEvent) {
+    event.preventDefault();
+    const res = await fetch("/api/enter/claim", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ code }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setNotice(data.error ?? "That code was refused.");
+      return;
+    }
+    setCode("");
+    setNeedsOwnerCode(false);
+    setNotice(null);
+    if (data.step === "setup") {
+      setSetup({ secret: data.secret, backups: data.backups });
+      setStep("setup");
+      return;
+    }
+    setSetup(null);
+    setStep("factor");
+  }
+
+  async function giveSeat() {
+    const res = await fetch("/api/enter/seat", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id: seatWho, code: seatCode }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setNotice(data.error ?? "That code was refused.");
+      return;
+    }
+    setSeatCode("");
+    const door = await fetch("/api/enter").then((response) => response.json());
+    setPeople(door.people ?? []);
+    setNotice("The code is set. It is not written in this book.");
+  }
+
   async function enter(event: FormEvent) {
     event.preventDefault();
     const res = await fetch("/api/enter", {
@@ -493,15 +538,31 @@ export default function Desk() {
         <p className="mark">Mavren</p>
         <form
           className="locks"
-          onSubmit={step === "code" ? enter : step === "factor" || step === "setup" ? finish : (event) => event.preventDefault()}
+          onSubmit={needsOwnerCode && step === "code" ? claim : step === "code" ? enter : step === "factor" || step === "setup" ? finish : (event) => event.preventDefault()}
         >
           <p className="seat-copy">
-            Three things for the owner. The code he knows. Six numbers from his phone. His face or fingerprint on the device that stays at the house. An officer stops after the six numbers.
+            Three things for the owner. The code he knows. Six numbers from his phone. His face or fingerprint on the device that stays at the house. An officer stops after the six numbers. The code is not written in this book.
           </p>
-          {step === "code" ? (
+          {step === "code" && needsOwnerCode ? (
+            <div className="actions">
+              <p>Choose the code only you will know. At least four characters. Then the phone, then the house device.</p>
+              <input
+                className="counter"
+                type="password"
+                value={code}
+                onChange={(event) => setCode(event.target.value)}
+                placeholder="Your code"
+                aria-label="Your code"
+              />
+              <button type="submit" className="primary">
+                Set my code
+              </button>
+            </div>
+          ) : null}
+          {step === "code" && !needsOwnerCode ? (
             <div className="actions">
               <select value={who} onChange={(event) => setWho(event.target.value)} aria-label="Person">
-                {people.map((item) => (
+                {people.filter((item) => item.hasCode !== false).map((item) => (
                   <option key={item.id} value={item.id}>
                     {item.name}
                   </option>
@@ -726,7 +787,20 @@ export default function Desk() {
       {view === "vendors" ? <VendorList ledger={ledger} /> : null}
 
       {view === "record" ? (
-        <RecordView ledger={ledger} note={note} onNote={setNote} onSpeak={speak} onReset={reset} onAway={addAway} />
+        <RecordView
+          ledger={ledger}
+          note={note}
+          people={people}
+          seatWho={seatWho}
+          seatCode={seatCode}
+          onSeatWho={setSeatWho}
+          onSeatCode={setSeatCode}
+          onGive={giveSeat}
+          onNote={setNote}
+          onSpeak={speak}
+          onReset={reset}
+          onAway={addAway}
+        />
       ) : null}
     </main>
   );
@@ -1224,6 +1298,12 @@ function VendorList({ ledger }: { ledger: Ledger }) {
 function RecordView({
   ledger,
   note,
+  people,
+  seatWho,
+  seatCode,
+  onSeatWho,
+  onSeatCode,
+  onGive,
   onNote,
   onSpeak,
   onReset,
@@ -1231,6 +1311,12 @@ function RecordView({
 }: {
   ledger: Ledger;
   note: string;
+  people: { id: string; name: string; hasCode?: boolean }[];
+  seatWho: string;
+  seatCode: string;
+  onSeatWho: (value: string) => void;
+  onSeatCode: (value: string) => void;
+  onGive: () => void;
   onNote: (value: string) => void;
   onSpeak: () => void;
   onReset: () => void;
@@ -1260,6 +1346,30 @@ function RecordView({
           </button>
         ) : null}
       </div>
+      {canRead ? (
+        <div className="actions">
+          <p>Give each person a code. It is not written in this book. An officer cannot set one.</p>
+          <select value={seatWho} onChange={(event) => onSeatWho(event.target.value)} aria-label="Person receiving a code">
+            {people.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+                {item.hasCode ? " — has a code" : " — no code yet"}
+              </option>
+            ))}
+          </select>
+          <input
+            className="counter"
+            type="password"
+            value={seatCode}
+            onChange={(event) => onSeatCode(event.target.value)}
+            placeholder="New code"
+            aria-label="New code"
+          />
+          <button type="button" className="primary" onClick={onGive}>
+            Set this code
+          </button>
+        </div>
+      ) : null}
       {canRead ? (
         <div className="list" style={{ marginTop: 16 }}>
           {ledger.reports.map((report) => (

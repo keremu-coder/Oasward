@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -7,6 +7,11 @@ import { test } from "node:test";
 // Keep every data file this test writes out of the project folder.
 process.chdir(mkdtempSync(path.join(tmpdir(), "mavren-guard-")));
 process.env.MAVREN_SESSION_SECRET = "g".repeat(40);
+mkdirSync("data", { recursive: true });
+writeFileSync(
+  "data/codes.json",
+  JSON.stringify({ amaka: "5521", chinedu: "7730", tunde: "6614" }),
+);
 
 test("five wrong codes lock that person, even for the right code, and nobody else", async () => {
   const { beginSignIn } = await import("./door.server");

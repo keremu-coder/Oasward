@@ -1,8 +1,9 @@
-import { beginSignIn, clearedCookies, doorNames, openSeal, readCookie } from "@/lib/door.server";
+import { beginSignIn, clearedCookies, doorState, openSeal, readCookie } from "@/lib/door.server";
 
 export async function GET(request: Request) {
   const person = openSeal(readCookie(request));
-  return Response.json({ people: doorNames(), person });
+  const door = await doorState();
+  return Response.json({ ...door, person });
 }
 
 export async function POST(request: Request) {

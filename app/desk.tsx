@@ -444,6 +444,31 @@ export default function Desk() {
     }
   }
 
+  async function addAway() {
+    const opt = await fetch("/api/enter/away");
+    const data = await opt.json();
+    if (!opt.ok) {
+      setNotice(data.error ?? "Only the owner can add that device.");
+      return;
+    }
+    try {
+      const response = await startRegistration({ optionsJSON: data.options });
+      const res = await fetch("/api/enter/away", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ response }),
+      });
+      const saved = await res.json();
+      if (!res.ok) {
+        setNotice(saved.error ?? "That device was refused.");
+        return;
+      }
+      setNotice("The second place is registered. Keep it away from the house. Officers cannot add one.");
+    } catch {
+      setNotice("That device did not check your face or fingerprint.");
+    }
+  }
+
   async function leave() {
     await fetch("/api/enter", { method: "DELETE" });
     setPerson(null);
@@ -545,7 +570,7 @@ export default function Desk() {
           ) : null}
           {step === "recover" ? (
             <div className="actions">
-              <p>No officer can do this. The device that stays at the house checks your face or fingerprint. Then one spare code from the paper. The stolen phone stops working.</p>
+              <p>No officer can do this. Use the device at the house, or the one kept away from it. Then one spare code from the paper. The place you no longer have stops working.</p>
               <input className="counter" value={spare} onChange={(event) => setSpare(event.target.value)} placeholder="Spare code from the paper" aria-label="Spare code" />
               <input className="counter" type="password" value={nextCode} onChange={(event) => setNextCode(event.target.value)} placeholder="New code" aria-label="New code" />
               <button type="button" className="primary" onClick={() => void recover()}>
@@ -701,7 +726,7 @@ export default function Desk() {
       {view === "vendors" ? <VendorList ledger={ledger} /> : null}
 
       {view === "record" ? (
-        <RecordView ledger={ledger} note={note} onNote={setNote} onSpeak={speak} onReset={reset} />
+        <RecordView ledger={ledger} note={note} onNote={setNote} onSpeak={speak} onReset={reset} onAway={addAway} />
       ) : null}
     </main>
   );
@@ -1202,12 +1227,14 @@ function RecordView({
   onNote,
   onSpeak,
   onReset,
+  onAway,
 }: {
   ledger: Ledger;
   note: string;
   onNote: (value: string) => void;
   onSpeak: () => void;
   onReset: () => void;
+  onAway: () => void;
 }) {
   const canRead = ledger.role === "chairman";
   return (
@@ -1225,6 +1252,11 @@ function RecordView({
         {canRead ? (
           <button type="button" className="ghost" onClick={onReset}>
             Restore sample
+          </button>
+        ) : null}
+        {canRead ? (
+          <button type="button" onClick={onAway}>
+            Add the device kept away from the house
           </button>
         ) : null}
       </div>

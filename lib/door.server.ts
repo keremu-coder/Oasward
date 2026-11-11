@@ -15,6 +15,7 @@ import { lockBox, newDataKey, openBox } from "./vault";
 const SECRET = "mavren-sample-door-change-before-a-company";
 const SEAT = "mavren-seat";
 const WAIT = "mavren-wait";
+const AWAY = "mavren-away";
 const FILE = path.join(process.cwd(), "data", "ledger.json");
 const FACTORS = path.join(process.cwd(), "data", "factors.json");
 const CODES = path.join(process.cwd(), "data", "codes.json");
@@ -121,7 +122,7 @@ export function readWait(request: Request): string | null {
 }
 
 export function clearedCookies(): string[] {
-  return [clearCookie(), clearWait()];
+  return [clearCookie(), clearWait(), `${AWAY}=; ${cookieTail()}; Max-Age=0`];
 }
 
 async function dataKey(): Promise<Buffer> {
@@ -235,7 +236,7 @@ async function writeCodes(codes: Record<string, string>): Promise<void> {
   await writeSealed(CODES, codes);
 }
 
-type Passkey = { person: string; id: string; publicKey: string; counter: number; home: boolean };
+type Passkey = { person: string; id: string; publicKey: string; counter: number; home: boolean; away?: boolean };
 
 async function readKeys(): Promise<Passkey[]> {
   const parsed = await readSealed<Passkey[]>(KEYS, []);
@@ -332,13 +333,13 @@ export async function faceCheck(
 }
 
 export async function recoverOptions(request: Request): Promise<{ error: string } | { options: unknown; cookie: string }> {
-  const home = (await readKeys()).filter((key) => key.person === "owner" && key.home);
-  if (!home.length) return { error: "You did not register the device that stays at the house. The company cannot open this seat." };
+  const places = (await readKeys()).filter((key) => key.person === "owner" && (key.home || key.away));
+  if (!places.length) return { error: "You did not register the house or the place kept away from it. The company cannot open this seat." };
   const { rpID } = relyingParty(request);
   const options = await generateAuthenticationOptions({
     rpID,
     userVerification: "required",
-    allowCredentials: home.map((key) => ({ id: key.id })),
+    allowCredentials: places.map((key) => ({ id: key.id })),
   });
   const cookie = waitCookie(sealBody("wait", { id: "owner", kind: "recover", challenge: options.challenge }, 10 * 60 * 1000));
   return { options, cookie };
@@ -351,12 +352,12 @@ export async function recoverSeat(
   nextCode: string,
 ): Promise<{ error: string } | { step: "setup"; secret: string; backups: string[]; cookie: string }> {
   const wait = openBody<Wait>("wait", readWait(request));
-  if (!wait || wait.kind !== "recover" || !wait.challenge) return { error: "Start again from the house device." };
+  if (!wait || wait.kind !== "recover" || !wait.challenge) return { error: "Start again from a device you still have." };
   const code = nextCode.trim();
   if (code.length < 4) return { error: "The new code needs at least four characters." };
   const keys = await readKeys();
-  const key = keys.find((item) => item.person === "owner" && item.home && item.id === response.id);
-  if (!key) return { error: "That was not the device that stays at the house." };
+  const key = keys.find((item) => item.person === "owner" && (item.home || item.away) && item.id === response.id);
+  if (!key) return { error: "That was not the house, or the place kept away from it." };
   const { origin, rpID } = relyingParty(request);
   const verified = await verifyAuthenticationResponse({
     response,
@@ -373,7 +374,7 @@ export async function recoverSeat(
   const index = factor.backup.findIndex((hash) => codeMatches(hash, spare));
   if (index < 0) return { error: "That spare code is wrong or already used." };
   key.counter = verified.authenticationInfo.newCounter;
-  await writeKeys(keys.filter((item) => item.person !== "owner" || item.home));
+  await writeKeys(keys.filter((item) => item.person !== "owner" || item.id === key.id));
   const codes = await readCodes();
   codes.owner = code;
   await writeCodes(codes);
@@ -383,6 +384,53 @@ export async function recoverSeat(
   await writeFactors(factors);
   const cookie = waitCookie(sealBody("wait", { id: "owner", kind: "setup", secret, backup: backups.map(hashCode) }, 10 * 60 * 1000));
   return { step: "setup", secret, backups, cookie };
+}
+
+export async function awayOptions(request: Request): Promise<{ error: string } | { options: unknown; cookie: string }> {
+  const person = openSeal(readCookie(request));
+  if (!person || person.role !== "chairman") return { error: "Only the owner can add the device kept away from the house." };
+  const { rpID } = relyingParty(request);
+  const existing = (await readKeys()).filter((key) => key.person === "owner");
+  const options = await generateRegistrationOptions({
+    rpName: "Mavren",
+    rpID,
+    userName: "owner",
+    userDisplayName: "The owner",
+    userID: new TextEncoder().encode("owner-away"),
+    attestationType: "none",
+    excludeCredentials: existing.map((key) => ({ id: key.id })),
+    authenticatorSelection: { userVerification: "required", residentKey: "preferred" },
+  });
+  const token = sealBody("away", { id: "owner", challenge: options.challenge }, 10 * 60 * 1000);
+  return { options, cookie: `${AWAY}=${encodeURIComponent(token)}; ${cookieTail()}; Max-Age=600` };
+}
+
+export async function awaySave(request: Request, response: RegistrationResponseJSON): Promise<{ error: string } | { ok: true; cookie: string }> {
+  const person = openSeal(readCookie(request));
+  if (!person || person.role !== "chairman") return { error: "Only the owner can add the device kept away from the house." };
+  const held = openBody<{ id: string; challenge?: string }>("away", readCookie(request, AWAY));
+  if (!held?.challenge || held.id !== "owner") return { error: "Start again on the device that is kept away from the house." };
+  const { origin, rpID } = relyingParty(request);
+  const verified = await verifyRegistrationResponse({
+    response,
+    expectedChallenge: held.challenge,
+    expectedOrigin: origin,
+    expectedRPID: rpID,
+    requireUserVerification: true,
+  }).catch(() => null);
+  if (!verified?.verified || !verified.registrationInfo.userVerified) return { error: "This device did not check your face or fingerprint." };
+  const credential = verified.registrationInfo.credential;
+  const keys = (await readKeys()).filter((key) => !(key.person === "owner" && key.away));
+  keys.push({
+    person: "owner",
+    id: credential.id,
+    publicKey: Buffer.from(credential.publicKey).toString("base64url"),
+    counter: credential.counter,
+    home: false,
+    away: true,
+  });
+  await writeKeys(keys);
+  return { ok: true, cookie: `${AWAY}=; ${cookieTail()}; Max-Age=0` };
 }
 
 export async function readLedger(): Promise<Ledger> {

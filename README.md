@@ -28,7 +28,7 @@ Start with one gate. For this oil company that is the yard, for two weeks. Then 
 
 The owner’s seat takes three things. The code he knows. Six numbers from his phone. His face or fingerprint on the device that stays at the house. The device checks the face. Mavren only checks that it is the device he registered. Officers stop after the six numbers. They never reach his seat.
 
-If the phone is stolen and he has forgotten the code, an officer still cannot open the seat. He uses the house device and one spare code from the paper. That sets a new code and kills the stolen phone. If he never registered the house device, or the paper is gone too, the company cannot open his seat. That is the lock.
+If the phone is stolen and he has forgotten the code, an officer still cannot open the seat. He uses the house device, or the one he added while signed in and keeps away from the house, and one spare code from the paper. That sets a new code and the place he no longer has stops working. If both places are gone, or the paper is gone too, the company cannot open his seat. Officers cannot add a device.
 
 The file is sealed with AES-256-GCM. Each save uses a new nonce. The key is not in git. If the key is missing, the book does not open and nothing is replaced. In production the session cookie is only sent over HTTPS. A witness note is not sent to an officer. Pay or No is checked on the server. Restoring the sample puts the practice bills back and keeps what was decided.
 

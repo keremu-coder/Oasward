@@ -26,6 +26,18 @@ The same rules cover a Nigerian company in any industry: oil, construction, manu
 
 Start with one gate. For this oil company that is the yard, for two weeks. Then electrical and cleaning. Then loading and people. Offshore last. The owner opens the next gate. Officers cannot.
 
+The owner’s seat is a person, not a menu. Sign in with a code. The record is kept by the server. Clearing the browser does not wipe a decision, and an officer cannot post a change that makes them the owner.
+
+Sample codes, for this demonstration only. Change them in `lib/door.server.ts` before a company uses this.
+
+| Person | Code |
+| --- | --- |
+| The owner | 1908 |
+| Amaka Briggs | 5521 |
+| Chinedu Okoro | 7730 |
+| Tunde Bakare | 6614 |
+| A witness | 2288 |
+
 A hard stop can be overridden only by the owner. The override stays in the record. A witness note stores no name. Only the owner can read it.
 
 ## The channel

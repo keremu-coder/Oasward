@@ -1367,6 +1367,47 @@ export function ownerOnly(role: Role): string | null {
   return "Officers do not move the line, the family list, or a red mark.";
 }
 
+export function seatChange(prev: Ledger, next: Ledger, role: Role): string | null {
+  if (next.role !== role) return "That seat is not yours.";
+  if (role !== "chairman") {
+    if (next.line !== prev.line || next.industry !== prev.industry || next.rollout !== prev.rollout) return ownerOnly(role);
+    if (JSON.stringify(next.kin) !== JSON.stringify(prev.kin)) return ownerOnly(role);
+  }
+  const kept = (label: string, before: Record<string, unknown>, after: Record<string, unknown>) => {
+    for (const id of Object.keys(before)) {
+      if (!after[id] || JSON.stringify(before[id]) !== JSON.stringify(after[id])) return `${label} already made cannot be wiped.`;
+    }
+    return null;
+  };
+  const frozen = kept("A decision", prev.released, next.released) || kept("A refusal", prev.rejected, next.rejected);
+  if (frozen) return frozen;
+  for (const id of Object.keys(prev.proofs)) {
+    if (!next.proofs[id] || JSON.stringify(prev.proofs[id]) !== JSON.stringify(next.proofs[id])) {
+      const block = confirmBlock(paymentById(id), { ...prev, role });
+      if (block) return block;
+    }
+  }
+  for (const id of Object.keys(next.released)) {
+    if (!prev.released[id]) {
+      const block = releaseBlock(paymentById(id), { ...prev, role });
+      if (block) return block;
+    }
+  }
+  for (const id of Object.keys(next.proofs)) {
+    if (!prev.proofs[id]) {
+      const block = confirmBlock(paymentById(id), { ...prev, role });
+      if (block) return block;
+    }
+  }
+  for (const id of Object.keys(next.rejected)) {
+    if (!prev.rejected[id] && role !== "chairman" && role !== "finance") return "Only finance or the owner can refuse a payment.";
+  }
+  for (const report of prev.reports) {
+    if (!next.reports.some((item) => item.id === report.id && item.body === report.body)) return "A note already filed cannot be wiped.";
+  }
+  return null;
+}
+
 export function addKin(ledger: Ledger, vendorId: string, sentence: string): { ok: Ledger } | { error: string } {
   const blocked = ownerOnly(ledger.role);
   if (blocked) return { error: blocked };

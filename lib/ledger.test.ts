@@ -21,6 +21,7 @@ import {
   priceJump,
   releaseBlock,
   sameGoods,
+  seatChange,
   setIndustry,
   setRollout,
   statusOf,
@@ -257,6 +258,16 @@ test("the yard opens first, and fitters and welders are on it", () => {
   assert.equal(onThisStep(paymentById("FW-110"), other.ok), false);
   assert.ok(INDUSTRIES.some((item) => item.name === "Agriculture"));
   assert.ok(INDUSTRIES.some((item) => item.trades.includes("Fitters and welders")));
+});
+
+test("an officer cannot take the owner's seat or wipe a decision", () => {
+  const prev = initialLedger();
+  const posed = { ...prev, role: "chairman" as const };
+  assert.match(seatChange(prev, posed, "finance") ?? "", /not yours/);
+  const wiped = { ...prev, role: "finance" as const, released: {} };
+  assert.match(seatChange({ ...prev, role: "finance", released: { "NK-0144": { at: "2026-11-11", by: "finance", override: false, reason: "" } } }, wiped, "finance") ?? "", /cannot be wiped/);
+  const line = { ...prev, role: "finance" as const, line: 20_000_000 };
+  assert.match(seatChange({ ...prev, role: "finance" }, line, "finance") ?? "", /do not move the line/);
 });
 
 test("procurement cannot release", () => {

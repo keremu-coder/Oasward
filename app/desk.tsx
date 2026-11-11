@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   DEPARTMENTS,
   HISTORY,
@@ -10,9 +10,7 @@ import {
   OFFICERS,
   PAYMENTS,
   ROLLOUT,
-  ROLES,
   SAMPLE_GONE,
-  STORE_KEY,
   VENDORS,
   bandLabel,
   addKin,
@@ -25,7 +23,6 @@ import {
   industryById,
   isOfficer,
   countFault,
-  loadLedger,
   maskAccount,
   morningRows,
   naira,
@@ -49,7 +46,6 @@ import {
   type Department,
   type Ledger,
   type Payment,
-  type Role,
 } from "@/lib/ledger";
 
 type View = "today" | "departments" | "desk" | "channel" | "holds" | "vendors" | "record";
@@ -57,7 +53,12 @@ type Filter = "open" | "hard" | "proof" | "owner" | "ready" | "decided";
 
 export default function Desk() {
   const [ledger, setLedger] = useState<Ledger | null>(null);
-  const [view, setView] = useState<View>("desk");
+  const [person, setPerson] = useState<{ id: string; name: string } | null>(null);
+  const [people, setPeople] = useState<{ id: string; name: string }[]>([]);
+  const [who, setWho] = useState("owner");
+  const [code, setCode] = useState("");
+  const [ready, setReady] = useState(false);
+  const [view, setView] = useState<View>("today");
   const [filter, setFilter] = useState<Filter>("open");
   const [openId, setOpenId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -68,32 +69,38 @@ export default function Desk() {
   const [kinText, setKinText] = useState("");
 
   useEffect(() => {
-    const loaded = loadLedger(window.localStorage.getItem(STORE_KEY));
-    setLedger(loaded);
-    if (loaded.role === "chairman") setView("today");
+    void (async () => {
+      const door = await fetch("/api/enter").then((res) => res.json());
+      setPeople(door.people ?? []);
+      if (!door.person) {
+        setReady(true);
+        return;
+      }
+      const book = await fetch("/api/ledger").then((res) => res.json());
+      setPerson(door.person);
+      setLedger(book.ledger);
+      setView(door.person.role === "chairman" ? "today" : door.person.role === "witness" ? "record" : "holds");
+      setReady(true);
+    })();
   }, []);
 
-  useEffect(() => {
-    if (!ledger) return;
-    window.localStorage.setItem(STORE_KEY, JSON.stringify(ledger));
-  }, [ledger]);
-
-  const figures = useMemo(() => (ledger ? totals(ledger) : null), [ledger]);
-
-  function update(next: Ledger, message: string) {
-    setLedger(next);
+  async function update(next: Ledger, message: string) {
+    const res = await fetch("/api/ledger", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(next),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setNotice(data.error ?? "The record refused that.");
+      return;
+    }
+    setLedger(data.ledger);
     setNotice(message);
     setReason("");
   }
 
-  function setRole(role: Role) {
-    if (!ledger) return;
-    setLedger({ ...ledger, role });
-    setNotice(null);
-    if (role === "chairman") setView("today");
-    else if (view === "today" || view === "departments") setView("holds");
-    if (role === "witness") setView("record");
-  }
+  const figures = useMemo(() => (ledger ? totals(ledger) : null), [ledger]);
 
   function setLine(line: number) {
     if (!ledger) return;
@@ -308,18 +315,83 @@ export default function Desk() {
     setNote("");
   }
 
-  function reset() {
-    window.localStorage.removeItem(STORE_KEY);
-    setLedger(loadLedger(null));
+  async function reset() {
+    const res = await fetch("/api/ledger", { method: "PUT" });
+    const data = await res.json();
+    if (!res.ok) {
+      setNotice(data.error ?? "The record refused that.");
+      return;
+    }
+    setLedger(data.ledger);
     setNotice("Sample ledger restored.");
     setOpenId(null);
-    setView("desk");
+    setView("today");
   }
 
-  if (!ledger || !figures) {
+  async function enter(event: FormEvent) {
+    event.preventDefault();
+    const res = await fetch("/api/enter", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id: who, code }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setNotice(data.error ?? "That code does not match that person.");
+      return;
+    }
+    const book = await fetch("/api/ledger").then((response) => response.json());
+    setPerson(data.person);
+    setLedger(book.ledger);
+    setCode("");
+    setNotice(null);
+    setView(data.person.role === "chairman" ? "today" : data.person.role === "witness" ? "record" : "holds");
+  }
+
+  async function leave() {
+    await fetch("/api/enter", { method: "DELETE" });
+    setPerson(null);
+    setLedger(null);
+    setNotice(null);
+    setView("today");
+  }
+
+  if (!ready) {
     return (
       <main className="shell">
         <p className="mark">Mavren</p>
+      </main>
+    );
+  }
+
+  if (!person || !ledger || !figures) {
+    return (
+      <main className="shell">
+        <p className="mark">Mavren</p>
+        <form className="locks" onSubmit={enter}>
+          <p className="seat-copy">Sign in as yourself. The owner’s seat is not a choice on a menu.</p>
+          <div className="actions">
+            <select value={who} onChange={(event) => setWho(event.target.value)} aria-label="Person">
+              {people.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name}
+                </option>
+              ))}
+            </select>
+            <input
+              className="counter"
+              type="password"
+              value={code}
+              onChange={(event) => setCode(event.target.value)}
+              placeholder="Your code"
+              aria-label="Your code"
+            />
+            <button type="submit" className="primary">
+              Enter
+            </button>
+          </div>
+          {notice ? <p className="notice">{notice}</p> : null}
+        </form>
       </main>
     );
   }
@@ -335,14 +407,10 @@ export default function Desk() {
           <p className="eyebrow">Sample · Bonny Reach Energy</p>
         </div>
         <div className="seat">
-          <label htmlFor="seat">View as</label>
-          <select id="seat" value={ledger.role} onChange={(event) => setRole(event.target.value as Role)}>
-            {ROLES.map((role) => (
-              <option key={role.id} value={role.id}>
-                {role.label}
-              </option>
-            ))}
-          </select>
+          <p className="eyebrow">{person.name}</p>
+          <button type="button" onClick={() => void leave()}>
+            Leave
+          </button>
         </div>
       </header>
 

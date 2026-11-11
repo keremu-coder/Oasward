@@ -10,6 +10,7 @@ import {
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simplewebauthn/server";
 import { initialLedger, seatChange, type Ledger, type Role } from "./ledger";
 import { hashCode, randomSecret, spareCode, totpMatches, codeMatches } from "./totp";
+import { lockBox, newDataKey, openBox } from "./vault";
 
 const SECRET = "mavren-sample-door-change-before-a-company";
 const SEAT = "mavren-seat";
@@ -18,6 +19,7 @@ const FILE = path.join(process.cwd(), "data", "ledger.json");
 const FACTORS = path.join(process.cwd(), "data", "factors.json");
 const CODES = path.join(process.cwd(), "data", "codes.json");
 const KEYS = path.join(process.cwd(), "data", "keys.json");
+const DATA_KEY = process.env.MAVREN_DATA_KEY_FILE || path.join(process.cwd(), ".mavren-key");
 
 export const DOOR: { id: string; name: string; role: Role; code: string }[] = [
   { id: "owner", name: "The owner", role: "chairman", code: "1908" },
@@ -93,20 +95,25 @@ export function readCookie(request: Request, name = SEAT): string | null {
   return hit ? decodeURIComponent(hit.slice(name.length + 1)) : null;
 }
 
+function cookieTail(): string {
+  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+  return `HttpOnly; Path=/; SameSite=Lax${secure}`;
+}
+
 export function setCookie(token: string): string {
-  return `${SEAT}=${encodeURIComponent(token)}; HttpOnly; Path=/; SameSite=Lax; Max-Age=43200`;
+  return `${SEAT}=${encodeURIComponent(token)}; ${cookieTail()}; Max-Age=43200`;
 }
 
 export function clearCookie(): string {
-  return `${SEAT}=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0`;
+  return `${SEAT}=; ${cookieTail()}; Max-Age=0`;
 }
 
 function waitCookie(token: string): string {
-  return `${WAIT}=${encodeURIComponent(token)}; HttpOnly; Path=/; SameSite=Lax; Max-Age=600`;
+  return `${WAIT}=${encodeURIComponent(token)}; ${cookieTail()}; Max-Age=600`;
 }
 
 function clearWait(): string {
-  return `${WAIT}=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0`;
+  return `${WAIT}=; ${cookieTail()}; Max-Age=0`;
 }
 
 export function readWait(request: Request): string | null {
@@ -117,17 +124,50 @@ export function clearedCookies(): string[] {
   return [clearCookie(), clearWait()];
 }
 
-async function readFactors(): Promise<Record<string, Factor>> {
+async function dataKey(): Promise<Buffer> {
+  const fromEnv = process.env.MAVREN_DATA_KEY;
+  if (fromEnv) {
+    const key = Buffer.from(fromEnv, "base64url");
+    if (key.length !== 32) throw new Error("The data key must be 32 bytes.");
+    return key;
+  }
   try {
-    return JSON.parse(await readFile(FACTORS, "utf8")) as Record<string, Factor>;
+    const key = await readFile(DATA_KEY);
+    if (key.length === 32) return key;
   } catch {
-    return {};
+    // a new key is created below
+  }
+  const key = newDataKey();
+  await mkdir(path.dirname(DATA_KEY), { recursive: true });
+  await writeFile(DATA_KEY, key, { mode: 0o600 });
+  return key;
+}
+
+async function readSealed<T>(file: string, fallback: T): Promise<T> {
+  try {
+    const raw = await readFile(file, "utf8");
+    if (raw.startsWith("v1.")) {
+      const plain = openBox(raw, await dataKey());
+      if (!plain) return fallback;
+      return JSON.parse(plain) as T;
+    }
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
   }
 }
 
+async function writeSealed(file: string, value: unknown): Promise<void> {
+  await mkdir(path.dirname(file), { recursive: true });
+  await writeFile(file, lockBox(JSON.stringify(value), await dataKey()), { mode: 0o600 });
+}
+
+async function readFactors(): Promise<Record<string, Factor>> {
+  return readSealed(FACTORS, {} as Record<string, Factor>);
+}
+
 async function writeFactors(factors: Record<string, Factor>): Promise<void> {
-  await mkdir(path.dirname(FACTORS), { recursive: true });
-  await writeFile(FACTORS, JSON.stringify(factors));
+  await writeSealed(FACTORS, factors);
 }
 
 export async function beginSignIn(id: string, code: string): Promise<{ error: string } | { step: "setup" | "factor"; secret?: string; backups?: string[]; cookie: string }> {
@@ -180,32 +220,22 @@ export async function finishSignIn(
 }
 
 async function readCodes(): Promise<Record<string, string>> {
-  try {
-    return JSON.parse(await readFile(CODES, "utf8")) as Record<string, string>;
-  } catch {
-    return {};
-  }
+  return readSealed(CODES, {} as Record<string, string>);
 }
 
 async function writeCodes(codes: Record<string, string>): Promise<void> {
-  await mkdir(path.dirname(CODES), { recursive: true });
-  await writeFile(CODES, JSON.stringify(codes));
+  await writeSealed(CODES, codes);
 }
 
 type Passkey = { person: string; id: string; publicKey: string; counter: number; home: boolean };
 
 async function readKeys(): Promise<Passkey[]> {
-  try {
-    const parsed = JSON.parse(await readFile(KEYS, "utf8")) as Passkey[];
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
+  const parsed = await readSealed<Passkey[]>(KEYS, []);
+  return Array.isArray(parsed) ? parsed : [];
 }
 
 async function writeKeys(keys: Passkey[]): Promise<void> {
-  await mkdir(path.dirname(KEYS), { recursive: true });
-  await writeFile(KEYS, JSON.stringify(keys));
+  await writeSealed(KEYS, keys);
 }
 
 export function relyingParty(request: Request): { origin: string; rpID: string } {
@@ -348,19 +378,13 @@ export async function recoverSeat(
 }
 
 export async function readLedger(): Promise<Ledger> {
-  try {
-    const raw = await readFile(FILE, "utf8");
-    const parsed = JSON.parse(raw) as Ledger;
-    if (!parsed || typeof parsed !== "object" || !parsed.released || !parsed.kin) return initialLedger();
-    return parsed;
-  } catch {
-    return initialLedger();
-  }
+  const parsed = await readSealed<Ledger | null>(FILE, null);
+  if (!parsed || typeof parsed !== "object" || !parsed.released || !parsed.kin) return initialLedger();
+  return parsed;
 }
 
 export async function writeLedger(ledger: Ledger): Promise<void> {
-  await mkdir(path.dirname(FILE), { recursive: true });
-  await writeFile(FILE, JSON.stringify(ledger));
+  await writeSealed(FILE, ledger);
 }
 
 export function forPerson(ledger: Ledger, role: Role): Ledger {

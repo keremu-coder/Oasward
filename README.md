@@ -30,7 +30,11 @@ The owner’s seat takes three things. The code he knows. Six numbers from his p
 
 If the phone is stolen and he has forgotten the code, an officer still cannot open the seat. He uses the house device and one spare code from the paper. That sets a new code and kills the stolen phone. If he never registered the house device, or the paper is gone too, the company cannot open his seat. That is the lock.
 
-Sample starting codes, for this demonstration only. Change them in `lib/door.server.ts` before a company uses this. A new code he sets later is kept on the server, not in this file. The phone key appears once, on first sign-in.
+The record on the server is encrypted with AES-256-GCM. Each write uses a new nonce. A copied file cannot be read without the key, and a changed byte is rejected. The key is not in git. Set `MAVREN_DATA_KEY` (32 bytes, base64url) or leave `.mavren-key` on the server, not beside a backup of the files. In production the session cookie is only sent over HTTPS.
+
+These are the same kinds of control Starlink publishes for its own data: encryption in transit, fresh key material, multi-factor access, and least privilege. Starlink decrypts traffic at its point of presence and holds those keys. Mavren is not Starlink, and it does not carry their certificate. The bills are not sent over a satellite.
+
+Sample starting codes, for this demonstration only. Change them in `lib/door.server.ts` before a company uses this.
 
 | Person | Code |
 | --- | --- |

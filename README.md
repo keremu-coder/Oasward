@@ -7,7 +7,7 @@ One officer cannot raise a contractor and pay that contractor.
 ## The rules
 
 1. **Two different hands.** The person who requests a payment cannot release it.
-2. **Proof before money.** Someone who is not an officer counts what arrived. An officer’s signature on the yard book is paper. Pay does not invent a count, not even for the owner.
+2. **Proof before money.** Someone on the owner's list, who is not an officer, counts what arrived. A typed name is not a count. The same person cannot count every officer's bill in a month. Pay does not invent a count, not even for the owner.
 3. **No family on the invoice.** A director or a bank account tied to staff freezes the vendor. A shared account freezes every company on it.
 4. **Splits are one bill.** Invoices parked just under the approval line are added together.
 5. **Officers are one hand.** The top officials can all sign. Those signatures are still one signature. Only the owner releases an officer’s bill. A junior’s bill, once proved, can still be released by finance.

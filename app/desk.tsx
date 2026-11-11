@@ -15,9 +15,11 @@ import {
   bandLabel,
   chainFor,
   confirmBlock,
+  COUNTERS,
   flagsFor,
   goodsLine,
   isOfficer,
+  countFault,
   loadLedger,
   maskAccount,
   morningRows,
@@ -186,12 +188,13 @@ export default function Desk() {
       return;
     }
     const by = counter.trim();
-    if (by.length < 3) {
-      setNotice("Name the person who counted the goods. A blank line is paper.");
+    if (!COUNTERS.some((person) => person.name === by)) {
+      setNotice("Choose a person from the owner's list. A typed name is not a count.");
       return;
     }
     const stamp = todayStamp();
-    const paper = by === payment.requestedBy || isOfficer(by);
+    const trial = { ...ledger, proofs: { ...ledger.proofs, [id]: { at: stamp, by, enteredBy: ledger.role } } };
+    const fault = countFault(payment, trial);
     update(
       {
         ...ledger,
@@ -201,15 +204,15 @@ export default function Desk() {
             id: `proof-${id}-${stamp}`,
             at: stamp,
             actor: roleById(ledger.role).label,
-            text: paper
-              ? `${by} signed the yard book for ${id}. Filed as paper. It does not count the goods.`
+            text: fault
+              ? `${by} was entered on ${id}. ${fault}`
               : `${by} counted ${id} at ${payment.site}. Entered by ${roleById(ledger.role).label}.`,
-            tone: paper ? "alert" : "ok",
+            tone: fault ? "alert" : "ok",
           },
           ...ledger.audit,
         ],
       },
-      paper ? `${id} filed as paper. An officer’s name does not count the goods.` : `${id} counted at ${payment.site}. The money still follows the chain.`,
+      fault ? `${id} filed. ${fault}` : `${id} counted at ${payment.site}. The money still follows the chain.`,
     );
     setCounter("");
   }
@@ -675,15 +678,21 @@ function HoldCard({
             <button type="button" className="warn" onClick={onRefuse}>
               Refuse
             </button>
-            {payment.needsField && proofBlock !== "Already counted by someone who is not an officer." ? (
+            {payment.needsField && !proofBlock?.startsWith("Already counted") ? (
               <>
-                <input
+                <select
                   className="counter"
                   value={counter}
                   onChange={(event) => onCounter(event.target.value)}
-                  placeholder="Who counted the goods"
                   aria-label="Who counted the goods"
-                />
+                >
+                  <option value="">Who counted the goods</option>
+                  {COUNTERS.map((person) => (
+                    <option key={person.name} value={person.name}>
+                      {person.name}, {person.seat}
+                    </option>
+                  ))}
+                </select>
                 <button type="button" onClick={onConfirm} disabled={Boolean(proofBlock)}>
                   File the gate
                 </button>

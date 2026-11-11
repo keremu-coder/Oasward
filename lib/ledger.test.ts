@@ -4,8 +4,10 @@ import {
   broughtFresh,
   chainFor,
   confirmBlock,
+  countFault,
   departmentOf,
   flagsFor,
+  hasRealCount,
   initialLedger,
   goodsLine,
   morningRows,
@@ -58,7 +60,7 @@ test("pay does not invent a count, even for the owner", () => {
   assert.match(releaseBlock(paymentById("PW-0901"), ledger) ?? "", /does not invent a count/);
   const counted = {
     ...ledger,
-    proofs: { ...ledger.proofs, "CK-2201": { at: "2026-11-10", by: "Ibrahim Musa" } },
+    proofs: { ...ledger.proofs, "CK-2201": { at: "2026-11-10", by: "Fatima Lawal" } },
   };
   assert.equal(releaseBlock(paymentById("CK-2201"), counted), null);
   assert.match(releaseBlock(paymentById("CK-2201"), { ...counted, role: "finance" }) ?? "", /Only the owner/);
@@ -105,7 +107,7 @@ test("an officer’s yard signature is paper, not a count", () => {
   const chain = chainFor(paymentById("PW-0901"), ledger);
   const gate = chain.find((link) => link.id === "gate");
   assert.equal(gate?.state, "paper");
-  assert.ok(flagsFor(paymentById("PW-0901"), ledger).some((flag) => flag.code === "paper"));
+  assert.ok(flagsFor(paymentById("PW-0901"), ledger).some((flag) => flag.code === "counter"));
   const site = { ...ledger, role: "site" as const };
   assert.match(confirmBlock(paymentById("PW-0901"), site) ?? "", /Only the owner/);
   assert.equal(confirmBlock(paymentById("PW-0901"), ledger), null);
@@ -192,6 +194,25 @@ test("a price more than double the last one is red", () => {
   assert.match(plainLine(bill, ledger), /Last price was ₦20,000\. This is ₦60,000/);
   assert.match(releaseBlock(bill, { ...ledger, role: "finance" }) ?? "", /Hard stop/);
   assert.equal(releaseBlock(bill, ledger), null);
+});
+
+test("a count is a person on the owner's list", () => {
+  const ledger = initialLedger();
+  assert.equal(hasRealCount(paymentById("SC-3302"), ledger), true);
+  assert.equal(hasRealCount(paymentById("BL-014"), ledger), true);
+  assert.equal(hasRealCount(paymentById("ED-4410"), ledger), false);
+  assert.match(countFault(paymentById("ED-4410"), ledger) ?? "", /already counted two officer bills/);
+  assert.match(releaseBlock(paymentById("ED-4410"), ledger) ?? "", /does not invent a count/);
+  const typed = {
+    ...ledger,
+    proofs: { ...ledger.proofs, "NK-0144": { at: "2026-11-10", by: "Ibrahim" } },
+  };
+  assert.equal(hasRealCount(paymentById("NK-0144"), typed), false);
+  const other = {
+    ...ledger,
+    proofs: { ...ledger.proofs, "ED-4410": { at: "2026-11-19", by: "Fatima Lawal" } },
+  };
+  assert.equal(hasRealCount(paymentById("ED-4410"), other), true);
 });
 
 test("procurement cannot release", () => {

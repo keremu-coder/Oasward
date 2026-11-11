@@ -118,6 +118,15 @@ export function isOfficer(name: string): boolean {
   return OFFICERS.some((officer) => officer.name === name);
 }
 
+export const COUNTERS: { name: string; seat: string }[] = [
+  { name: "Ibrahim Musa", seat: "Eleme gate" },
+  { name: "Fatima Lawal", seat: "Bonny gate" },
+];
+
+export function isCounter(name: string): boolean {
+  return COUNTERS.some((counter) => counter.name === name);
+}
+
 const KIN: Record<string, string> = {
   creekline: "Director Ifeanyi Okoro is the brother-in-law of Chinedu Okoro, who requested the payment.",
   deltafoam: "Director Ifeanyi Okoro also owns Creekline. He is Chinedu Okoro’s brother-in-law.",
@@ -816,6 +825,7 @@ export function initialLedger(): Ledger {
       "PW-0902": { at: "2026-11-08", by: "Tunde Bakare" },
       "SC-3302": { at: "2026-11-09", by: "Ibrahim Musa" },
       "BL-014": { at: "2026-11-10", by: "Ibrahim Musa" },
+      "ED-4410": { at: "2026-11-19", by: "Ibrahim Musa" },
       "DL-303": { at: "2026-11-13", by: "Ibrahim Musa" },
       "DS-401": { at: "2026-11-16", by: "Ibrahim Musa" },
       "DS-402": { at: "2026-11-17", by: "Ibrahim Musa" },
@@ -977,14 +987,12 @@ export function flagsFor(p: Payment, ledger: Ledger): Flag[] {
         title: "No field proof",
         detail: `${p.site} has not confirmed that this arrived.`,
       });
-    } else if (isOfficer(proof.by) || proof.by === p.requestedBy) {
+    } else if (!hasRealCount(p, ledger)) {
       flags.push({
-        code: "paper",
+        code: "counter",
         severity: "hard",
-        title: "The gate is still paper",
-        detail: isOfficer(proof.by)
-        ? `${proof.by} signed the yard book. An officer’s signature is not a count of what arrived. A camera would see a truck. It would not see an empty one.`
-        : `${proof.by} both asked for the money and signed the count.`,
+        title: countFault(p, ledger) ?? "This count does not stand",
+        detail: "The count has to be a person on the owner's list. Not an officer, not the person who asked, and not the same junior on every officer bill this month.",
       });
     }
   }
@@ -1068,10 +1076,38 @@ export function statusOf(p: Payment, ledger: Ledger): Status {
 
 export function hasRealCount(p: Payment, ledger: Ledger): boolean {
   if (!p.needsField) return true;
+  return countFault(p, ledger) === null;
+}
+
+export function countFault(p: Payment, ledger: Ledger): string | null {
+  if (!p.needsField) return null;
   const proof = ledger.proofs[p.id];
-  if (!proof) return false;
-  if (proof.by === p.requestedBy || isOfficer(proof.by)) return false;
-  return true;
+  if (!proof) return "Nobody on the owner's list has counted this.";
+  if (proof.by === p.requestedBy) return `${proof.by} asked for this bill. They cannot count it.`;
+  if (isOfficer(proof.by) || !isCounter(proof.by)) {
+    return `${proof.by} is not on the owner's list. A typed name is not a count.`;
+  }
+  if (isOfficer(p.requestedBy) && officerCountIndex(p, ledger) >= 2) {
+    return `${proof.by} has already counted two officer bills this month. This one needs someone else.`;
+  }
+  return null;
+}
+
+function officerCountIndex(p: Payment, ledger: Ledger): number {
+  const proof = ledger.proofs[p.id];
+  if (!proof) return 0;
+  const month = proof.at.slice(0, 7);
+  const group = PAYMENTS.filter((other) => {
+    if (!isOfficer(other.requestedBy)) return false;
+    const otherProof = ledger.proofs[other.id];
+    if (!otherProof || otherProof.by !== proof.by) return false;
+    return otherProof.at.slice(0, 7) === month;
+  }).sort((a, b) => {
+    const left = ledger.proofs[a.id].at;
+    const right = ledger.proofs[b.id].at;
+    return left.localeCompare(right) || a.id.localeCompare(b.id);
+  });
+  return group.findIndex((item) => item.id === p.id);
 }
 
 export function releaseBlock(p: Payment, ledger: Ledger): string | null {
@@ -1098,12 +1134,11 @@ export function confirmBlock(p: Payment, ledger: Ledger): string | null {
   if (!p.needsField) return "This payment does not need a gate count.";
   if (ledger.released[p.id] || ledger.rejected[p.id]) return "Already decided.";
   const proof = ledger.proofs[p.id];
-  const paper = Boolean(proof && (isOfficer(proof.by) || proof.by === p.requestedBy));
-  if (proof && !paper) return "Already counted by someone who is not an officer.";
+  if (proof && hasRealCount(p, ledger)) return "Already counted by someone on the owner's list.";
   if (ledger.role !== "site" && ledger.role !== "chairman") {
-    return "Only the site can file the yard book. Only the owner can replace an officer’s paper with a real count.";
+    return "Only the site can file the yard book. Only the owner can replace a count that does not stand.";
   }
-  if (ledger.role === "site" && paper) return "An officer already signed this paper. Only the owner can replace it with a real count.";
+  if (ledger.role === "site" && proof) return "This count does not stand. Only the owner can replace it.";
   if (ledger.role === "site" && p.requestedBy === "Tunde Bakare") {
     return "You raised this request. Another person has to count it.";
   }
@@ -1118,8 +1153,8 @@ export function chainFor(p: Payment, ledger: Ledger): ChainLink[] {
   const vendor = vendorById(p.vendorId);
   const signals = vendorSignals(vendor);
   const proof = ledger.proofs[p.id];
-  const paperGate = Boolean(proof && (isOfficer(proof.by) || proof.by === p.requestedBy));
-  const realGate = Boolean(proof && !paperGate);
+  const stood = Boolean(proof) && hasRealCount(p, ledger);
+  const paperGate = Boolean(proof) && !stood;
   const fresh = broughtFresh(p, ledger);
   const orderBroken = !p.po || (p.poAmount != null && Math.abs(p.amount - p.poAmount) / p.poAmount > 0.02);
   return [
@@ -1142,12 +1177,12 @@ export function chainFor(p: Payment, ledger: Ledger): ChainLink[] {
     {
       id: "gate",
       label: "Counted at the gate",
-      state: realGate ? "done" : paperGate ? "paper" : "broken",
-      detail: realGate
-        ? `${proof?.by} counted it at ${p.site}. That person is not an officer.`
+      state: stood ? "done" : paperGate ? "paper" : "broken",
+      detail: stood
+        ? `${proof?.by} counted it at ${p.site}. That person is on the owner's list.`
         : paperGate
-          ? `${proof?.by} signed the paper at ${p.site}. That is not a count.`
-          : `Nothing at ${p.site} has been counted by someone outside the ring.`,
+          ? `${proof?.by} is on the paper. That is not a count.`
+          : `Nothing at ${p.site} has been counted by someone on the owner's list.`,
     },
     {
       id: "vendor",

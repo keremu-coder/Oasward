@@ -8,7 +8,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const body = (await request.json().catch(() => null)) as { id?: string; code?: string } | null;
   const result = await beginSignIn(body?.id ?? "", body?.code ?? "");
-  if ("error" in result) return Response.json({ error: result.error }, { status: 401 });
+  if ("error" in result) return Response.json({ error: result.error }, { status: result.locked ? 429 : 401 });
   return Response.json(
     { step: result.step, secret: result.secret, backups: result.backups },
     { headers: { "set-cookie": result.cookie } },

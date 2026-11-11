@@ -10,6 +10,7 @@ import {
 } from "@simplewebauthn/server";
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simplewebauthn/server";
 import { initialLedger, seatChange, type Ledger, type Role } from "./ledger";
+import { afterMiss, tooMany, waitMs, type Strikes } from "./guard";
 import { checkSecret } from "./secret";
 import { hashCode, randomSecret, spareCode, totpMatches, codeMatches } from "./totp";
 import { lockBox, newDataKey, openBox } from "./vault";
@@ -21,6 +22,7 @@ const FILE = path.join(process.cwd(), "data", "ledger.json");
 const FACTORS = path.join(process.cwd(), "data", "factors.json");
 const CODES = path.join(process.cwd(), "data", "codes.json");
 const KEYS = path.join(process.cwd(), "data", "keys.json");
+const STRIKES = path.join(process.cwd(), "data", "strikes.json");
 const DATA_KEY = process.env.MAVREN_DATA_KEY_FILE || path.join(process.cwd(), ".mavren-key");
 const SESSION_FILE = path.join(process.cwd(), ".mavren-session");
 
@@ -167,7 +169,7 @@ async function dataKey(): Promise<Buffer> {
   } catch (error) {
     if (error instanceof Error && error.message.startsWith("The record key")) throw error;
   }
-  for (const file of [FILE, FACTORS, CODES, KEYS]) {
+  for (const file of [FILE, FACTORS, CODES, KEYS, STRIKES]) {
     try {
       const raw = await readFile(file, "utf8");
       if (raw.startsWith("v1.")) throw new Error("The record key is missing. Nothing was opened.");
@@ -207,9 +209,39 @@ async function writeFactors(factors: Record<string, Factor>): Promise<void> {
   await writeSealed(FACTORS, factors);
 }
 
-export async function beginSignIn(id: string, code: string): Promise<{ error: string } | { step: "setup" | "factor"; secret?: string; backups?: string[]; cookie: string }> {
+type StrikeBook = Record<string, Strikes>;
+
+/** Milliseconds left on a lock for this step and person, or 0 when they may try. */
+async function lockedFor(step: string, id: string): Promise<number> {
+  const book = await readSealed<StrikeBook>(STRIKES, {});
+  return waitMs(book[`${step}:${id}`], Date.now());
+}
+
+async function missed(step: string, id: string): Promise<void> {
+  const book = await readSealed<StrikeBook>(STRIKES, {});
+  book[`${step}:${id}`] = afterMiss(book[`${step}:${id}`], Date.now());
+  await writeSealed(STRIKES, book);
+}
+
+async function forgiven(step: string, id: string): Promise<void> {
+  const book = await readSealed<StrikeBook>(STRIKES, {});
+  if (!(`${step}:${id}` in book)) return;
+  delete book[`${step}:${id}`];
+  await writeSealed(STRIKES, book);
+}
+
+export async function beginSignIn(id: string, code: string): Promise<{ error: string; locked?: boolean } | { step: "setup" | "factor"; secret?: string; backups?: string[]; cookie: string }> {
+  const known = DOOR.some((item) => item.id === id);
+  if (known) {
+    const left = await lockedFor("code", id);
+    if (left > 0) return { error: tooMany(left), locked: true };
+  }
   const person = await signIn(id, code);
-  if (!person) return { error: "That code does not match that person." };
+  if (!person) {
+    if (known) await missed("code", id);
+    return { error: "That code does not match that person." };
+  }
+  await forgiven("code", id);
   const factors = await readFactors();
   const factor = factors[person.id];
   if (!factor) {
@@ -225,7 +257,7 @@ export async function beginSignIn(id: string, code: string): Promise<{ error: st
 export async function finishSignIn(
   token: string | null,
   digits: string,
-): Promise<{ error: string } | { person: { id: string; name: string; role: Role }; cookies: string[] } | { step: "face" | "face-setup"; cookies: string[] }> {
+): Promise<{ error: string; locked?: boolean } | { person: { id: string; name: string; role: Role }; cookies: string[] } | { step: "face" | "face-setup"; cookies: string[] }> {
   const wait = openBody<Wait>("wait", token);
   if (!wait || (wait.kind !== "setup" && wait.kind !== "factor")) return { error: "Enter your code again, then the six numbers." };
   const person = personFrom(wait.id);
@@ -239,13 +271,19 @@ export async function finishSignIn(
     const factors = await readFactors();
     const factor = factors[person.id];
     if (!factor) return { error: "Set up the phone first." };
+    const left = await lockedFor("factor", person.id);
+    if (left > 0) return { error: tooMany(left), locked: true };
     if (!totpMatches(factor.secret, digits)) {
       const index = factor.backup.findIndex((hash) => codeMatches(hash, digits));
-      if (index < 0) return { error: "Those numbers are wrong." };
+      if (index < 0) {
+        await missed("factor", person.id);
+        return { error: "Those numbers are wrong." };
+      }
       factor.backup.splice(index, 1);
       factors[person.id] = factor;
       await writeFactors(factors);
     }
+    await forgiven("factor", person.id);
   }
   if (person.role === "chairman") {
     const keys = await readKeys();
@@ -378,7 +416,7 @@ export async function recoverSeat(
   response: AuthenticationResponseJSON,
   spare: string,
   nextCode: string,
-): Promise<{ error: string } | { step: "setup"; secret: string; backups: string[]; cookie: string }> {
+): Promise<{ error: string; locked?: boolean } | { step: "setup"; secret: string; backups: string[]; cookie: string }> {
   const wait = openBody<Wait>("wait", readWait(request));
   if (!wait || wait.kind !== "recover" || !wait.challenge) return { error: "Start again from a device you still have." };
   const code = nextCode.trim();
@@ -399,8 +437,14 @@ export async function recoverSeat(
   const factors = await readFactors();
   const factor = factors.owner;
   if (!factor) return { error: "There is no paper code on file." };
+  const left = await lockedFor("spare", "owner");
+  if (left > 0) return { error: tooMany(left), locked: true };
   const index = factor.backup.findIndex((hash) => codeMatches(hash, spare));
-  if (index < 0) return { error: "That spare code is wrong or already used." };
+  if (index < 0) {
+    await missed("spare", "owner");
+    return { error: "That spare code is wrong or already used." };
+  }
+  await forgiven("spare", "owner");
   key.counter = verified.authenticationInfo.newCounter;
   await writeKeys(keys.filter((item) => item.person !== "owner" || item.id === key.id));
   const codes = await readCodes();

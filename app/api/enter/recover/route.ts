@@ -15,7 +15,7 @@ export async function POST(request: Request) {
   } | null;
   if (!body?.response) return Response.json({ error: "The house device did not answer." }, { status: 400 });
   const result = await recoverSeat(request, body.response, body.spare ?? "", body.nextCode ?? "");
-  if ("error" in result) return Response.json({ error: result.error }, { status: 401 });
+  if ("error" in result) return Response.json({ error: result.error }, { status: result.locked ? 429 : 401 });
   return Response.json(
     { step: result.step, secret: result.secret, backups: result.backups },
     { headers: { "set-cookie": result.cookie } },

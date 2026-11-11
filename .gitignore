@@ -11,5 +11,6 @@ data/ledger.json
 data/factors.json
 data/codes.json
 data/keys.json
+data/strikes.json
 .mavren-key
 .mavren-session

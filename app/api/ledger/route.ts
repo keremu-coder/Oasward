@@ -4,7 +4,7 @@ import { initialLedger, keepStoredNotes, redactNotes, todayStamp, type Ledger } 
 
 function locked(error: unknown) {
   const message = error instanceof Error ? error.message : "The record did not open.";
-  if (message.startsWith("The record key")) return Response.json({ error: message }, { status: 503 });
+  if (message.startsWith("The record")) return Response.json({ error: message }, { status: 503 });
   throw error;
 }
 

@@ -120,6 +120,19 @@ export default function Desk() {
 
   const figures = useMemo(() => (ledger ? totals(ledger) : null), [ledger]);
 
+  function freeze(on: boolean) {
+    if (!ledger) return;
+    const blocked = ownerOnly(ledger.role);
+    if (blocked) {
+      setNotice(blocked);
+      return;
+    }
+    update(
+      { ...ledger, frozen: on },
+      on ? "Every payment is frozen. Nothing leaves until you lift it." : "The freeze is lifted.",
+    );
+  }
+
   function setLine(line: number) {
     if (!ledger) return;
     const blocked = ownerOnly(ledger.role);
@@ -697,9 +710,16 @@ export default function Desk() {
         <h2>{nairaFull(figures.held)}</h2>
         <p>
           {ledger.role === "chairman"
-            ? "One door for every department. You say yes or no."
+            ? ledger.frozen
+              ? "Every payment is frozen. Nothing leaves until you lift it."
+              : "One door for every department. You say yes or no."
             : `${seat.person}. ${seat.limit}`}
         </p>
+        {ledger.role === "chairman" ? (
+          <button type="button" onClick={() => freeze(!ledger.frozen)}>
+            {ledger.frozen ? "Lift the freeze" : "Freeze every payment"}
+          </button>
+        ) : null}
       </section>
 
       <nav className="nav" aria-label="Sections">

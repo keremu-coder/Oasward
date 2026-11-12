@@ -36,6 +36,8 @@ Controls in use: encryption, fresh key material, more than one factor, least pri
 
 The first time, the owner enters the setup key from the server (`MAVREN_SETUP_TOKEN`, at least 32 characters, kept by whoever deployed it) and chooses his own code. Without that key nobody can claim the seat, so a stranger who reaches a new book first gets nothing. He then sets a code for each person. Those codes are kept on the server. They are not written in this book. An officer cannot set one.
 
+The same invoice number on two bills is one bill. The owner can freeze every payment. An officer cannot lift it. Each line in the record is tied to the line before it. A change made outside the book does not open.
+
 The company pays an annual fee. A small industrial company pays one fee. A medium oil contractor pays the fee and the work to put it in. A large oil company takes a contract. A group with many sites takes one licence. The fee moves with sites, companies in the group, the band of money that moves in a year, books that must be joined, and the help to put it in. It is not a cut of money stopped. Workers are not charged. Mavren does not claim fraud is gone.
 
 Gate counters sign in with a personal code only, so no phone is needed. They can file counts and nothing else, and a count is always recorded under the name they signed in with. The site seat can no longer file a count.

@@ -42,7 +42,7 @@ export type Payment = {
 
 export type Proof = { at: string; by: string; enteredBy?: Role | "sample" };
 export type Decision = { at: string; by: Role; override: boolean; reason: string };
-export type Audit = { id: string; at: string; actor: string; text: string; tone: "alert" | "ok" | "mute" };
+export type Audit = { id: string; at: string; actor: string; text: string; tone: "alert" | "ok" | "mute"; link?: string };
 export type Report = { id: string; at: string; body: string; receipt: string };
 
 export type Ledger = {
@@ -56,6 +56,7 @@ export type Ledger = {
   kin: Record<string, string>;
   industry: string;
   rollout: number;
+  frozen?: boolean;
 };
 
 export const LINES = [20_000_000, 50_000_000, 100_000_000] as const;
@@ -951,6 +952,7 @@ export function initialLedger(): Ledger {
     kin: {},
     industry: "oil",
     rollout: 0,
+    frozen: false,
   };
 }
 
@@ -1039,6 +1041,19 @@ export function broughtFresh(p: Payment, ledger: Ledger): boolean {
   return !PAYMENTS.some((other) => other.id !== p.id && other.vendorId === vendor.id && ledger.released[other.id]);
 }
 
+export function invoiceFlag(p: Payment, payments: Payment[]): Flag | null {
+  const key = p.invoice.trim().toLowerCase();
+  if (!key) return null;
+  const other = payments.find((item) => item.id !== p.id && item.invoice.trim().toLowerCase() === key);
+  if (!other) return null;
+  return {
+    code: "twice",
+    severity: "hard",
+    title: "This invoice number was already used",
+    detail: `${p.invoice} is also on ${other.id}. A new date does not make it a new bill.`,
+  };
+}
+
 export function flagsFor(p: Payment, ledger: Ledger): Flag[] {
   const v = vendorById(p.vendorId);
   const flags: Flag[] = [];
@@ -1074,6 +1089,8 @@ export function flagsFor(p: Payment, ledger: Ledger): Flag[] {
       detail: `The order was ${nairaFull(p.poAmount)}. The invoice is ${nairaFull(p.amount)}.`,
     });
   }
+  const twice = invoiceFlag(p, PAYMENTS);
+  if (twice) flags.push(twice);
   const line = ledger.line;
   if (p.amount >= line * 0.9 && p.amount < line) {
     flags.push({
@@ -1229,6 +1246,7 @@ function officerCountIndex(p: Payment, ledger: Ledger): number {
 
 export function releaseBlock(p: Payment, ledger: Ledger): string | null {
   if (ledger.released[p.id] || ledger.rejected[p.id]) return "Already decided.";
+  if (ledger.frozen) return "Every payment is frozen. Lift the freeze before anything leaves.";
   const role = ledger.role;
   if (role === "procurement") return "Procurement cannot release money. A different seat holds the second key.";
   if (role === "site" || role === "witness" || role === "counter") return "This seat does not release money.";
@@ -1403,6 +1421,7 @@ export function seatChange(prev: Ledger, next: Ledger, role: Role): string | nul
   if (role !== "chairman") {
     if (next.line !== prev.line || next.industry !== prev.industry || next.rollout !== prev.rollout) return ownerOnly(role);
     if (JSON.stringify(next.kin) !== JSON.stringify(prev.kin)) return ownerOnly(role);
+    if (Boolean(next.frozen) !== Boolean(prev.frozen)) return ownerOnly(role);
   }
   const kept = (label: string, before: Record<string, unknown>, after: Record<string, unknown>) => {
     for (const id of Object.keys(before)) {
@@ -1481,6 +1500,16 @@ export function authorChange(prev: Ledger, next: Ledger, role: Role, today: stri
     if ("error" in result) return result;
     out = result.ok;
     note("rollout", "Chairman", `Rollout moved to step ${sent.rollout + 1}.`, "ok");
+  }
+  const wantFrozen = typeof sent.frozen === "boolean" ? sent.frozen : Boolean(prev.frozen);
+  if (wantFrozen !== Boolean(prev.frozen)) {
+    out = { ...out, frozen: wantFrozen };
+    note(
+      "freeze",
+      "Chairman",
+      wantFrozen ? "Every payment frozen. Nothing leaves until this is lifted." : "The freeze was lifted.",
+      "alert",
+    );
   }
   for (const id of Object.keys(prev.kin)) {
     if (sent.kin[id] !== prev.kin[id]) return { error: "A tie already on the family list cannot be rewritten or removed." };
@@ -1592,6 +1621,7 @@ export function loadLedger(raw: string | null): Ledger {
       kin: kinRecord(parsed.kin),
       industry: INDUSTRIES.some((item) => item.id === parsed.industry) ? (parsed.industry as string) : "oil",
       rollout: typeof parsed.rollout === "number" && parsed.rollout >= 0 && parsed.rollout < ROLLOUT.length ? parsed.rollout : 0,
+      frozen: parsed.frozen === true,
     };
   } catch {
     return initialLedger();

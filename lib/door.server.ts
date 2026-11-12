@@ -10,6 +10,7 @@ import {
 } from "@simplewebauthn/server";
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simplewebauthn/server";
 import { authorChange, initialLedger, todayStamp, type Ledger, type Role } from "./ledger";
+import { sealTrail, trailBroken } from "./chain";
 import { codeOk, codeProblem, hashSecretCode, isHashed } from "./codehash";
 import { exclusive } from "./exclusive";
 import { store } from "./store";
@@ -331,7 +332,7 @@ async function recordInAudit(text: string): Promise<void> {
     const ledger = await readLedger();
     const at = todayStamp();
     const entry = { id: `door-${at}-${ledger.audit.length}`, at, actor: "Chairman", text, tone: "ok" as const };
-    await writeLedger({ ...ledger, audit: [entry, ...ledger.audit] });
+    await writeLedger({ ...ledger, audit: sealTrail([entry, ...ledger.audit]) });
   });
 }
 
@@ -597,6 +598,7 @@ export async function awaySave(request: Request, response: RegistrationResponseJ
 export async function readLedger(): Promise<Ledger> {
   const parsed = await readSealed<Ledger | null>(FILE, null);
   if (!parsed || typeof parsed !== "object" || !parsed.released || !parsed.kin) return initialLedger();
+  if (trailBroken(parsed.audit ?? [])) throw new Error("The record was changed outside the book. Nothing was replaced.");
   return parsed;
 }
 
@@ -610,7 +612,9 @@ export function forPerson(ledger: Ledger, role: Role): Ledger {
 
 export function acceptLedger(prev: Ledger, next: Ledger, role: Role, who = ""): { ok: Ledger } | { error: string } {
   try {
-    return authorChange(prev, next, role, todayStamp(), who);
+    const result = authorChange(prev, next, role, todayStamp(), who);
+    if ("error" in result) return result;
+    return { ok: { ...result.ok, audit: sealTrail(result.ok.audit) } };
   } catch {
     return { error: "That change is not a bill this company has." };
   }

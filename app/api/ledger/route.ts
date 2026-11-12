@@ -1,0 +1,72 @@
+import { exclusive } from "@/lib/exclusive";
+import { acceptLedger, forPerson, openSeal, readCookie, readLedger, writeLedger } from "@/lib/door.server";
+import { initialLedger, keepStoredNotes, redactNotes, todayStamp, type Ledger } from "@/lib/ledger";
+
+function locked(error: unknown) {
+  const message = error instanceof Error ? error.message : "The record did not open.";
+  if (message.startsWith("The record")) return Response.json({ error: message }, { status: 503 });
+  throw error;
+}
+
+export async function GET(request: Request) {
+  const person = openSeal(readCookie(request));
+  if (!person) return Response.json({ error: "Sign in as yourself." }, { status: 401 });
+  try {
+    const ledger = redactNotes(forPerson(await readLedger(), person.role), person.role);
+    return Response.json({ ledger, person });
+  } catch (error) {
+    return locked(error);
+  }
+}
+
+export async function POST(request: Request) {
+  const person = openSeal(readCookie(request));
+  if (!person) return Response.json({ error: "Sign in as yourself." }, { status: 401 });
+  const next = (await request.json().catch(() => null)) as Ledger | null;
+  if (!next) return Response.json({ error: "Nothing was sent." }, { status: 400 });
+  try {
+    // One change at a time, so two seats saving together cannot overwrite each other.
+    return await exclusive("ledger", async () => {
+      const stored = await readLedger();
+      const prev = forPerson(stored, person.role);
+      const result = acceptLedger(prev, keepStoredNotes(stored, next, person.role), person.role, person.name);
+      if ("error" in result) return Response.json({ error: result.error }, { status: 403 });
+      await writeLedger(result.ok);
+      return Response.json({ ledger: redactNotes(result.ok, person.role), person });
+    });
+  } catch (error) {
+    return locked(error);
+  }
+}
+
+export async function PUT(request: Request) {
+  const person = openSeal(readCookie(request));
+  if (!person) return Response.json({ error: "Sign in as yourself." }, { status: 401 });
+  if (person.role !== "chairman") {
+    return Response.json({ error: "Only the owner can restore the sample. A decision cannot be wiped." }, { status: 403 });
+  }
+  try {
+    const prev = await readLedger();
+    const seed = initialLedger();
+    const extra = prev.reports.filter((report) => !seed.reports.some((item) => item.id === report.id));
+    const ledger: Ledger = {
+      ...seed,
+      role: person.role,
+      reports: [...extra, ...seed.reports],
+      audit: [
+        {
+          id: `restore-${todayStamp()}`,
+          at: todayStamp(),
+          actor: "Chairman",
+          text: "Sample bills restored. The record of what was decided was kept.",
+          tone: "alert",
+        },
+        ...prev.audit,
+      ],
+    };
+    await writeLedger(ledger);
+    return Response.json({ ledger: redactNotes(ledger, person.role), person });
+  } catch (error) {
+    return locked(error);
+  }
+}

@@ -1,0 +1,28 @@
+import { beginSignIn, clearedCookies, doorState, openSeal, readCookie } from "@/lib/door.server";
+
+export async function GET(request: Request) {
+  const person = openSeal(readCookie(request));
+  const door = await doorState();
+  return Response.json({ ...door, person });
+}
+
+export async function POST(request: Request) {
+  const body = (await request.json().catch(() => null)) as { id?: string; code?: string } | null;
+  const result = await beginSignIn(body?.id ?? "", body?.code ?? "");
+  if ("error" in result) return Response.json({ error: result.error }, { status: result.locked ? 429 : 401 });
+  if (result.step === "in") {
+    const headers = new Headers();
+    for (const cookie of result.cookies) headers.append("set-cookie", cookie);
+    return Response.json({ step: "in", person: result.person }, { headers });
+  }
+  return Response.json(
+    { step: result.step, secret: result.secret, backups: result.backups },
+    { headers: { "set-cookie": result.cookie } },
+  );
+}
+
+export async function DELETE() {
+  const headers = new Headers();
+  for (const cookie of clearedCookies()) headers.append("set-cookie", cookie);
+  return Response.json({ ok: true }, { headers });
+}

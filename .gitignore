@@ -1,0 +1,16 @@
+node_modules
+.next
+out
+.DS_Store
+*.log
+.env
+.env.*
+!.env.example
+tsconfig.tsbuildinfo
+data/ledger.json
+data/factors.json
+data/codes.json
+data/keys.json
+data/strikes.json
+.mavren-key
+.mavren-session

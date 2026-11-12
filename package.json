@@ -1,0 +1,27 @@
+{
+  "name": "mavren",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Payment control. One person cannot raise a vendor and pay that vendor.",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "check": "tsc --noEmit",
+    "test": "tsx --test lib/ledger.test.ts lib/totp.test.ts lib/vault.test.ts lib/secret.test.ts lib/door.test.ts lib/guard.test.ts lib/guard.door.test.ts lib/author.test.ts lib/offer.test.ts lib/claim.test.ts lib/claim2.test.ts lib/codehash.test.ts lib/exclusive.test.ts lib/guard.parallel.test.ts lib/counter.door.test.ts lib/store.test.ts lib/store.door.test.ts lib/chain.test.ts"
+  },
+  "dependencies": {
+    "@simplewebauthn/browser": "^13.3.0",
+    "@simplewebauthn/server": "^13.3.3",
+    "next": "^15.5.4",
+    "react": "^19.1.1",
+    "react-dom": "^19.1.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.19.0",
+    "@types/react": "^19.1.13",
+    "@types/react-dom": "^19.1.9",
+    "tsx": "^4.20.5",
+    "typescript": "^5.9.2"
+  }
+}

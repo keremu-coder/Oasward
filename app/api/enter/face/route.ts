@@ -1,13 +1,17 @@
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simplewebauthn/server";
-import { faceCheck, faceOptions } from "@/lib/door.server";
+import { faceCheck, faceOptions, refuseCrossSite } from "@/lib/door.server";
 
 export async function GET(request: Request) {
+  const foreign = refuseCrossSite(request);
+  if (foreign) return foreign;
   const result = await faceOptions(request);
   if ("error" in result) return Response.json({ error: result.error }, { status: 401 });
   return Response.json({ step: result.step, options: result.options }, { headers: { "set-cookie": result.cookie } });
 }
 
 export async function POST(request: Request) {
+  const foreign = refuseCrossSite(request);
+  if (foreign) return foreign;
   const body = (await request.json().catch(() => null)) as {
     response?: RegistrationResponseJSON | AuthenticationResponseJSON;
     home?: boolean;

@@ -1,5 +1,5 @@
 import { exclusive } from "@/lib/exclusive";
-import { acceptLedger, forPerson, openSeal, readCookie, readLedger, writeLedger } from "@/lib/door.server";
+import { acceptLedger, forPerson, openSeal, readCookie, readLedger, refuseCrossSite, writeLedger } from "@/lib/door.server";
 import { initialLedger, keepStoredNotes, redactNotes, todayStamp, type Ledger } from "@/lib/ledger";
 
 function locked(error: unknown) {
@@ -9,6 +9,8 @@ function locked(error: unknown) {
 }
 
 export async function GET(request: Request) {
+  const foreign = refuseCrossSite(request);
+  if (foreign) return foreign;
   const person = openSeal(readCookie(request));
   if (!person) return Response.json({ error: "Sign in as yourself." }, { status: 401 });
   try {
@@ -20,6 +22,8 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const foreign = refuseCrossSite(request);
+  if (foreign) return foreign;
   const person = openSeal(readCookie(request));
   if (!person) return Response.json({ error: "Sign in as yourself." }, { status: 401 });
   const next = (await request.json().catch(() => null)) as Ledger | null;
@@ -40,32 +44,36 @@ export async function POST(request: Request) {
 }
 
 export async function PUT(request: Request) {
+  const foreign = refuseCrossSite(request);
+  if (foreign) return foreign;
   const person = openSeal(readCookie(request));
   if (!person) return Response.json({ error: "Sign in as yourself." }, { status: 401 });
   if (person.role !== "chairman") {
     return Response.json({ error: "Only the owner can restore the sample. A decision cannot be wiped." }, { status: 403 });
   }
   try {
-    const prev = await readLedger();
-    const seed = initialLedger();
-    const extra = prev.reports.filter((report) => !seed.reports.some((item) => item.id === report.id));
-    const ledger: Ledger = {
-      ...seed,
-      role: person.role,
-      reports: [...extra, ...seed.reports],
-      audit: [
-        {
-          id: `restore-${todayStamp()}`,
-          at: todayStamp(),
-          actor: "Chairman",
-          text: "Sample bills restored. The record of what was decided was kept.",
-          tone: "alert",
-        },
-        ...prev.audit,
-      ],
-    };
-    await writeLedger(ledger);
-    return Response.json({ ledger: redactNotes(ledger, person.role), person });
+    return await exclusive("ledger", async () => {
+      const prev = await readLedger();
+      const seed = initialLedger();
+      const extra = prev.reports.filter((report) => !seed.reports.some((item) => item.id === report.id));
+      const ledger: Ledger = {
+        ...seed,
+        role: person.role,
+        reports: [...extra, ...seed.reports],
+        audit: [
+          {
+            id: `restore-${todayStamp()}`,
+            at: todayStamp(),
+            actor: "Chairman",
+            text: "Sample bills restored. The record of what was decided was kept.",
+            tone: "alert",
+          },
+          ...prev.audit,
+        ],
+      };
+      await writeLedger(ledger);
+      return Response.json({ ledger: redactNotes(ledger, person.role), person });
+    });
   } catch (error) {
     return locked(error);
   }

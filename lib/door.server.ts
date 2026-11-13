@@ -139,7 +139,7 @@ export function readCookie(request: Request, name = SEAT): string | null {
 
 function cookieTail(): string {
   const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
-  return `HttpOnly; Path=/; SameSite=Lax${secure}`;
+  return `HttpOnly; Path=/; SameSite=Strict${secure}`;
 }
 
 export function setCookie(token: string): string {
@@ -194,9 +194,15 @@ async function dataKey(): Promise<Buffer> {
   return key;
 }
 
+export function assertSealed(raw: string): void {
+  if (raw.startsWith("v1.")) return;
+  if (process.env.NODE_ENV === "production") throw new Error("The record is not sealed. Nothing was opened.");
+}
+
 async function readSealed<T>(file: string, fallback: T): Promise<T> {
   const raw = await store().get(file);
   if (raw === null) return fallback;
+  assertSealed(raw);
   if (!raw.startsWith("v1.")) return JSON.parse(raw) as T;
   const plain = openBox(raw, await dataKey());
   if (!plain) throw new Error("The record key does not open this file. Nothing was replaced.");
@@ -345,12 +351,22 @@ export async function finishSignIn(
   const person = personFrom(wait.id);
   if (!person) return { error: "That person is not on the door." };
   if (wait.kind === "setup") {
-    if (!totpMatches(wait.secret, digits)) return { error: "Those six numbers do not match the key. Wait for the next ones on your phone." };
-    const factors = await readFactors();
-    factors[person.id] = { secret: wait.secret, backup: wait.backup };
-    await writeFactors(factors);
+    const refused = await exclusive("factors", async (): Promise<{ error: string; locked?: boolean } | null> => {
+      const left = await lockedFor("factor", person.id);
+      if (left > 0) return { error: tooMany(left), locked: true };
+      if (!totpMatches(wait.secret, digits)) {
+        await missed("factor", person.id);
+        return { error: "Those six numbers do not match the key. Wait for the next ones on your phone." };
+      }
+      await forgiven("factor", person.id);
+      const factors = await readFactors();
+      factors[person.id] = { secret: wait.secret, backup: wait.backup };
+      await writeFactors(factors);
+      return null;
+    });
+    if (refused) return refused;
   } else {
-    const refused = await exclusive(`attempt:factor:${person.id}`, async (): Promise<{ error: string; locked?: boolean } | null> => {
+    const refused = await exclusive("factors", async (): Promise<{ error: string; locked?: boolean } | null> => {
       const factors = await readFactors();
       const factor = factors[person.id];
       if (!factor) return { error: "Set up the phone first." };
@@ -400,8 +416,35 @@ async function writeKeys(keys: Passkey[]): Promise<void> {
 }
 
 export function relyingParty(request: Request): { origin: string; rpID: string } {
+  const pinned = (process.env.MAVREN_ORIGIN || "").trim();
+  if (pinned) {
+    const url = new URL(pinned);
+    if (process.env.NODE_ENV === "production" && url.protocol !== "https:") {
+      throw new Error("MAVREN_ORIGIN must start with https.");
+    }
+    return { origin: url.origin, rpID: url.hostname };
+  }
+  if (process.env.NODE_ENV === "production") throw new Error("MAVREN_ORIGIN is not set. Nothing was opened.");
   const url = new URL(request.url);
   return { origin: url.origin, rpID: url.hostname };
+}
+
+/** A browser on another site sends Origin or Sec-Fetch-Site. Same-origin calls do not. */
+export function crossSite(request: Request): boolean {
+  const site = (request.headers.get("sec-fetch-site") || "").toLowerCase();
+  if (site === "cross-site" || site === "same-site") return true;
+  const origin = request.headers.get("origin");
+  if (!origin) return false;
+  try {
+    return origin !== relyingParty(request).origin;
+  } catch {
+    return true;
+  }
+}
+
+export function refuseCrossSite(request: Request): Response | null {
+  if (!crossSite(request)) return null;
+  return Response.json({ error: "Open Mavren on its own address." }, { status: 403 });
 }
 
 function toBytes(value: string): Uint8Array<ArrayBuffer> {
@@ -521,31 +564,32 @@ export async function recoverSeat(
     credential: { id: key.id, publicKey: toBytes(key.publicKey), counter: key.counter },
   }).catch(() => null);
   if (!verified?.verified || !verified.authenticationInfo.userVerified) return { error: "This device did not check your face or fingerprint." };
-  const factors = await readFactors();
-  const factor = factors.owner;
-  if (!factor) return { error: "There is no paper code on file." };
-  const spareRefused = await exclusive("attempt:spare:owner", async (): Promise<{ error: string; locked?: boolean } | null> => {
+  return exclusive("factors", async () => {
+    const fresh = await readFactors();
+    const current = fresh.owner;
+    if (!current) return { error: "There is no paper code on file." };
     const left = await lockedFor("spare", "owner");
     if (left > 0) return { error: tooMany(left), locked: true };
-    if (factor.backup.findIndex((hash) => codeMatches(hash, spare)) < 0) {
+    const index = current.backup.findIndex((hash) => codeMatches(hash, spare));
+    if (index < 0) {
       await missed("spare", "owner");
       return { error: "That spare code is wrong or already used." };
     }
+    current.backup.splice(index, 1);
+    fresh.owner = current;
+    await writeFactors(fresh);
     await forgiven("spare", "owner");
-    return null;
+    key.counter = verified.authenticationInfo.newCounter;
+    await writeKeys(keys.filter((item) => item.person !== "owner" || item.id === key.id));
+    await saveCode("owner", code);
+    await recordInAudit("The owner reset his code from a device he holds, with a spare code.");
+    const secret = randomSecret();
+    const backups = Array.from({ length: 8 }, () => spareCode());
+    delete fresh.owner;
+    await writeFactors(fresh);
+    const cookie = waitCookie(sealBody("wait", { id: "owner", kind: "setup", secret, backup: backups.map(hashCode) }, 10 * 60 * 1000));
+    return { step: "setup" as const, secret, backups, cookie };
   });
-  if (spareRefused) return spareRefused;
-  const index = factor.backup.findIndex((hash) => codeMatches(hash, spare));
-  key.counter = verified.authenticationInfo.newCounter;
-  await writeKeys(keys.filter((item) => item.person !== "owner" || item.id === key.id));
-  await saveCode("owner", code);
-  await recordInAudit("The owner reset his code from a device he holds, with a spare code.");
-  const secret = randomSecret();
-  const backups = Array.from({ length: 8 }, () => spareCode());
-  delete factors.owner;
-  await writeFactors(factors);
-  const cookie = waitCookie(sealBody("wait", { id: "owner", kind: "setup", secret, backup: backups.map(hashCode) }, 10 * 60 * 1000));
-  return { step: "setup", secret, backups, cookie };
 }
 
 export async function awayOptions(request: Request): Promise<{ error: string } | { options: unknown; cookie: string }> {

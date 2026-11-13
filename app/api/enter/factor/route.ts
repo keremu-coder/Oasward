@@ -1,6 +1,8 @@
-import { finishSignIn, readWait } from "@/lib/door.server";
+import { finishSignIn, readWait, refuseCrossSite } from "@/lib/door.server";
 
 export async function POST(request: Request) {
+  const foreign = refuseCrossSite(request);
+  if (foreign) return foreign;
   const body = (await request.json().catch(() => null)) as { code?: string } | null;
   const result = await finishSignIn(readWait(request), body?.code ?? "");
   if ("error" in result) return Response.json({ error: result.error }, { status: result.locked ? 429 : 401 });

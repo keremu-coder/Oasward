@@ -1,13 +1,17 @@
 import type { AuthenticationResponseJSON } from "@simplewebauthn/server";
-import { recoverOptions, recoverSeat } from "@/lib/door.server";
+import { recoverOptions, recoverSeat, refuseCrossSite } from "@/lib/door.server";
 
 export async function GET(request: Request) {
+  const foreign = refuseCrossSite(request);
+  if (foreign) return foreign;
   const result = await recoverOptions(request);
   if ("error" in result) return Response.json({ error: result.error }, { status: 403 });
   return Response.json({ options: result.options }, { headers: { "set-cookie": result.cookie } });
 }
 
 export async function POST(request: Request) {
+  const foreign = refuseCrossSite(request);
+  if (foreign) return foreign;
   const body = (await request.json().catch(() => null)) as {
     response?: AuthenticationResponseJSON;
     spare?: string;

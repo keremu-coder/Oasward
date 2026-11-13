@@ -32,7 +32,7 @@ If the phone is stolen and he has forgotten the code, an officer still cannot op
 
 The file is sealed with AES-256-GCM. Each save uses a new nonce. The key is not in git. If the key is missing, the book does not open and nothing is replaced. In production the session cookie is only sent over HTTPS. A witness note is not sent to an officer. Pay or No is checked on the server. Restoring the sample puts the practice bills back and keeps what was decided.
 
-Controls in use: encryption, fresh key material, more than one factor, least privilege, and an audit that is not thrown away. Mavren has no outside security certificate yet.
+Controls in use: encryption, fresh key material, more than one factor, least privilege, and an audit that is not thrown away. Session cookies are `HttpOnly` and `SameSite=Strict`, and they are sent only over HTTPS in production. A request from another site is refused. A record that is not sealed `v1.` is refused in production. Mavren has no outside security certificate yet.
 
 The first time, the owner enters the setup key from the server (`MAVREN_SETUP_TOKEN`, at least 32 characters, kept by whoever deployed it) and chooses his own code. Without that key nobody can claim the seat, so a stranger who reaches a new book first gets nothing. He then sets a code for each person. Those codes are kept on the server. They are not written in this book. An officer cannot set one.
 
@@ -63,6 +63,8 @@ Switch the seat in the header. Chairman, finance, procurement, site, and witness
 ## Before you run it for a company
 
 Set `MAVREN_SESSION_SECRET` to a long random value, at least 32 characters. In production the app will not start without it, and it refuses the old sample value.
+
+Set `MAVREN_ORIGIN` to the exact public address, including `https://`, for example `https://pay.example.com`. In production the face and fingerprint check uses only that address, not whatever host a request claims. Without it, passkeys do not open.
 
 ```bash
 node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"

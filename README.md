@@ -32,9 +32,11 @@ If the phone is stolen and he has forgotten the code, an officer still cannot op
 
 The file is sealed with AES-256-GCM. Each save uses a new nonce. The key is not in git. If the key is missing, the book does not open and nothing is replaced. In production the session cookie is only sent over HTTPS. A witness note is not sent to an officer. Pay or No is checked on the server. Restoring the sample puts the practice bills back and keeps what was decided.
 
-Controls in use: encryption, fresh key material, more than one factor, least privilege, and an audit that is not thrown away. Oasward has no outside security certificate yet.
+Controls in use: encryption, fresh key material, more than one factor, least privilege, and an audit that is not thrown away. Session cookies are `HttpOnly` and `SameSite=Strict`, and they are sent only over HTTPS in production. A request from another site is refused. A record that is not sealed `v1.` is refused in production. Oasward has no outside security certificate yet.
 
 The first time, the owner enters the setup key from the server (`MAVREN_SETUP_TOKEN`, at least 32 characters, kept by whoever deployed it) and chooses his own code. Without that key nobody can claim the seat, so a stranger who reaches a new book first gets nothing. He then sets a code for each person. Those codes are kept on the server. They are not written in this book. An officer cannot set one.
+
+The same invoice number on two bills is one bill. The owner can freeze every payment. An officer cannot lift it. Each line in the record is tied to the line before it. A change made outside the book does not open.
 
 The company pays an annual fee. A small industrial company pays one fee. A medium oil contractor pays the fee and the work to put it in. A large oil company takes a contract. A group with many sites takes one licence. The fee moves with sites, companies in the group, the band of money that moves in a year, books that must be joined, and the help to put it in. It is not a cut of money stopped. Workers are not charged. Oasward does not claim fraud is gone.
 
@@ -54,13 +56,21 @@ A worker’s performance, on this door, is not a score. It is whether the work t
 
 ## This build
 
-The ledger in the app is a sample for Bonny Reach Energy. It is not a bank connection, and it is not a live set of books. Release, refusal, field confirmation, and witness notes stay in the browser you open.
+The ledger in the app starts as a practice book for Bonny Reach Energy. It is not a bank connection, and it does not move money. The company's bank still pays. Release, refusal, field confirmation, and witness notes are decided in Oasward.
+
+Open it once while the laptop has signal. After that a yard with no internet keeps working from the copy on the device, including a company name, the names on the chairs, and a new bill. When the signal returns, that copy syncs. Do not release a bill that was filed offline until the sync has finished. The practice bills stay so a new team can see the rules. The seat stays signed in for seven days so a week at a site does not kick them out. The seven chairs are still the ones in this build. A second company on its own server is a new install, not a switch inside this one.
+
+Oasward checks that a face or fingerprint was done on the registered device. It does not match a face to an identity card. The record key still lives with the server, not in a hardware security module. There is no outside security certificate. The page says so.
+
+Set `MAVREN_ORIGIN` to the exact https address before a production deploy, or the owner's face step will not open.
 
 Switch the seat in the header. Chairman, finance, procurement, site, and witness do not see the same actions.
 
 ## Before you run it for a company
 
 Set `MAVREN_SESSION_SECRET` to a long random value, at least 32 characters. In production the app will not start without it, and it refuses the old sample value.
+
+Set `MAVREN_ORIGIN` to the exact public address, including `https://`, for example `https://pay.example.com`. In production the face and fingerprint check uses only that address, not whatever host a request claims. Without it, passkeys do not open.
 
 ```bash
 node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"

@@ -1,26 +1,31 @@
 import { exclusive } from "@/lib/exclusive";
-import { acceptLedger, forPerson, openSeal, readCookie, readLedger, writeLedger } from "@/lib/door.server";
+import { acceptLedger, forPerson, openSeal, readCompany, readCookie, readLedger, refuseCrossSite, writeLedger } from "@/lib/door.server";
 import { initialLedger, keepStoredNotes, redactNotes, todayStamp, type Ledger } from "@/lib/ledger";
 import { serial } from "@/lib/store";
 
 function locked(error: unknown) {
   const message = error instanceof Error ? error.message : "The record did not open.";
-  if (message.startsWith("The record key")) return Response.json({ error: message }, { status: 503 });
+  if (message.startsWith("The record")) return Response.json({ error: message }, { status: 503 });
   throw error;
 }
 
 export async function GET(request: Request) {
+  const foreign = refuseCrossSite(request);
+  if (foreign) return foreign;
   const person = openSeal(readCookie(request));
   if (!person) return Response.json({ error: "Sign in as yourself." }, { status: 401 });
   try {
+    const company = await readCompany();
     const ledger = redactNotes(forPerson(await readLedger(), person.role), person.role);
-    return Response.json({ ledger, person });
+    return Response.json({ ledger, person, company });
   } catch (error) {
     return locked(error);
   }
 }
 
 export const POST = serial(async (request: Request) => {
+  const foreign = refuseCrossSite(request);
+  if (foreign) return foreign;
   const person = openSeal(readCookie(request));
   if (!person) return Response.json({ error: "Sign in as yourself." }, { status: 401 });
   const next = (await request.json().catch(() => null)) as Ledger | null;
@@ -28,12 +33,14 @@ export const POST = serial(async (request: Request) => {
   try {
     // One change at a time, so two seats saving together cannot overwrite each other.
     return await exclusive("ledger", async () => {
+      await readCompany();
       const stored = await readLedger();
       const prev = forPerson(stored, person.role);
       const result = acceptLedger(prev, keepStoredNotes(stored, next, person.role), person.role, person.name);
       if ("error" in result) return Response.json({ error: result.error }, { status: 403 });
       await writeLedger(result.ok);
-      return Response.json({ ledger: redactNotes(result.ok, person.role), person });
+      const company = await readCompany();
+      return Response.json({ ledger: redactNotes(result.ok, person.role), person, company });
     });
   } catch (error) {
     return locked(error);
@@ -41,32 +48,36 @@ export const POST = serial(async (request: Request) => {
 });
 
 export const PUT = serial(async (request: Request) => {
+  const foreign = refuseCrossSite(request);
+  if (foreign) return foreign;
   const person = openSeal(readCookie(request));
   if (!person) return Response.json({ error: "Sign in as yourself." }, { status: 401 });
   if (person.role !== "chairman") {
     return Response.json({ error: "Only the owner can restore the sample. A decision cannot be wiped." }, { status: 403 });
   }
   try {
-    const prev = await readLedger();
-    const seed = initialLedger();
-    const extra = prev.reports.filter((report) => !seed.reports.some((item) => item.id === report.id));
-    const ledger: Ledger = {
-      ...seed,
-      role: person.role,
-      reports: [...extra, ...seed.reports],
-      audit: [
-        {
-          id: `restore-${todayStamp()}`,
-          at: todayStamp(),
-          actor: "Chairman",
-          text: "Sample bills restored. The record of what was decided was kept.",
-          tone: "alert",
-        },
-        ...prev.audit,
-      ],
-    };
-    await writeLedger(ledger);
-    return Response.json({ ledger: redactNotes(ledger, person.role), person });
+    return await exclusive("ledger", async () => {
+      const prev = await readLedger();
+      const seed = initialLedger();
+      const extra = prev.reports.filter((report) => !seed.reports.some((item) => item.id === report.id));
+      const ledger: Ledger = {
+        ...seed,
+        role: person.role,
+        reports: [...extra, ...seed.reports],
+        audit: [
+          {
+            id: `restore-${todayStamp()}`,
+            at: todayStamp(),
+            actor: "Chairman",
+            text: "Sample bills restored. The record of what was decided was kept.",
+            tone: "alert",
+          },
+          ...prev.audit,
+        ],
+      };
+      await writeLedger(ledger);
+      return Response.json({ ledger: redactNotes(ledger, person.role), person });
+    });
   } catch (error) {
     return locked(error);
   }

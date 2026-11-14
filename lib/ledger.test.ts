@@ -11,6 +11,7 @@ import {
   hasRealCount,
   INDUSTRIES,
   initialLedger,
+  invoiceFlag,
   goodsLine,
   morningRows,
   naira,
@@ -277,6 +278,22 @@ test("an officer cannot read a witness note", () => {
   const hidden = redactNotes(ledger, "finance");
   assert.equal(hidden.reports[0]?.body, "");
   assert.equal(redactNotes(ledger, "chairman").reports[0]?.body, ledger.reports[0]?.body);
+});
+
+test("the same invoice number is one bill", () => {
+  const first = paymentById("PW-0901");
+  const copy = { ...paymentById("BL-014"), invoice: first.invoice };
+  const flag = invoiceFlag(copy, [first, copy]);
+  assert.equal(flag?.severity, "hard");
+  assert.match(flag?.detail ?? "", /also on PW-0901/);
+  assert.equal(invoiceFlag(first, [first]), null);
+});
+
+test("a freeze stops every payment, and an officer cannot set it", () => {
+  const frozen = { ...initialLedger(), frozen: true, role: "chairman" as const };
+  assert.match(releaseBlock(paymentById("PW-0901"), frozen) ?? "", /frozen/);
+  const finance = { ...initialLedger(), role: "finance" as const };
+  assert.equal(seatChange(finance, { ...finance, frozen: true }, "finance"), ownerOnly("finance"));
 });
 
 test("procurement cannot release", () => {

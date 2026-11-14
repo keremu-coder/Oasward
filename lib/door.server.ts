@@ -10,7 +10,8 @@ import {
   verifyRegistrationResponse,
 } from "@simplewebauthn/server";
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simplewebauthn/server";
-import { authorChange, initialLedger, todayStamp, type Ledger, type Role } from "./ledger";
+import { authorChange, initialLedger, todayStamp, useCompanyBooks, type Ledger, type Payment, type Role, type Vendor } from "./ledger";
+import { sealTrail, trailBroken } from "./chain";
 import { codeOk, codeProblem, hashSecretCode, isHashed } from "./codehash";
 import { exclusive } from "./exclusive";
 import { store } from "./store";
@@ -20,6 +21,7 @@ import { hashCode, randomSecret, spareCode, totpMatches, codeMatches } from "./t
 import { lockBox, newDataKey, openBox } from "./vault";
 
 const SEAT = "mavren-seat";
+const SEAT_SECONDS = 7 * 24 * 60 * 60;
 const WAIT = "mavren-wait";
 const AWAY = "mavren-away";
 const FILE = path.join(process.cwd(), "data", "ledger.json");
@@ -27,6 +29,7 @@ const FACTORS = path.join(process.cwd(), "data", "factors.json");
 const CODES = path.join(process.cwd(), "data", "codes.json");
 const KEYS = path.join(process.cwd(), "data", "keys.json");
 const STRIKES = path.join(process.cwd(), "data", "strikes.json");
+const COMPANY = path.join(process.cwd(), "data", "company.json");
 const DATA_KEY = process.env.MAVREN_DATA_KEY_FILE || path.join(process.cwd(), ".mavren-key");
 const SESSION_FILE = path.join(process.cwd(), ".mavren-session");
 
@@ -74,21 +77,14 @@ type Wait =
   | { id: string; exp: number; kind: "face-setup"; challenge?: string }
   | { id: string; exp: number; kind: "recover"; challenge?: string };
 
-export async function doorState() {
-  const codes = await readCodes();
-  return {
-    people: DOOR.map((person) => ({ id: person.id, name: person.name, hasCode: Boolean(codes[person.id]) })),
-    needsOwnerCode: !codes.owner,
-  };
-}
-
 export async function signIn(id: string, code: string): Promise<{ id: string; name: string; role: Role } | null> {
   const person = DOOR.find((item) => item.id === id);
   if (!person) return null;
   const codes = await readCodes();
   if (!codeOk(codes[id], code)) return null;
   if (!isHashed(codes[id])) await saveCode(id, code);
-  return { id: person.id, name: person.name, role: person.role };
+  const company = await readCompany();
+  return { id: person.id, name: company.seats[person.id] || person.name, role: person.role };
 }
 
 function sealBody(prefix: string, payload: unknown, ms: number): string {
@@ -114,7 +110,7 @@ function openBody<T>(prefix: string, token: string | null): (T & { exp: number }
 }
 
 export function seal(personId: string): string {
-  return sealBody("seat", { id: personId }, 12 * 60 * 60 * 1000);
+  return sealBody("seat", { id: personId }, SEAT_SECONDS * 1000);
 }
 
 export function openSeal(token: string | null): { id: string; name: string; role: Role } | null {
@@ -139,11 +135,11 @@ export function readCookie(request: Request, name = SEAT): string | null {
 
 function cookieTail(): string {
   const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
-  return `HttpOnly; Path=/; SameSite=Lax${secure}`;
+  return `HttpOnly; Path=/; SameSite=Strict${secure}`;
 }
 
 export function setCookie(token: string): string {
-  return `${SEAT}=${encodeURIComponent(token)}; ${cookieTail()}; Max-Age=43200`;
+  return `${SEAT}=${encodeURIComponent(token)}; ${cookieTail()}; Max-Age=${SEAT_SECONDS}`;
 }
 
 export function clearCookie(): string {
@@ -194,9 +190,15 @@ async function dataKey(): Promise<Buffer> {
   return key;
 }
 
+export function assertSealed(raw: string): void {
+  if (raw.startsWith("v1.")) return;
+  if (process.env.NODE_ENV === "production") throw new Error("The record is not sealed. Nothing was opened.");
+}
+
 async function readSealed<T>(file: string, fallback: T): Promise<T> {
   const raw = await store().get(file);
   if (raw === null) return fallback;
+  assertSealed(raw);
   if (!raw.startsWith("v1.")) return JSON.parse(raw) as T;
   const plain = openBox(raw, await dataKey());
   if (!plain) throw new Error("The record key does not open this file. Nothing was replaced.");
@@ -205,6 +207,62 @@ async function readSealed<T>(file: string, fallback: T): Promise<T> {
 
 async function writeSealed(file: string, value: unknown): Promise<void> {
   await store().put(file, lockBox(JSON.stringify(value), await dataKey()));
+}
+
+export type CompanyBook = {
+  name: string;
+  seats: Record<string, string>;
+  vendors: Vendor[];
+  payments: Payment[];
+};
+
+export function emptyCompany(): CompanyBook {
+  return { name: "Bonny Reach Energy", seats: {}, vendors: [], payments: [] };
+}
+
+function asCompany(value: unknown): CompanyBook {
+  const base = emptyCompany();
+  if (!value || typeof value !== "object") return base;
+  const raw = value as Partial<CompanyBook>;
+  const seats: Record<string, string> = {};
+  if (raw.seats && typeof raw.seats === "object") {
+    for (const person of DOOR) {
+      const name = raw.seats[person.id];
+      if (typeof name === "string" && name.trim()) seats[person.id] = name.trim().slice(0, 60);
+    }
+  }
+  return {
+    name: typeof raw.name === "string" && raw.name.trim() ? raw.name.trim().slice(0, 80) : base.name,
+    seats,
+    vendors: Array.isArray(raw.vendors) ? raw.vendors : [],
+    payments: Array.isArray(raw.payments) ? raw.payments : [],
+  };
+}
+
+export async function readCompany(): Promise<CompanyBook> {
+  const raw = await store().get(COMPANY);
+  if (raw === null) return emptyCompany();
+  assertSealed(raw);
+  if (!raw.startsWith("v1.")) return asCompany(JSON.parse(raw));
+  const plain = openBox(raw, await dataKey());
+  if (!plain) throw new Error("The record key does not open this file. Nothing was replaced.");
+  return asCompany(JSON.parse(plain));
+}
+
+export async function writeCompany(book: CompanyBook): Promise<void> {
+  await writeSealed(COMPANY, book);
+  useCompanyBooks(book.vendors, book.payments);
+}
+
+export async function doorState() {
+  const codes = await readCodes();
+  const company = await readCompany();
+  useCompanyBooks(company.vendors, company.payments);
+  return {
+    people: DOOR.map((person) => ({ id: person.id, name: company.seats[person.id] || person.name, hasCode: Boolean(codes[person.id]), role: person.role })),
+    needsOwnerCode: !codes.owner,
+    company: { name: company.name, seats: company.seats, ownBills: company.payments.length },
+  };
 }
 
 async function readFactors(): Promise<Record<string, Factor>> {
@@ -332,7 +390,7 @@ async function recordInAudit(text: string): Promise<void> {
     const ledger = await readLedger();
     const at = todayStamp();
     const entry = { id: `door-${at}-${ledger.audit.length}`, at, actor: "Chairman", text, tone: "ok" as const };
-    await writeLedger({ ...ledger, audit: [entry, ...ledger.audit] });
+    await writeLedger({ ...ledger, audit: sealTrail([entry, ...ledger.audit]) });
   });
 }
 
@@ -345,12 +403,22 @@ export async function finishSignIn(
   const person = personFrom(wait.id);
   if (!person) return { error: "That person is not on the door." };
   if (wait.kind === "setup") {
-    if (!totpMatches(wait.secret, digits)) return { error: "Those six numbers do not match the key. Wait for the next ones on your phone." };
-    const factors = await readFactors();
-    factors[person.id] = { secret: wait.secret, backup: wait.backup };
-    await writeFactors(factors);
+    const refused = await exclusive("factors", async (): Promise<{ error: string; locked?: boolean } | null> => {
+      const left = await lockedFor("factor", person.id);
+      if (left > 0) return { error: tooMany(left), locked: true };
+      if (!totpMatches(wait.secret, digits)) {
+        await missed("factor", person.id);
+        return { error: "Those six numbers do not match the key. Wait for the next ones on your phone." };
+      }
+      await forgiven("factor", person.id);
+      const factors = await readFactors();
+      factors[person.id] = { secret: wait.secret, backup: wait.backup };
+      await writeFactors(factors);
+      return null;
+    });
+    if (refused) return refused;
   } else {
-    const refused = await exclusive(`attempt:factor:${person.id}`, async (): Promise<{ error: string; locked?: boolean } | null> => {
+    const refused = await exclusive("factors", async (): Promise<{ error: string; locked?: boolean } | null> => {
       const factors = await readFactors();
       const factor = factors[person.id];
       if (!factor) return { error: "Set up the phone first." };
@@ -400,8 +468,35 @@ async function writeKeys(keys: Passkey[]): Promise<void> {
 }
 
 export function relyingParty(request: Request): { origin: string; rpID: string } {
+  const pinned = (process.env.MAVREN_ORIGIN || "").trim();
+  if (pinned) {
+    const url = new URL(pinned);
+    if (process.env.NODE_ENV === "production" && url.protocol !== "https:") {
+      throw new Error("MAVREN_ORIGIN must start with https.");
+    }
+    return { origin: url.origin, rpID: url.hostname };
+  }
+  if (process.env.NODE_ENV === "production") throw new Error("MAVREN_ORIGIN is not set. Nothing was opened.");
   const url = new URL(request.url);
   return { origin: url.origin, rpID: url.hostname };
+}
+
+/** A browser on another site sends Origin or Sec-Fetch-Site. Same-origin calls do not. */
+export function crossSite(request: Request): boolean {
+  const site = (request.headers.get("sec-fetch-site") || "").toLowerCase();
+  if (site === "cross-site" || site === "same-site") return true;
+  const origin = request.headers.get("origin");
+  if (!origin) return false;
+  try {
+    return origin !== relyingParty(request).origin;
+  } catch {
+    return true;
+  }
+}
+
+export function refuseCrossSite(request: Request): Response | null {
+  if (!crossSite(request)) return null;
+  return Response.json({ error: `Open ${BRAND} on its own address.` }, { status: 403 });
 }
 
 function toBytes(value: string): Uint8Array<ArrayBuffer> {
@@ -521,31 +616,32 @@ export async function recoverSeat(
     credential: { id: key.id, publicKey: toBytes(key.publicKey), counter: key.counter },
   }).catch(() => null);
   if (!verified?.verified || !verified.authenticationInfo.userVerified) return { error: "This device did not check your face or fingerprint." };
-  const factors = await readFactors();
-  const factor = factors.owner;
-  if (!factor) return { error: "There is no paper code on file." };
-  const spareRefused = await exclusive("attempt:spare:owner", async (): Promise<{ error: string; locked?: boolean } | null> => {
+  return exclusive("factors", async () => {
+    const fresh = await readFactors();
+    const current = fresh.owner;
+    if (!current) return { error: "There is no paper code on file." };
     const left = await lockedFor("spare", "owner");
     if (left > 0) return { error: tooMany(left), locked: true };
-    if (factor.backup.findIndex((hash) => codeMatches(hash, spare)) < 0) {
+    const index = current.backup.findIndex((hash) => codeMatches(hash, spare));
+    if (index < 0) {
       await missed("spare", "owner");
       return { error: "That spare code is wrong or already used." };
     }
+    current.backup.splice(index, 1);
+    fresh.owner = current;
+    await writeFactors(fresh);
     await forgiven("spare", "owner");
-    return null;
+    key.counter = verified.authenticationInfo.newCounter;
+    await writeKeys(keys.filter((item) => item.person !== "owner" || item.id === key.id));
+    await saveCode("owner", code);
+    await recordInAudit("The owner reset his code from a device he holds, with a spare code.");
+    const secret = randomSecret();
+    const backups = Array.from({ length: 8 }, () => spareCode());
+    delete fresh.owner;
+    await writeFactors(fresh);
+    const cookie = waitCookie(sealBody("wait", { id: "owner", kind: "setup", secret, backup: backups.map(hashCode) }, 10 * 60 * 1000));
+    return { step: "setup" as const, secret, backups, cookie };
   });
-  if (spareRefused) return spareRefused;
-  const index = factor.backup.findIndex((hash) => codeMatches(hash, spare));
-  key.counter = verified.authenticationInfo.newCounter;
-  await writeKeys(keys.filter((item) => item.person !== "owner" || item.id === key.id));
-  await saveCode("owner", code);
-  await recordInAudit("The owner reset his code from a device he holds, with a spare code.");
-  const secret = randomSecret();
-  const backups = Array.from({ length: 8 }, () => spareCode());
-  delete factors.owner;
-  await writeFactors(factors);
-  const cookie = waitCookie(sealBody("wait", { id: "owner", kind: "setup", secret, backup: backups.map(hashCode) }, 10 * 60 * 1000));
-  return { step: "setup", secret, backups, cookie };
 }
 
 export async function awayOptions(request: Request): Promise<{ error: string } | { options: unknown; cookie: string }> {
@@ -598,6 +694,7 @@ export async function awaySave(request: Request, response: RegistrationResponseJ
 export async function readLedger(): Promise<Ledger> {
   const parsed = await readSealed<Ledger | null>(FILE, null);
   if (!parsed || typeof parsed !== "object" || !parsed.released || !parsed.kin) return initialLedger();
+  if (trailBroken(parsed.audit ?? [])) throw new Error("The record was changed outside the book. Nothing was replaced.");
   return parsed;
 }
 
@@ -611,7 +708,9 @@ export function forPerson(ledger: Ledger, role: Role): Ledger {
 
 export function acceptLedger(prev: Ledger, next: Ledger, role: Role, who = ""): { ok: Ledger } | { error: string } {
   try {
-    return authorChange(prev, next, role, todayStamp(), who);
+    const result = authorChange(prev, next, role, todayStamp(), who);
+    if ("error" in result) return result;
+    return { ok: { ...result.ok, audit: sealTrail(result.ok.audit) } };
   } catch {
     return { error: "That change is not a bill this company has." };
   }

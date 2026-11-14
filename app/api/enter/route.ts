@@ -1,13 +1,18 @@
-import { beginSignIn, clearedCookies, doorState, openSeal, readCookie } from "@/lib/door.server";
+import { beginSignIn, clearedCookies, doorState, openSeal, readCookie, refuseCrossSite } from "@/lib/door.server";
 import { serial } from "@/lib/store";
 
 export async function GET(request: Request) {
+  const foreign = refuseCrossSite(request);
+  if (foreign) return foreign;
   const person = openSeal(readCookie(request));
   const door = await doorState();
-  return Response.json({ ...door, person });
+  const named = person ? door.people.find((item) => item.id === person.id) : null;
+  return Response.json({ ...door, person: person && named ? { ...person, name: named.name } : person });
 }
 
 export const POST = serial(async (request: Request) => {
+  const foreign = refuseCrossSite(request);
+  if (foreign) return foreign;
   const body = (await request.json().catch(() => null)) as { id?: string; code?: string } | null;
   const result = await beginSignIn(body?.id ?? "", body?.code ?? "");
   if ("error" in result) return Response.json({ error: result.error }, { status: result.locked ? 429 : 401 });
@@ -22,7 +27,9 @@ export const POST = serial(async (request: Request) => {
   );
 });
 
-export const DELETE = serial(async () => {
+export const DELETE = serial(async (request: Request) => {
+  const foreign = refuseCrossSite(request);
+  if (foreign) return foreign;
   const headers = new Headers();
   for (const cookie of clearedCookies()) headers.append("set-cookie", cookie);
   return Response.json({ ok: true }, { headers });

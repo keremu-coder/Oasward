@@ -9,7 +9,7 @@ import {
   verifyRegistrationResponse,
 } from "@simplewebauthn/server";
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simplewebauthn/server";
-import { authorChange, initialLedger, todayStamp, type Ledger, type Role } from "./ledger";
+import { authorChange, initialLedger, todayStamp, useCompanyBooks, type Ledger, type Payment, type Role, type Vendor } from "./ledger";
 import { sealTrail, trailBroken } from "./chain";
 import { codeOk, codeProblem, hashSecretCode, isHashed } from "./codehash";
 import { exclusive } from "./exclusive";
@@ -20,6 +20,7 @@ import { hashCode, randomSecret, spareCode, totpMatches, codeMatches } from "./t
 import { lockBox, newDataKey, openBox } from "./vault";
 
 const SEAT = "mavren-seat";
+const SEAT_SECONDS = 7 * 24 * 60 * 60;
 const WAIT = "mavren-wait";
 const AWAY = "mavren-away";
 const FILE = path.join(process.cwd(), "data", "ledger.json");
@@ -27,6 +28,7 @@ const FACTORS = path.join(process.cwd(), "data", "factors.json");
 const CODES = path.join(process.cwd(), "data", "codes.json");
 const KEYS = path.join(process.cwd(), "data", "keys.json");
 const STRIKES = path.join(process.cwd(), "data", "strikes.json");
+const COMPANY = path.join(process.cwd(), "data", "company.json");
 const DATA_KEY = process.env.MAVREN_DATA_KEY_FILE || path.join(process.cwd(), ".mavren-key");
 const SESSION_FILE = path.join(process.cwd(), ".mavren-session");
 
@@ -74,21 +76,14 @@ type Wait =
   | { id: string; exp: number; kind: "face-setup"; challenge?: string }
   | { id: string; exp: number; kind: "recover"; challenge?: string };
 
-export async function doorState() {
-  const codes = await readCodes();
-  return {
-    people: DOOR.map((person) => ({ id: person.id, name: person.name, hasCode: Boolean(codes[person.id]) })),
-    needsOwnerCode: !codes.owner,
-  };
-}
-
 export async function signIn(id: string, code: string): Promise<{ id: string; name: string; role: Role } | null> {
   const person = DOOR.find((item) => item.id === id);
   if (!person) return null;
   const codes = await readCodes();
   if (!codeOk(codes[id], code)) return null;
   if (!isHashed(codes[id])) await saveCode(id, code);
-  return { id: person.id, name: person.name, role: person.role };
+  const company = await readCompany();
+  return { id: person.id, name: company.seats[person.id] || person.name, role: person.role };
 }
 
 function sealBody(prefix: string, payload: unknown, ms: number): string {
@@ -114,7 +109,7 @@ function openBody<T>(prefix: string, token: string | null): (T & { exp: number }
 }
 
 export function seal(personId: string): string {
-  return sealBody("seat", { id: personId }, 12 * 60 * 60 * 1000);
+  return sealBody("seat", { id: personId }, SEAT_SECONDS * 1000);
 }
 
 export function openSeal(token: string | null): { id: string; name: string; role: Role } | null {
@@ -143,7 +138,7 @@ function cookieTail(): string {
 }
 
 export function setCookie(token: string): string {
-  return `${SEAT}=${encodeURIComponent(token)}; ${cookieTail()}; Max-Age=43200`;
+  return `${SEAT}=${encodeURIComponent(token)}; ${cookieTail()}; Max-Age=${SEAT_SECONDS}`;
 }
 
 export function clearCookie(): string {
@@ -211,6 +206,62 @@ async function readSealed<T>(file: string, fallback: T): Promise<T> {
 
 async function writeSealed(file: string, value: unknown): Promise<void> {
   await store().put(file, lockBox(JSON.stringify(value), await dataKey()));
+}
+
+export type CompanyBook = {
+  name: string;
+  seats: Record<string, string>;
+  vendors: Vendor[];
+  payments: Payment[];
+};
+
+export function emptyCompany(): CompanyBook {
+  return { name: "Bonny Reach Energy", seats: {}, vendors: [], payments: [] };
+}
+
+function asCompany(value: unknown): CompanyBook {
+  const base = emptyCompany();
+  if (!value || typeof value !== "object") return base;
+  const raw = value as Partial<CompanyBook>;
+  const seats: Record<string, string> = {};
+  if (raw.seats && typeof raw.seats === "object") {
+    for (const person of DOOR) {
+      const name = raw.seats[person.id];
+      if (typeof name === "string" && name.trim()) seats[person.id] = name.trim().slice(0, 60);
+    }
+  }
+  return {
+    name: typeof raw.name === "string" && raw.name.trim() ? raw.name.trim().slice(0, 80) : base.name,
+    seats,
+    vendors: Array.isArray(raw.vendors) ? raw.vendors : [],
+    payments: Array.isArray(raw.payments) ? raw.payments : [],
+  };
+}
+
+export async function readCompany(): Promise<CompanyBook> {
+  const raw = await store().get(COMPANY);
+  if (raw === null) return emptyCompany();
+  assertSealed(raw);
+  if (!raw.startsWith("v1.")) return asCompany(JSON.parse(raw));
+  const plain = openBox(raw, await dataKey());
+  if (!plain) throw new Error("The record key does not open this file. Nothing was replaced.");
+  return asCompany(JSON.parse(plain));
+}
+
+export async function writeCompany(book: CompanyBook): Promise<void> {
+  await writeSealed(COMPANY, book);
+  useCompanyBooks(book.vendors, book.payments);
+}
+
+export async function doorState() {
+  const codes = await readCodes();
+  const company = await readCompany();
+  useCompanyBooks(company.vendors, company.payments);
+  return {
+    people: DOOR.map((person) => ({ id: person.id, name: company.seats[person.id] || person.name, hasCode: Boolean(codes[person.id]), role: person.role })),
+    needsOwnerCode: !codes.owner,
+    company: { name: company.name, seats: company.seats, ownBills: company.payments.length },
+  };
 }
 
 async function readFactors(): Promise<Record<string, Factor>> {

@@ -1,5 +1,5 @@
 import { exclusive } from "@/lib/exclusive";
-import { acceptLedger, forPerson, openSeal, readCookie, readLedger, refuseCrossSite, writeLedger } from "@/lib/door.server";
+import { acceptLedger, forPerson, openSeal, readCompany, readCookie, readLedger, refuseCrossSite, writeLedger } from "@/lib/door.server";
 import { initialLedger, keepStoredNotes, redactNotes, todayStamp, type Ledger } from "@/lib/ledger";
 
 function locked(error: unknown) {
@@ -14,8 +14,9 @@ export async function GET(request: Request) {
   const person = openSeal(readCookie(request));
   if (!person) return Response.json({ error: "Sign in as yourself." }, { status: 401 });
   try {
+    const company = await readCompany();
     const ledger = redactNotes(forPerson(await readLedger(), person.role), person.role);
-    return Response.json({ ledger, person });
+    return Response.json({ ledger, person, company });
   } catch (error) {
     return locked(error);
   }
@@ -31,12 +32,14 @@ export async function POST(request: Request) {
   try {
     // One change at a time, so two seats saving together cannot overwrite each other.
     return await exclusive("ledger", async () => {
+      await readCompany();
       const stored = await readLedger();
       const prev = forPerson(stored, person.role);
       const result = acceptLedger(prev, keepStoredNotes(stored, next, person.role), person.role, person.name);
       if ("error" in result) return Response.json({ error: result.error }, { status: 403 });
       await writeLedger(result.ok);
-      return Response.json({ ledger: redactNotes(result.ok, person.role), person });
+      const company = await readCompany();
+      return Response.json({ ledger: redactNotes(result.ok, person.role), person, company });
     });
   } catch (error) {
     return locked(error);

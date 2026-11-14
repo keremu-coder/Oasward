@@ -9,12 +9,13 @@ import {
   LAWS,
   LINES,
   OFFICERS,
-  PAYMENTS,
   ROLLOUT,
   SAMPLE_GONE,
-  VENDORS,
+  listedPayments,
+  listedVendors,
   bandLabel,
   addKin,
+  authorChange,
   chainFor,
   confirmBlock,
   COUNTERS,
@@ -41,21 +42,24 @@ import {
   statusOf,
   todayStamp,
   totals,
+  useCompanyBooks,
   vendorById,
   vendorSignals,
   departmentOf,
   type Department,
   type Ledger,
   type Payment,
+  type Vendor,
 } from "@/lib/ledger";
 import { BILLING, CUSTOMERS, MOVES, NOT_A_CUT, PROMISE, VOLUME, offerLine, type Billing, type Customer, type Volume } from "@/lib/offer";
+import { clearYard, loadYard, saveYard, type YardCompany } from "@/lib/yard";
 
-type View = "today" | "departments" | "desk" | "channel" | "holds" | "vendors" | "record" | "offer";
+type View = "today" | "departments" | "desk" | "channel" | "holds" | "vendors" | "record" | "offer" | "yard";
 type Filter = "open" | "hard" | "proof" | "owner" | "ready" | "decided";
 
 export default function Desk() {
   const [ledger, setLedger] = useState<Ledger | null>(null);
-  const [person, setPerson] = useState<{ id: string; name: string } | null>(null);
+  const [person, setPerson] = useState<{ id: string; name: string; role?: string } | null>(null);
   const [people, setPeople] = useState<{ id: string; name: string; hasCode?: boolean }[]>([]);
   const [needsOwnerCode, setNeedsOwnerCode] = useState(false);
   const [seatWho, setSeatWho] = useState("amaka");
@@ -84,41 +88,146 @@ export default function Desk() {
   const [companies, setCompanies] = useState(1);
   const [volume, setVolume] = useState<Volume>("over");
   const [billing, setBilling] = useState<Billing>("year");
+  const [offline, setOffline] = useState(false);
+  const [companyName, setCompanyName] = useState("Bonny Reach Energy");
+  const [ownBills, setOwnBills] = useState(0);
+  const [booksTick, setBooksTick] = useState(0);
+  const [yardName, setYardName] = useState("");
+  const [billVendor, setBillVendor] = useState("");
+  const [billAmount, setBillAmount] = useState("");
+  const [billPurpose, setBillPurpose] = useState("");
+  const [billBy, setBillBy] = useState("");
+  const [billInvoice, setBillInvoice] = useState("");
+  const [billSite, setBillSite] = useState("Yard");
 
   useEffect(() => {
-    void (async () => {
-      const door = await fetch("/api/enter").then((res) => res.json());
+    void openDesk();
+  }, []);
+
+  function rememberCompany(company: YardCompany | null | undefined) {
+    if (!company) return;
+    useCompanyBooks(company.vendors || [], company.payments || []);
+    if (company.name) setCompanyName(company.name);
+    setOwnBills(company.payments?.length || company.ownBills || 0);
+    setBooksTick((n) => n + 1);
+  }
+
+  async function openDesk() {
+    try {
+      if (typeof navigator !== "undefined" && !navigator.onLine) throw new Error("offline");
+      const doorRes = await fetch("/api/enter", { signal: AbortSignal.timeout(8000) });
+      if (!doorRes.ok) throw new Error("door");
+      const door = await doorRes.json();
       setPeople(door.people ?? []);
       setNeedsOwnerCode(Boolean(door.needsOwnerCode));
+      rememberCompany(door.company);
       if (!door.person) {
+        const saved = await loadYard();
+        if (saved?.outbox.length) await flushOutbox(saved);
         setReady(true);
         return;
       }
-      const book = await fetch("/api/ledger").then((res) => res.json());
+      const saved = await loadYard();
+      if (saved?.outbox.length) await flushOutbox(saved);
+      const bookRes = await fetch("/api/ledger", { signal: AbortSignal.timeout(8000) });
+      const book = await bookRes.json();
+      if (!bookRes.ok) throw new Error(book.error || "book");
       setPerson(door.person);
       setLedger(book.ledger);
+      rememberCompany(book.company);
+      setOffline(false);
       setView(door.person.role === "chairman" ? "today" : door.person.role === "witness" ? "record" : "holds");
+      await saveYard({
+        ledger: book.ledger,
+        person: door.person,
+        people: door.people ?? [],
+        company: book.company ?? door.company ?? null,
+        outbox: [],
+      });
       setReady(true);
-    })();
-  }, []);
-
-  async function update(next: Ledger, message: string) {
-    const res = await fetch("/api/ledger", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(next),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setNotice(data.error ?? "The record refused that.");
-      return;
+    } catch {
+      const saved = await loadYard();
+      if (saved?.ledger && saved.person) {
+        rememberCompany(saved.company);
+        setPeople(saved.people ?? []);
+        setPerson(saved.person);
+        setLedger(saved.ledger);
+        setOffline(true);
+        setNotice("No internet. This yard is using the book saved on this device. It will sync when the signal is back.");
+        setView(saved.person.role === "chairman" ? "today" : saved.person.role === "witness" ? "record" : "holds");
+      } else {
+        setNotice("Open Mavren once while you have signal. After that this yard works with no internet.");
+      }
+      setReady(true);
     }
-    setLedger(data.ledger);
-    setNotice(message);
-    setReason("");
   }
 
-  const figures = useMemo(() => (ledger ? totals(ledger) : null), [ledger]);
+  async function flushOutbox(saved: Awaited<ReturnType<typeof loadYard>>) {
+    if (!saved?.outbox.length) return;
+    const left: Ledger[] = [];
+    for (const next of saved.outbox) {
+      const res = await fetch("/api/ledger", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(next),
+      });
+      if (!res.ok) {
+        left.push(next, ...saved.outbox.slice(saved.outbox.indexOf(next) + 1));
+        break;
+      }
+    }
+    if (!left.length) return;
+    await saveYard({ ...saved, outbox: left });
+  }
+
+  async function update(next: Ledger, message: string) {
+    const applyHere = async (why: string) => {
+      if (!ledger || !person) return;
+      const result = authorChange(ledger, next, ledger.role, todayStamp(), person.name);
+      if ("error" in result) {
+        setNotice(result.error);
+        return;
+      }
+      setLedger(result.ok);
+      setOffline(true);
+      setNotice(`${message} Saved on this device. ${why}`);
+      setReason("");
+      const cached = await loadYard();
+      await saveYard({
+        ledger: result.ok,
+        person,
+        people,
+        company: cached?.company ?? null,
+        outbox: [...(cached?.outbox ?? []), result.ok],
+      });
+    };
+    try {
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        await applyHere("It will sync when the signal is back.");
+        return;
+      }
+      const res = await fetch("/api/ledger", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(next),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setNotice(data.error ?? "The record refused that.");
+        return;
+      }
+      setLedger(data.ledger);
+      if (data.company) rememberCompany(data.company);
+      setOffline(false);
+      setNotice(message);
+      setReason("");
+      await saveYard({ ledger: data.ledger, person: person!, people, company: data.company ?? null, outbox: [] });
+    } catch {
+      await applyHere("It will sync when the signal is back.");
+    }
+  }
+
+  const figures = useMemo(() => (ledger ? totals(ledger) : null), [ledger, booksTick]);
 
   function freeze(on: boolean) {
     if (!ledger) return;
@@ -545,10 +654,47 @@ export default function Desk() {
     }
   }
 
+  async function saveCompany(event: FormEvent) {
+    event.preventDefault();
+    const amount = Number(billAmount.replace(/[^\d]/g, ""));
+    const body: { name?: string; bill?: { vendorName: string; amount: number; purpose: string; requestedBy: string; invoice: string; site: string; needsField: boolean } } = {};
+    if (yardName.trim()) body.name = yardName.trim();
+    if (billVendor.trim()) {
+      body.bill = { vendorName: billVendor, amount, purpose: billPurpose, requestedBy: billBy, invoice: billInvoice, site: billSite, needsField: true };
+    }
+    if (!body.name && !body.bill) {
+      setNotice("Write the company name, or a bill.");
+      return;
+    }
+    try {
+      if (typeof navigator !== "undefined" && !navigator.onLine) throw new Error("offline");
+      const res = await fetch("/api/company", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setNotice(data.error ?? "The company record was refused.");
+        return;
+      }
+      rememberCompany(data.company);
+      setNotice(body.bill ? "Saved. The new bill is on the list. It is not quiet until the papers are real." : "The company name is on the book.");
+      setBillVendor("");
+      setBillAmount("");
+      setBillPurpose("");
+      setBillInvoice("");
+    } catch {
+      setNotice("No signal. The company name and a new bill need the network once. Decisions already made stay on this device.");
+    }
+  }
+
   async function leave() {
-    await fetch("/api/enter", { method: "DELETE" });
+    await fetch("/api/enter", { method: "DELETE" }).catch(() => undefined);
+    await clearYard();
     setPerson(null);
     setLedger(null);
+    setOffline(false);
     setNotice(null);
     setStep("code");
     setSetup(null);
@@ -655,8 +801,8 @@ export default function Desk() {
             <div className="actions">
               <p>
                 {step === "face-setup"
-                  ? "Use the computer or phone that stays at the house. It will ask for your face or fingerprint. Do not use the phone you carry if you can avoid it."
-                  : "The house device will ask for your face or fingerprint."}
+                  ? "Use the computer or phone that stays at the house. It will ask for your face or fingerprint. Mavren only checks that this is the device you register. It does not match your face to an identity card."
+                  : "The house device will ask for your face or fingerprint. Mavren checks the device, not an identity card."}
               </p>
               {step === "face-setup" ? (
                 <label>
@@ -688,14 +834,15 @@ export default function Desk() {
   }
 
   const seat = roleById(ledger.role);
-  const visible = PAYMENTS.filter((payment) => matches(payment, ledger, filter));
+  const visible = listedPayments().filter((payment) => matches(payment, ledger, filter));
 
   return (
     <main className="shell">
       <header className="top">
         <div>
           <h1 className="mark">Mavren</h1>
-          <p className="eyebrow">Sample · Bonny Reach Energy</p>
+          <p className="eyebrow">{offline ? `On this device · no signal · ${companyName}` : ownBills > 0 ? companyName : `Practice bills · ${companyName}`}</p>
+          <p className="seat-copy">This book does not move money. The bank still pays. Mavren has no outside security certificate yet.</p>
         </div>
         <div className="seat">
           <p className="eyebrow">{person.name}</p>
@@ -729,6 +876,7 @@ export default function Desk() {
               ["departments", "Departments"],
               ["holds", "Bills"],
               ["record", "Notes"],
+              ["yard", "Your company"],
               ["offer", "Offer"],
             ] as const)
           : ([
@@ -745,6 +893,20 @@ export default function Desk() {
       </nav>
 
       {notice ? <p className="notice">{notice}</p> : null}
+
+      {view === "yard" && ledger.role === "chairman" ? (
+        <form className="actions" onSubmit={(event) => void saveCompany(event)}>
+          <p>This is how a company takes the book. The practice bills stay, so a new team can see the rules. Add your own vendor when you are ready. Open Mavren once while you have signal. After that the yard works with no internet, and the book syncs when the signal comes back. The face check proves the device, not a person. There is no outside certificate, and this does not connect to a bank.</p>
+          <input className="counter" value={yardName} onChange={(event) => setYardName(event.target.value)} placeholder="Company name" aria-label="Company name" />
+          <input className="counter" value={billVendor} onChange={(event) => setBillVendor(event.target.value)} placeholder="Vendor name" aria-label="Vendor name" />
+          <input className="counter" inputMode="numeric" value={billAmount} onChange={(event) => setBillAmount(event.target.value)} placeholder="Amount in naira" aria-label="Amount in naira" />
+          <input className="counter" value={billPurpose} onChange={(event) => setBillPurpose(event.target.value)} placeholder="What the bill is for" aria-label="What the bill is for" />
+          <input className="counter" value={billBy} onChange={(event) => setBillBy(event.target.value)} placeholder="Who asked for it" aria-label="Who asked for it" />
+          <input className="counter" value={billInvoice} onChange={(event) => setBillInvoice(event.target.value)} placeholder="Invoice number" aria-label="Invoice number" />
+          <input className="counter" value={billSite} onChange={(event) => setBillSite(event.target.value)} placeholder="Site" aria-label="Site" />
+          <button type="submit" className="primary">Save this company</button>
+        </form>
+      ) : null}
 
       {view === "today" ? (
         <TodayView
@@ -885,7 +1047,7 @@ function OwnerLocks({
   onFreeze: () => void;
 }) {
   const listed = new Set(familyLines(ledger).map((item) => item.id));
-  const open = VENDORS.filter((vendor) => !listed.has(vendor.id));
+  const open = listedVendors().filter((vendor) => !listed.has(vendor.id));
   return (
     <section className="locks">
       <div className="section-title">
@@ -945,7 +1107,7 @@ function TodayView({
 }) {
   const plan = rolloutNow(ledger);
   const industry = industryById(ledger.industry || "oil");
-  const mine = PAYMENTS.filter((payment) => onThisStep(payment, ledger));
+  const mine = listedPayments().filter((payment) => onThisStep(payment, ledger));
   const open = mine.filter((payment) => {
     const status = statusOf(payment, ledger);
     return status === "hard" || status === "needs-owner";
@@ -998,7 +1160,7 @@ function TodayView({
 
 function DepartmentsView({ ledger, onOpen }: { ledger: Ledger; onOpen: (id: string) => void }) {
   const [dept, setDept] = useState<Department | "All">("All");
-  const rows = PAYMENTS.filter((payment) => {
+  const rows = listedPayments().filter((payment) => {
     const status = statusOf(payment, ledger);
     if (status === "released" || status === "rejected") return false;
     return dept === "All" || departmentOf(payment) === dept;
@@ -1088,7 +1250,7 @@ function DeskView({
       </div>
       <div className="vendors">
         {OFFICERS.map((officer) => {
-          const bills = PAYMENTS.filter((payment) => payment.requestedBy === officer.name || ledger.proofs[payment.id]?.by === officer.name);
+          const bills = listedPayments().filter((payment) => payment.requestedBy === officer.name || ledger.proofs[payment.id]?.by === officer.name);
           return (
             <article key={officer.name} className="vendor">
               <div className="vendor-head">
@@ -1275,7 +1437,7 @@ function HoldCard({
 }
 
 function ChannelView({ ledger }: { ledger: Ledger }) {
-  const rows = PAYMENTS.filter((payment) => {
+  const rows = listedPayments().filter((payment) => {
     const status = statusOf(payment, ledger);
     return status !== "released" && status !== "rejected";
   });
@@ -1320,7 +1482,7 @@ function ChannelView({ ledger }: { ledger: Ledger }) {
 function VendorList({ ledger }: { ledger: Ledger }) {
   return (
     <div className="vendors">
-      {VENDORS.map((vendor) => {
+      {listedVendors().map((vendor) => {
         const signal = vendorSignals(vendor, ledger);
         return (
           <article key={vendor.id} className="vendor">

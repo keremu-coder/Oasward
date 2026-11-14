@@ -1,6 +1,6 @@
-# Oasarc
+# Oasward
 
-Oasarc holds a payment until a second person, who did not request it, can see that the work arrived and that the vendor is not tied to staff.
+Oasward holds a payment until a second person, who did not request it, can see that the work arrived and that the vendor is not tied to staff.
 
 One officer cannot raise a contractor and pay that contractor.
 
@@ -26,17 +26,17 @@ The same rules cover a Nigerian company in any industry: oil, construction, manu
 
 Start with one gate. For this oil company that is the yard, for two weeks. Then electrical and cleaning. Then loading and people. Offshore last. The owner opens the next gate. Officers cannot.
 
-The owner’s seat takes three things. The code he knows. Six numbers from his phone. His face or fingerprint on the device that stays at the house. The device checks the face. Oasarc only checks that it is the device he registered. Officers stop after the six numbers. They never reach his seat.
+The owner’s seat takes three things. The code he knows. Six numbers from his phone. His face or fingerprint on the device that stays at the house. The device checks the face. Oasward only checks that it is the device he registered. Officers stop after the six numbers. They never reach his seat.
 
 If the phone is stolen and he has forgotten the code, an officer still cannot open the seat. He uses the house device, or the one he added while signed in and keeps away from the house, and one spare code from the paper. That sets a new code and the place he no longer has stops working. If both places are gone, or the paper is gone too, the company cannot open his seat. Officers cannot add a device.
 
 The file is sealed with AES-256-GCM. Each save uses a new nonce. The key is not in git. If the key is missing, the book does not open and nothing is replaced. In production the session cookie is only sent over HTTPS. A witness note is not sent to an officer. Pay or No is checked on the server. Restoring the sample puts the practice bills back and keeps what was decided.
 
-Controls in use: encryption, fresh key material, more than one factor, least privilege, and an audit that is not thrown away. Oasarc has no outside security certificate yet.
+Controls in use: encryption, fresh key material, more than one factor, least privilege, and an audit that is not thrown away. Oasward has no outside security certificate yet.
 
 The first time, the owner enters the setup key from the server (`MAVREN_SETUP_TOKEN`, at least 32 characters, kept by whoever deployed it) and chooses his own code. Without that key nobody can claim the seat, so a stranger who reaches a new book first gets nothing. He then sets a code for each person. Those codes are kept on the server. They are not written in this book. An officer cannot set one.
 
-The company pays an annual fee. A small industrial company pays one fee. A medium oil contractor pays the fee and the work to put it in. A large oil company takes a contract. A group with many sites takes one licence. The fee moves with sites, companies in the group, the band of money that moves in a year, books that must be joined, and the help to put it in. It is not a cut of money stopped. Workers are not charged. Oasarc does not claim fraud is gone.
+The company pays an annual fee. A small industrial company pays one fee. A medium oil contractor pays the fee and the work to put it in. A large oil company takes a contract. A group with many sites takes one licence. The fee moves with sites, companies in the group, the band of money that moves in a year, books that must be joined, and the help to put it in. It is not a cut of money stopped. Workers are not charged. Oasward does not claim fraud is gone.
 
 Gate counters sign in with a personal code only, so no phone is needed. They can file counts and nothing else, and a count is always recorded under the name they signed in with. The site seat can no longer file a count.
 
@@ -44,9 +44,9 @@ A hard stop can be overridden only by the owner. The override stays in the recor
 
 ## The channel
 
-Most of the theft in a yard does not happen on a camera. It happens on paper: a request, a gate book, an invoice, and six officers signing each other. Oasarc breaks that chain. Each bill has to pass a real order, a count by someone who is not an officer, a vendor that is not tied to staff, and the owner. Officer signatures are kept. They do not close the chain.
+Most of the theft in a yard does not happen on a camera. It happens on paper: a request, a gate book, an invoice, and six officers signing each other. Oasward breaks that chain. Each bill has to pass a real order, a count by someone who is not an officer, a vendor that is not tied to staff, and the owner. Officer signatures are kept. They do not close the chain.
 
-Oasarc is not a camera, and it does not file a report to a bank. It stops the paper inside the company before the money moves.
+Oasward is not a camera, and it does not file a report to a bank. It stops the paper inside the company before the money moves.
 
 Offshore, loading, electrical, people, cleaning, and the yard use that same door. The owner does not learn a new system for each department. In the morning he sees one list, in plain sentences. Red means do not pay. He presses Pay or No.
 

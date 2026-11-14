@@ -805,7 +805,7 @@ export function weekCeiling(p: Payment, ledger: Ledger): { over: boolean; kind: 
 
 function weekSide(p: Payment, ledger: Ledger, kind: "vendor" | "department"): { over: boolean; sum: number; count: number } {
   const week = weekOf(p.date);
-  const group = PAYMENTS.filter((other) => {
+  const group = listedPayments().filter((other) => {
     if (ledger.rejected[other.id]) return false;
     if (weekOf(other.date) !== week) return false;
     if (kind === "vendor") return other.vendorId === p.vendorId;
@@ -851,7 +851,7 @@ export function sameGoods(p: Payment, ledger: Ledger): Payment[] {
   const goods = goodsOf(p);
   if (goods === "other") return [p];
   const week = weekOf(p.date);
-  const group = PAYMENTS.filter((other) => {
+  const group = listedPayments().filter((other) => {
     if (ledger.rejected[other.id]) return false;
     if (goodsOf(other) !== goods) return false;
     if (other.site !== p.site) return false;
@@ -980,14 +980,31 @@ function trim(x: number): string {
     .replace(/(\.\d)0$/, "$1");
 }
 
+const addedVendors: Vendor[] = [];
+const addedPayments: Payment[] = [];
+
+/** Company bills sit beside the practice bills. An empty list leaves the practice book unchanged. */
+export function useCompanyBooks(vendors: Vendor[], payments: Payment[]) {
+  addedVendors.splice(0, addedVendors.length, ...vendors);
+  addedPayments.splice(0, addedPayments.length, ...payments);
+}
+
+export function listedVendors(): Vendor[] {
+  return addedVendors.length ? [...VENDORS, ...addedVendors] : VENDORS;
+}
+
+export function listedPayments(): Payment[] {
+  return addedPayments.length ? [...PAYMENTS, ...addedPayments] : PAYMENTS;
+}
+
 export function vendorById(id: string): Vendor {
-  const v = VENDORS.find((item) => item.id === id);
+  const v = listedVendors().find((item) => item.id === id);
   if (!v) throw new Error(`Unknown vendor ${id}`);
   return v;
 }
 
 export function paymentById(id: string): Payment {
-  const p = PAYMENTS.find((item) => item.id === id);
+  const p = listedPayments().find((item) => item.id === id);
   if (!p) throw new Error(`Unknown payment ${id}`);
   return p;
 }
@@ -1013,7 +1030,7 @@ export function vendorSignals(v: Vendor, ledger?: Ledger): { band: Band; lines: 
     lines.push(kin);
     blocked = true;
   }
-  const twins = VENDORS.filter((o) => o.id !== v.id && o.accountNumber === v.accountNumber);
+  const twins = listedVendors().filter((o) => o.id !== v.id && o.accountNumber === v.accountNumber);
   if (twins.length) {
     lines.push(`Pays into the same ${v.bank} account as ${twins.map((t) => t.name).join(", ")}.`);
     blocked = true;
@@ -1038,7 +1055,7 @@ export function broughtFresh(p: Payment, ledger: Ledger): boolean {
   if (!isOfficer(p.requestedBy)) return false;
   const vendor = vendorById(p.vendorId);
   if (vendor.historicalPaid > 0) return false;
-  return !PAYMENTS.some((other) => other.id !== p.id && other.vendorId === vendor.id && ledger.released[other.id]);
+  return !listedPayments().some((other) => other.id !== p.id && other.vendorId === vendor.id && ledger.released[other.id]);
 }
 
 export function invoiceFlag(p: Payment, payments: Payment[]): Flag | null {
@@ -1089,7 +1106,7 @@ export function flagsFor(p: Payment, ledger: Ledger): Flag[] {
       detail: `The order was ${nairaFull(p.poAmount)}. The invoice is ${nairaFull(p.amount)}.`,
     });
   }
-  const twice = invoiceFlag(p, PAYMENTS);
+  const twice = invoiceFlag(p, listedPayments());
   if (twice) flags.push(twice);
   const line = ledger.line;
   if (p.amount >= line * 0.9 && p.amount < line) {
@@ -1101,7 +1118,7 @@ export function flagsFor(p: Payment, ledger: Ledger): Flag[] {
     });
   }
   if (p.splitGroup) {
-    const group = PAYMENTS.filter((o) => o.splitGroup === p.splitGroup && !ledger.rejected[o.id]);
+    const group = listedPayments().filter((o) => o.splitGroup === p.splitGroup && !ledger.rejected[o.id]);
     const sum = group.reduce((s, o) => s + o.amount, 0);
     if (group.length > 1 && sum >= line && group.every((o) => o.amount < line)) {
       flags.push({
@@ -1177,7 +1194,7 @@ function ringFlag(p: Payment, ledger: Ledger): Flag | null {
       detail: `${names.join(" and ")} are both on this bill. The rest of the officers can sign it too. That is still one hand. Only the owner releases it.`,
     };
   }
-  const signedBothWays = PAYMENTS.some(
+  const signedBothWays = listedPayments().some(
     (other) =>
       other.id !== p.id &&
       isOfficer(other.requestedBy) &&
@@ -1231,7 +1248,7 @@ function officerCountIndex(p: Payment, ledger: Ledger): number {
   const proof = ledger.proofs[p.id];
   if (!proof) return 0;
   const month = proof.at.slice(0, 7);
-  const group = PAYMENTS.filter((other) => {
+  const group = listedPayments().filter((other) => {
     if (!isOfficer(other.requestedBy)) return false;
     const otherProof = ledger.proofs[other.id];
     if (!otherProof || otherProof.by !== proof.by) return false;
@@ -1351,7 +1368,7 @@ export function totals(ledger: Ledger) {
   let rejected = 0;
   let hard = 0;
   let ready = 0;
-  for (const p of PAYMENTS) {
+  for (const p of listedPayments()) {
     const s = statusOf(p, ledger);
     if (s === "released") released += p.amount;
     else if (s === "rejected") rejected += p.amount;
@@ -1581,7 +1598,7 @@ export function addKin(ledger: Ledger, vendorId: string, sentence: string): { ok
   if (blocked) return { error: blocked };
   const text = sentence.trim();
   if (text.length < 12) return { error: "Write who this company belongs to. A short note is not a record." };
-  if (!VENDORS.some((vendor) => vendor.id === vendorId)) return { error: "That company is not on the list." };
+  if (!listedVendors().some((vendor) => vendor.id === vendorId)) return { error: "That company is not on the list." };
   if (KIN[vendorId] || ledger.kin[vendorId]) return { error: "This company is already on the family list." };
   return { ok: { ...ledger, kin: { ...ledger.kin, [vendorId]: text } } };
 }

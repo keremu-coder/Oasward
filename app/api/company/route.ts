@@ -1,0 +1,127 @@
+import { randomBytes } from "crypto";
+import { DOOR, openSeal, readCompany, readCookie, refuseCrossSite, writeCompany, type CompanyBook } from "@/lib/door.server";
+import { exclusive } from "@/lib/exclusive";
+import { todayStamp, type Payment, type Vendor } from "@/lib/ledger";
+
+function clean(value: unknown, max: number): string {
+  return String(value ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+}
+
+export async function GET(request: Request) {
+  const foreign = refuseCrossSite(request);
+  if (foreign) return foreign;
+  const person = openSeal(readCookie(request));
+  if (!person) return Response.json({ error: "Sign in as yourself." }, { status: 401 });
+  const company = await readCompany();
+  return Response.json({ company });
+}
+
+export async function POST(request: Request) {
+  const foreign = refuseCrossSite(request);
+  if (foreign) return foreign;
+  const person = openSeal(readCookie(request));
+  if (!person || person.role !== "chairman") {
+    return Response.json({ error: "Only the owner can put this company's name on the book." }, { status: 403 });
+  }
+  const body = (await request.json().catch(() => null)) as {
+    name?: string;
+    seats?: Record<string, string>;
+    bill?: {
+      vendorName?: string;
+      bank?: string;
+      accountName?: string;
+      accountNumber?: string;
+      directors?: string;
+      amount?: number;
+      purpose?: string;
+      requestedBy?: string;
+      site?: string;
+      invoice?: string;
+      needsField?: boolean;
+    };
+  } | null;
+  if (!body) return Response.json({ error: "Nothing was sent." }, { status: 400 });
+
+  try {
+    const company = await exclusive("company", async () => {
+      const book = await readCompany();
+      if (typeof body.name === "string" && body.name.trim()) book.name = clean(body.name, 80);
+      if (body.seats && typeof body.seats === "object") {
+        for (const seat of DOOR) {
+          const name = body.seats[seat.id];
+          if (typeof name === "string" && name.trim()) book.seats[seat.id] = clean(name, 60);
+        }
+      }
+      if (body.bill) {
+        const added = addBill(book, body.bill);
+        if ("error" in added) return added;
+        book.vendors = added.ok.vendors;
+        book.payments = added.ok.payments;
+      }
+      await writeCompany(book);
+      return book;
+    });
+    if ("error" in company) return Response.json({ error: company.error }, { status: 400 });
+    return Response.json({ company });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "The record did not open.";
+    if (message.startsWith("The record")) return Response.json({ error: message }, { status: 503 });
+    throw error;
+  }
+}
+
+function addBill(book: CompanyBook, bill: NonNullable<{
+  vendorName?: string;
+  bank?: string;
+  accountName?: string;
+  accountNumber?: string;
+  directors?: string;
+  amount?: number;
+  purpose?: string;
+  requestedBy?: string;
+  site?: string;
+  invoice?: string;
+  needsField?: boolean;
+}>): { ok: CompanyBook } | { error: string } {
+  const vendorName = clean(bill.vendorName, 80);
+  const purpose = clean(bill.purpose, 120);
+  const invoice = clean(bill.invoice, 40);
+  const requestedBy = clean(bill.requestedBy, 80);
+  const amount = Number(bill.amount);
+  if (vendorName.length < 2) return { error: "Write the vendor's name." };
+  if (purpose.length < 8) return { error: "Write what this bill is for." };
+  if (invoice.length < 2) return { error: "Write the invoice number." };
+  if (requestedBy.length < 2) return { error: "Write who asked for it." };
+  if (!Number.isInteger(amount) || amount <= 0 || amount > 1_000_000_000_000) return { error: "Write the amount in naira, as a whole number." };
+  const id = randomBytes(4).toString("hex");
+  const vendor: Vendor = {
+    id: `co-${id}`,
+    name: vendorName,
+    cac: "Not on file",
+    tin: "Not on file",
+    tinValid: false,
+    incorporated: "Not on file",
+    firstPaid: todayStamp(),
+    shelf: false,
+    bank: clean(bill.bank, 40) || "Not on file",
+    accountName: clean(bill.accountName, 80) || vendorName,
+    accountNumber: (clean(bill.accountNumber, 20).replace(/\D/g, "") || `co${id}`).slice(0, 20),
+    directors: clean(bill.directors, 80) || "Not on file",
+    historicalPaid: 0,
+  };
+  const payment: Payment = {
+    id: `bill-${id}`,
+    vendorId: vendor.id,
+    amount,
+    purpose,
+    requestedBy,
+    site: clean(bill.site, 40) || "Yard",
+    po: null,
+    poAmount: null,
+    invoice,
+    needsField: bill.needsField !== false,
+    splitGroup: null,
+    date: todayStamp(),
+  };
+  return { ok: { ...book, vendors: [...book.vendors, vendor], payments: [...book.payments, payment] } };
+}

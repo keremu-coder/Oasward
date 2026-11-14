@@ -56,7 +56,13 @@ A worker’s performance, on this door, is not a score. It is whether the work t
 
 ## This build
 
-The ledger in the app is a sample for Bonny Reach Energy. It is not a bank connection, and it is not a live set of books. Release, refusal, field confirmation, and witness notes stay in the browser you open.
+The ledger in the app starts as a practice book for Bonny Reach Energy. It is not a bank connection, and it does not move money. The company's bank still pays. Release, refusal, field confirmation, and witness notes are decided in Mavren.
+
+Open it once while the laptop has signal. After that a yard with no internet keeps working from the copy on the device. When the signal returns, that copy syncs. The owner can put the company name on the book and add a real bill under Your company. The practice bills stay so a new team can see the rules. The seat stays signed in for seven days so a week at a site does not kick them out.
+
+Mavren checks that a face or fingerprint was done on the registered device. It does not match a face to an identity card. The record key still lives with the server, not in a hardware security module. There is no outside security certificate. The page says so.
+
+Set `MAVREN_ORIGIN` to the exact https address before a production deploy, or the owner's face step will not open.
 
 Switch the seat in the header. Chairman, finance, procurement, site, and witness do not see the same actions.
 

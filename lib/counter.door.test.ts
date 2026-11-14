@@ -15,7 +15,7 @@ test("a gate counter signs in with a personal code only and gets a counter seat"
   assert.ok(!("error" in result) && result.step === "in", "error" in result ? result.error : "");
   if ("error" in result || result.step !== "in") return;
   assert.equal(result.person.role, "counter");
-  const seat = result.cookies.find((cookie) => cookie.includes("Max-Age=43200"));
+  const seat = result.cookies.find((cookie) => cookie.includes("Max-Age=604800"));
   assert.ok(seat, "a sign-in cookie is set");
   const token = decodeURIComponent(seat.split(";")[0].split("=").slice(1).join("="));
   assert.equal(openSeal(token)?.role, "counter");

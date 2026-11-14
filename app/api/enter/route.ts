@@ -5,7 +5,8 @@ export async function GET(request: Request) {
   if (foreign) return foreign;
   const person = openSeal(readCookie(request));
   const door = await doorState();
-  return Response.json({ ...door, person });
+  const named = person ? door.people.find((item) => item.id === person.id) : null;
+  return Response.json({ ...door, person: person && named ? { ...person, name: named.name } : person });
 }
 
 export async function POST(request: Request) {

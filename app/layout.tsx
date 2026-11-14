@@ -1,12 +1,13 @@
 import type { Metadata, Viewport } from "next";
 import Boot from "./boot";
 import "./globals.css";
+import { BRAND } from "@/lib/brand";
 
 export const metadata: Metadata = {
-  title: "Mavren",
+  title: BRAND,
   description: "Payment control. One person cannot raise a vendor and pay that vendor.",
   manifest: "/manifest.webmanifest",
-  appleWebApp: { capable: true, title: "Mavren" },
+  appleWebApp: { capable: true, title: BRAND },
 };
 
 export const viewport: Viewport = {

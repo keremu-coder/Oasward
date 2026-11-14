@@ -1,3 +1,4 @@
+import { BRAND } from "./brand";
 export type Customer = "small" | "contractor" | "oil" | "group";
 export type Volume = "under" | "mid" | "over";
 export type Billing = "year" | "month";
@@ -31,7 +32,7 @@ export const MOVES = [
 export const NOT_A_CUT = "The fee is not a cut of money stopped. Stopping more does not raise the bill.";
 
 export const PROMISE =
-  "Mavren does not claim fraud is gone. It holds a payment until someone who did not request it has seen the work, and the vendor is not tied to staff.";
+  `${BRAND} does not claim fraud is gone. It holds a payment until someone who did not request it has seen the work, and the vendor is not tied to staff.`;
 
 export function offerLine(customer: Customer, sites: number, companies: number, volume: Volume, billing: Billing = "year"): string {
   const plan = BILLING.find((item) => item.id === billing) ?? BILLING[0];

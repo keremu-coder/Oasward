@@ -1,5 +1,6 @@
 import type { RegistrationResponseJSON } from "@simplewebauthn/server";
 import { awayOptions, awaySave, refuseCrossSite } from "@/lib/door.server";
+import { serial } from "@/lib/store";
 
 export async function GET(request: Request) {
   const foreign = refuseCrossSite(request);
@@ -9,7 +10,7 @@ export async function GET(request: Request) {
   return Response.json({ options: result.options }, { headers: { "set-cookie": result.cookie } });
 }
 
-export async function POST(request: Request) {
+export const POST = serial(async (request: Request) => {
   const foreign = refuseCrossSite(request);
   if (foreign) return foreign;
   const body = (await request.json().catch(() => null)) as { response?: RegistrationResponseJSON } | null;
@@ -17,4 +18,4 @@ export async function POST(request: Request) {
   const result = await awaySave(request, body.response);
   if ("error" in result) return Response.json({ error: result.error }, { status: 403 });
   return Response.json({ ok: true }, { headers: { "set-cookie": result.cookie } });
-}
+});

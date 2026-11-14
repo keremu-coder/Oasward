@@ -769,6 +769,8 @@ export function rolloutNow(ledger: Ledger) {
 }
 
 export function onThisStep(p: Payment, ledger: Ledger): boolean {
+  // The staged plan below is the practice oil company's. A company's own book has every bill on the owner's list.
+  if (liveBook) return true;
   if ((ledger.industry || "oil") !== "oil") return false;
   return rolloutNow(ledger).open.includes(departmentOf(p));
 }
@@ -929,6 +931,9 @@ const SEED_REPORTS: Report[] = [
 ];
 
 export function initialLedger(): Ledger {
+  if (liveBook) {
+    return { role: "chairman", line: 50_000_000, released: {}, rejected: {}, proofs: {}, reports: [], audit: [], kin: {}, industry: "oil", rollout: 0, frozen: false };
+  }
   return {
     role: "chairman",
     line: 50_000_000,
@@ -989,11 +994,28 @@ export function useCompanyBooks(vendors: Vendor[], payments: Payment[]) {
   addedPayments.splice(0, addedPayments.length, ...payments);
 }
 
+let liveBook = false;
+
+/**
+ * Live mode is a company's real book. The practice vendors and bills are not in it, the ledger starts empty, and
+ * nothing is invented. Off, Mavren behaves as it always has. The server turns it on with MAVREN_LIVE=1 and tells the
+ * browser, so both sides read the same book.
+ */
+export function useLive(on: boolean): void {
+  liveBook = on;
+}
+
+export function isLive(): boolean {
+  return liveBook;
+}
+
 export function listedVendors(): Vendor[] {
+  if (liveBook) return [...addedVendors];
   return addedVendors.length ? [...VENDORS, ...addedVendors] : VENDORS;
 }
 
 export function listedPayments(): Payment[] {
+  if (liveBook) return [...addedPayments];
   return addedPayments.length ? [...PAYMENTS, ...addedPayments] : PAYMENTS;
 }
 

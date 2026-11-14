@@ -93,6 +93,13 @@ Vercel has no disk that lasts, so on Vercel Mavren keeps its sealed records in S
 | `MAVREN_DATA_KEY` | The record key, 32 random bytes in base64url |
 | `MAVREN_SETUP_TOKEN` | 32 or more characters. The owner types it once to claim his seat. |
 | `MAVREN_ORIGIN` | The exact public address, `https://...`, no trailing slash |
+| `MAVREN_LIVE` | `1` for a company's real book. Leave it out for the practice book. |
+
+### A company's real book
+
+With `MAVREN_LIVE=1` the book is the company's own. The practice vendors and bills are gone, the record starts empty, the headline sample figure and the Restore sample button are not shown, and a bill from any industry reaches the owner's list. The practice book is still there on a deploy without it.
+
+Each bill needs the vendor's bank, a 10-digit account number and the name on the account. Without them the shared-account rule has nothing to compare. A tax number (TIN) and a purchase order number with its amount are optional, and a bill without them is red until the owner decides. Mavren checks that a TIN has the right shape. It does not ask the tax office. The same vendor billing again, same account and same name, is one vendor. The same account under another name is a second vendor and is frozen.
 
 Make each random value with `node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"`.
 

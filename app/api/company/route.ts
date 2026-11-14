@@ -1,11 +1,8 @@
 import { randomBytes } from "crypto";
 import { DOOR, openSeal, readCompany, readCookie, refuseCrossSite, writeCompany, type CompanyBook } from "@/lib/door.server";
 import { exclusive } from "@/lib/exclusive";
-import { todayStamp, type Payment, type Vendor } from "@/lib/ledger";
-
-function clean(value: unknown, max: number): string {
-  return String(value ?? "").replace(/\s+/g, " ").trim().slice(0, max);
-}
+import { addBill, clean, type BillInput } from "@/lib/intake";
+import { isLive, todayStamp } from "@/lib/ledger";
 
 export async function GET(request: Request) {
   const foreign = refuseCrossSite(request);
@@ -26,19 +23,7 @@ export async function POST(request: Request) {
   const body = (await request.json().catch(() => null)) as {
     name?: string;
     seats?: Record<string, string>;
-    bill?: {
-      vendorName?: string;
-      bank?: string;
-      accountName?: string;
-      accountNumber?: string;
-      directors?: string;
-      amount?: number;
-      purpose?: string;
-      requestedBy?: string;
-      site?: string;
-      invoice?: string;
-      needsField?: boolean;
-    };
+    bill?: BillInput;
   } | null;
   if (!body) return Response.json({ error: "Nothing was sent." }, { status: 400 });
 
@@ -53,7 +38,7 @@ export async function POST(request: Request) {
         }
       }
       if (body.bill) {
-        const added = addBill(book, body.bill);
+        const added = addBill(book, body.bill, randomBytes(4).toString("hex"), isLive(), todayStamp());
         if ("error" in added) return added;
         book.vendors = added.ok.vendors;
         book.payments = added.ok.payments;
@@ -68,60 +53,4 @@ export async function POST(request: Request) {
     if (message.startsWith("The record")) return Response.json({ error: message }, { status: 503 });
     throw error;
   }
-}
-
-function addBill(book: CompanyBook, bill: NonNullable<{
-  vendorName?: string;
-  bank?: string;
-  accountName?: string;
-  accountNumber?: string;
-  directors?: string;
-  amount?: number;
-  purpose?: string;
-  requestedBy?: string;
-  site?: string;
-  invoice?: string;
-  needsField?: boolean;
-}>): { ok: CompanyBook } | { error: string } {
-  const vendorName = clean(bill.vendorName, 80);
-  const purpose = clean(bill.purpose, 120);
-  const invoice = clean(bill.invoice, 40);
-  const requestedBy = clean(bill.requestedBy, 80);
-  const amount = Number(bill.amount);
-  if (vendorName.length < 2) return { error: "Write the vendor's name." };
-  if (purpose.length < 8) return { error: "Write what this bill is for." };
-  if (invoice.length < 2) return { error: "Write the invoice number." };
-  if (requestedBy.length < 2) return { error: "Write who asked for it." };
-  if (!Number.isInteger(amount) || amount <= 0 || amount > 1_000_000_000_000) return { error: "Write the amount in naira, as a whole number." };
-  const id = randomBytes(4).toString("hex");
-  const vendor: Vendor = {
-    id: `co-${id}`,
-    name: vendorName,
-    cac: "Not on file",
-    tin: "Not on file",
-    tinValid: false,
-    incorporated: "Not on file",
-    firstPaid: todayStamp(),
-    shelf: false,
-    bank: clean(bill.bank, 40) || "Not on file",
-    accountName: clean(bill.accountName, 80) || vendorName,
-    accountNumber: (clean(bill.accountNumber, 20).replace(/\D/g, "") || `co${id}`).slice(0, 20),
-    directors: clean(bill.directors, 80) || "Not on file",
-    historicalPaid: 0,
-  };
-  const payment: Payment = {
-    id: `bill-${id}`,
-    vendorId: vendor.id,
-    amount,
-    purpose,
-    requestedBy,
-    site: clean(bill.site, 40) || "Yard",
-    po: null,
-    poAmount: null,
-    invoice,
-    needsField: bill.needsField !== false,
-    splitGroup: null,
-    date: todayStamp(),
-  };
-  return { ok: { ...book, vendors: [...book.vendors, vendor], payments: [...book.payments, payment] } };
 }

@@ -1,6 +1,6 @@
 import { exclusive } from "@/lib/exclusive";
 import { acceptLedger, forPerson, openSeal, readCompany, readCookie, readLedger, refuseCrossSite, writeLedger } from "@/lib/door.server";
-import { initialLedger, keepStoredNotes, redactNotes, todayStamp, type Ledger } from "@/lib/ledger";
+import { initialLedger, isLive, keepStoredNotes, redactNotes, todayStamp, type Ledger } from "@/lib/ledger";
 
 function locked(error: unknown) {
   const message = error instanceof Error ? error.message : "The record did not open.";
@@ -51,6 +51,9 @@ export async function PUT(request: Request) {
   if (foreign) return foreign;
   const person = openSeal(readCookie(request));
   if (!person) return Response.json({ error: "Sign in as yourself." }, { status: 401 });
+  if (isLive()) {
+    return Response.json({ error: "This is the company's own book. There is no sample to restore." }, { status: 403 });
+  }
   if (person.role !== "chairman") {
     return Response.json({ error: "Only the owner can restore the sample. A decision cannot be wiped." }, { status: 403 });
   }

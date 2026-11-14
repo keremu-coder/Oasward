@@ -20,6 +20,14 @@ export type CompanyDraft = {
     invoice: string;
     site: string;
     needsField: boolean;
+    bank?: string;
+    accountName?: string;
+    accountNumber?: string;
+    tin?: string;
+    cac?: string;
+    directors?: string;
+    po?: string;
+    poAmount?: number;
   };
 };
 

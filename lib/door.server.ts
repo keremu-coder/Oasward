@@ -9,7 +9,7 @@ import {
   verifyRegistrationResponse,
 } from "@simplewebauthn/server";
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simplewebauthn/server";
-import { authorChange, initialLedger, todayStamp, useCompanyBooks, type Ledger, type Payment, type Role, type Vendor } from "./ledger";
+import { authorChange, initialLedger, isLive, todayStamp, useCompanyBooks, useLive, type Ledger, type Payment, type Role, type Vendor } from "./ledger";
 import { sealTrail, trailBroken } from "./chain";
 import { codeOk, codeProblem, hashSecretCode, isHashed } from "./codehash";
 import { exclusive } from "./exclusive";
@@ -24,6 +24,9 @@ const SEAT = "mavren-seat";
 const SEAT_SECONDS = 7 * 24 * 60 * 60;
 const WAIT = "mavren-wait";
 const AWAY = "mavren-away";
+// MAVREN_LIVE=1 is a company's real book: no practice bills, an empty starting ledger, nothing invented.
+useLive(process.env.MAVREN_LIVE === "1");
+
 const FILE = path.join(process.cwd(), "data", "ledger.json");
 const FACTORS = path.join(process.cwd(), "data", "factors.json");
 const CODES = path.join(process.cwd(), "data", "codes.json");
@@ -221,7 +224,7 @@ export type CompanyBook = {
 };
 
 export function emptyCompany(): CompanyBook {
-  return { name: "Bonny Reach Energy", seats: {}, vendors: [], payments: [] };
+  return { name: isLive() ? "Your company" : "Bonny Reach Energy", seats: {}, vendors: [], payments: [] };
 }
 
 function asCompany(value: unknown): CompanyBook {
@@ -243,7 +246,17 @@ function asCompany(value: unknown): CompanyBook {
   };
 }
 
+/**
+ * The company's book, with its vendors and bills loaded into the rules, so a decision made on a fresh server
+ * is judged against the same bills the owner sees.
+ */
 export async function readCompany(): Promise<CompanyBook> {
+  const book = await readCompanyRecord();
+  useCompanyBooks(book.vendors, book.payments);
+  return book;
+}
+
+async function readCompanyRecord(): Promise<CompanyBook> {
   const raw = await store().get(COMPANY);
   if (raw === null) return emptyCompany();
   assertSealed(raw);
@@ -266,6 +279,7 @@ export async function doorState() {
     people: DOOR.map((person) => ({ id: person.id, name: company.seats[person.id] || person.name, hasCode: Boolean(codes[person.id]), role: person.role })),
     needsOwnerCode: !codes.owner,
     company: { name: company.name, seats: company.seats, ownBills: company.payments.length },
+    live: isLive(),
   };
 }
 

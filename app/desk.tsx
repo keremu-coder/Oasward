@@ -42,7 +42,9 @@ import {
   statusOf,
   todayStamp,
   totals,
+  isLive,
   useCompanyBooks,
+  useLive,
   vendorById,
   vendorSignals,
   departmentOf,
@@ -51,6 +53,7 @@ import {
   type Payment,
   type Vendor,
 } from "@/lib/ledger";
+import { addBill } from "@/lib/intake";
 import { BILLING, CUSTOMERS, MOVES, NOT_A_CUT, PROMISE, VOLUME, offerLine, type Billing, type Customer, type Volume } from "@/lib/offer";
 import { clearYard, loadYard, saveYard, type CompanyDraft, type YardCompany } from "@/lib/yard";
 
@@ -99,6 +102,12 @@ export default function Desk() {
   const [billBy, setBillBy] = useState("");
   const [billInvoice, setBillInvoice] = useState("");
   const [billSite, setBillSite] = useState("Yard");
+  const [billBank, setBillBank] = useState("");
+  const [billAccountNo, setBillAccountNo] = useState("");
+  const [billAccountName, setBillAccountName] = useState("");
+  const [billTin, setBillTin] = useState("");
+  const [billPo, setBillPo] = useState("");
+  const [billPoAmount, setBillPoAmount] = useState("");
   const [seatNames, setSeatNames] = useState<Record<string, string>>({});
 
   useEffect(() => {
@@ -122,39 +131,11 @@ export default function Desk() {
     };
     if (body.bill) {
       const id = (globalThis.crypto?.randomUUID?.() || String(Date.now())).replace(/-/g, "").slice(0, 8);
-      const vendor: Vendor = {
-        id: `co-${id}`,
-        name: body.bill.vendorName,
-        cac: "Not on file",
-        tin: "Not on file",
-        tinValid: false,
-        incorporated: "Not on file",
-        firstPaid: todayStamp(),
-        shelf: false,
-        bank: "Not on file",
-        accountName: body.bill.vendorName,
-        accountNumber: `co${id}`,
-        directors: "Not on file",
-        historicalPaid: 0,
-      };
-      next.vendors = [...(next.vendors || []), vendor];
-      next.payments = [
-        ...(next.payments || []),
-        {
-          id: `bill-${id}`,
-          vendorId: vendor.id,
-          amount: body.bill.amount,
-          purpose: body.bill.purpose,
-          requestedBy: body.bill.requestedBy,
-          site: body.bill.site || "Yard",
-          po: null,
-          poAmount: null,
-          invoice: body.bill.invoice,
-          needsField: true,
-          splitGroup: null,
-          date: todayStamp(),
-        },
-      ];
+      const added = addBill({ vendors: next.vendors || [], payments: next.payments || [] }, body.bill, id, isLive(), todayStamp());
+      if ("ok" in added) {
+        next.vendors = added.ok.vendors;
+        next.payments = added.ok.payments;
+      }
     }
     next.ownBills = next.payments?.length || 0;
     return next;
@@ -203,6 +184,12 @@ export default function Desk() {
       const doorRes = await fetch("/api/enter", { signal: AbortSignal.timeout(8000) });
       if (!doorRes.ok) throw new Error("door");
       const door = await doorRes.json();
+      useLive(Boolean(door.live));
+      try {
+        localStorage.setItem("mavren-live", door.live ? "1" : "0");
+      } catch {
+        // Private windows can refuse storage. The book still opens.
+      }
       setPeople(door.people ?? []);
       setNeedsOwnerCode(Boolean(door.needsOwnerCode));
       rememberCompany(door.company);
@@ -237,6 +224,11 @@ export default function Desk() {
     } catch {
       const saved = await loadYard();
       if (saved?.ledger && saved.person) {
+        try {
+          useLive(localStorage.getItem("mavren-live") === "1");
+        } catch {
+          // Without storage the offline copy opens as it was saved.
+        }
         rememberCompany(saved.company);
         setPeople(saved.people ?? []);
         setPerson(saved.person);
@@ -745,6 +737,15 @@ export default function Desk() {
     }
   }
 
+  function resetBillDetails() {
+    setBillBank("");
+    setBillAccountNo("");
+    setBillAccountName("");
+    setBillTin("");
+    setBillPo("");
+    setBillPoAmount("");
+  }
+
   async function saveCompany(event: FormEvent) {
     event.preventDefault();
     const amount = Number(billAmount.replace(/[^\d]/g, ""));
@@ -757,7 +758,27 @@ export default function Desk() {
     if (yardName.trim()) body.name = yardName.trim();
     if (Object.keys(seats).length) body.seats = seats;
     if (billVendor.trim()) {
-      body.bill = { vendorName: billVendor.trim(), amount, purpose: billPurpose.trim(), requestedBy: billBy.trim(), invoice: billInvoice.trim(), site: billSite.trim() || "Yard", needsField: true };
+      const poAmount = Number(billPoAmount.replace(/[^\d]/g, ""));
+      body.bill = {
+        vendorName: billVendor.trim(),
+        amount,
+        purpose: billPurpose.trim(),
+        requestedBy: billBy.trim(),
+        invoice: billInvoice.trim(),
+        site: billSite.trim() || "Yard",
+        needsField: true,
+        bank: billBank.trim(),
+        accountName: billAccountName.trim(),
+        accountNumber: billAccountNo.trim(),
+        tin: billTin.trim(),
+        po: billPo.trim(),
+        poAmount: billPo.trim() ? poAmount : undefined,
+      };
+      const checked = addBill({ vendors: [], payments: [] }, body.bill, "check", isLive(), todayStamp());
+      if ("error" in checked) {
+        setNotice(checked.error);
+        return;
+      }
     }
     if (!body.name && !body.seats && !body.bill) {
       setNotice("Write the company name, a person's name, or a bill.");
@@ -786,6 +807,7 @@ export default function Desk() {
         setBillAmount("");
         setBillPurpose("");
         setBillInvoice("");
+        resetBillDetails();
       }
     };
     try {
@@ -812,6 +834,7 @@ export default function Desk() {
       setBillAmount("");
       setBillPurpose("");
       setBillInvoice("");
+      resetBillDetails();
       const cached = await loadYard();
       if (cached && person && ledger) {
         const nextPerson = body.seats?.[person.id] ? { ...person, name: body.seats[person.id] } : person;
@@ -975,7 +998,7 @@ export default function Desk() {
       <header className="top">
         <div>
           <h1 className="mark">Mavren</h1>
-          <p className="eyebrow">{offline ? `On this device · no signal · ${companyName}` : ownBills > 0 ? companyName : `Practice bills · ${companyName}`}</p>
+          <p className="eyebrow">{offline ? `On this device · no signal · ${companyName}` : ownBills > 0 || isLive() ? companyName : `Practice bills · ${companyName}`}</p>
           <p className="seat-copy">This book does not move money. The bank still pays. Mavren has no outside security certificate yet.</p>
         </div>
         <div className="seat">
@@ -1030,7 +1053,7 @@ export default function Desk() {
 
       {view === "yard" && ledger.role === "chairman" ? (
         <form className="actions" onSubmit={(event) => void saveCompany(event)}>
-          <p>This is how a company takes the book. Write your company name and the real names of the people in each chair. The practice bills stay, so a new team can see the rules. Add your own vendor when you are ready. Open Mavren once while you have signal. After that the yard works with no internet, including a new bill, and the book syncs when the signal comes back. The face check proves the device, not a person. There is no outside certificate, and this does not connect to a bank.</p>
+          <p>This is how a company takes the book. Write your company name and the real names of the people in each chair.{isLive() ? "" : " The practice bills stay, so a new team can see the rules."} Add your own vendor when you are ready. Open Mavren once while you have signal. After that the yard works with no internet, including a new bill, and the book syncs when the signal comes back. The face check proves the device, not a person. There is no outside certificate, and this does not connect to a bank.</p>
           <input className="counter" value={yardName} onChange={(event) => setYardName(event.target.value)} placeholder="Company name" aria-label="Company name" />
           {people.map((item) => (
             <input
@@ -1048,6 +1071,13 @@ export default function Desk() {
           <input className="counter" value={billBy} onChange={(event) => setBillBy(event.target.value)} placeholder="Who asked for it" aria-label="Who asked for it" />
           <input className="counter" value={billInvoice} onChange={(event) => setBillInvoice(event.target.value)} placeholder="Invoice number" aria-label="Invoice number" />
           <input className="counter" value={billSite} onChange={(event) => setBillSite(event.target.value)} placeholder="Site" aria-label="Site" />
+          <input className="counter" value={billBank} onChange={(event) => setBillBank(event.target.value)} placeholder="Vendor's bank" aria-label="Vendor's bank" />
+          <input className="counter" inputMode="numeric" value={billAccountNo} onChange={(event) => setBillAccountNo(event.target.value)} placeholder="Account number, 10 digits" aria-label="Account number" maxLength={10} />
+          <input className="counter" value={billAccountName} onChange={(event) => setBillAccountName(event.target.value)} placeholder="Name on the bank account" aria-label="Name on the bank account" />
+          <input className="counter" value={billTin} onChange={(event) => setBillTin(event.target.value)} placeholder="Vendor's tax number (TIN)" aria-label="Vendor's tax number" />
+          <input className="counter" value={billPo} onChange={(event) => setBillPo(event.target.value)} placeholder="Purchase order number, if one was raised" aria-label="Purchase order number" />
+          <input className="counter" inputMode="numeric" value={billPoAmount} onChange={(event) => setBillPoAmount(event.target.value)} placeholder="Amount on the purchase order" aria-label="Amount on the purchase order" />
+          <p className="seat-copy">Mavren checks the tax number is the right shape. It does not ask the tax office. A bill with no tax number or no purchase order shows red until the owner decides.</p>
           <button type="submit" className="primary">Save this company</button>
         </form>
       ) : null}
@@ -1284,7 +1314,7 @@ function TodayView({
       <p className="seat-copy">
         {oil
           ? `${plan.week}. ${plan.line}`
-          : `${industry.name} starts at ${industry.start.toLowerCase()}. ${industry.trades}. The same rules. This sample's bills are an oil company, so they stay off this list.`}
+          : `${industry.name} starts at ${industry.start.toLowerCase()}. ${industry.trades}. The same rules.${isLive() ? "" : " This sample's bills are an oil company, so they stay off this list."}`}
       </p>
       <div className="list">
         {morningRows(open, ledger).map((payment) => (
@@ -1365,12 +1395,14 @@ function DeskView({
           <span>Released in this sitting</span>
           <strong>{naira(released)}</strong>
         </article>
-        <article className="card">
-          <span>Sample, gone before Mavren</span>
-          <strong>
-            <em>{naira(SAMPLE_GONE)}</em>
-          </strong>
-        </article>
+        {isLive() ? null : (
+          <article className="card">
+            <span>Sample, gone before Mavren</span>
+            <strong>
+              <em>{naira(SAMPLE_GONE)}</em>
+            </strong>
+          </article>
+        )}
       </div>
 
       <div className="section-title">
@@ -1770,15 +1802,15 @@ function RecordView({
     <>
       <p className="seat-copy">
         {canRead
-          ? "The file is sealed. A copied file cannot be read. An officer is not sent a witness note. Restoring the sample does not erase what was decided. Pay or No is checked on the server, not in the browser."
-          : "A witness note stores no name. You will get a receipt. You will not be able to read it back. You cannot restore the sample."}
+          ? `The file is sealed. A copied file cannot be read. An officer is not sent a witness note.${isLive() ? "" : " Restoring the sample does not erase what was decided."} Pay or No is checked on the server, not in the browser.`
+          : `A witness note stores no name. You will get a receipt. You will not be able to read it back.${isLive() ? "" : " You cannot restore the sample."}`}
       </p>
       <textarea value={note} onChange={(event) => onNote(event.target.value)} placeholder="What did you see, and who benefited?" aria-label="Witness note" />
       <div className="actions">
         <button type="button" className="primary" onClick={onSpeak}>
           File note
         </button>
-        {canRead ? (
+        {canRead && !isLive() ? (
           <button type="button" className="ghost" onClick={onReset}>
             Restore sample
           </button>

@@ -9,12 +9,27 @@ export type YardCompany = {
   ownBills?: number;
 };
 
+export type CompanyDraft = {
+  name?: string;
+  seats?: Record<string, string>;
+  bill?: {
+    vendorName: string;
+    amount: number;
+    purpose: string;
+    requestedBy: string;
+    invoice: string;
+    site: string;
+    needsField: boolean;
+  };
+};
+
 export type YardCache = {
   ledger: Ledger;
   person: YardPerson;
   people: { id: string; name: string; hasCode?: boolean; role?: string }[];
   company: YardCompany | null;
   outbox: Ledger[];
+  pendingCompany?: CompanyDraft[];
 };
 
 const DB = "mavren-yard";

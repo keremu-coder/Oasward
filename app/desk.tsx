@@ -52,7 +52,7 @@ import {
   type Vendor,
 } from "@/lib/ledger";
 import { BILLING, CUSTOMERS, MOVES, NOT_A_CUT, PROMISE, VOLUME, offerLine, type Billing, type Customer, type Volume } from "@/lib/offer";
-import { clearYard, loadYard, saveYard, type YardCompany } from "@/lib/yard";
+import { clearYard, loadYard, saveYard, type CompanyDraft, type YardCompany } from "@/lib/yard";
 
 type View = "today" | "departments" | "desk" | "channel" | "holds" | "vendors" | "record" | "offer" | "yard";
 type Filter = "open" | "hard" | "proof" | "owner" | "ready" | "decided";
@@ -60,7 +60,7 @@ type Filter = "open" | "hard" | "proof" | "owner" | "ready" | "decided";
 export default function Desk() {
   const [ledger, setLedger] = useState<Ledger | null>(null);
   const [person, setPerson] = useState<{ id: string; name: string; role?: string } | null>(null);
-  const [people, setPeople] = useState<{ id: string; name: string; hasCode?: boolean }[]>([]);
+  const [people, setPeople] = useState<{ id: string; name: string; hasCode?: boolean; role?: string }[]>([]);
   const [needsOwnerCode, setNeedsOwnerCode] = useState(false);
   const [seatWho, setSeatWho] = useState("amaka");
   const [seatCode, setSeatCode] = useState("");
@@ -99,6 +99,7 @@ export default function Desk() {
   const [billBy, setBillBy] = useState("");
   const [billInvoice, setBillInvoice] = useState("");
   const [billSite, setBillSite] = useState("Yard");
+  const [seatNames, setSeatNames] = useState<Record<string, string>>({});
 
   useEffect(() => {
     void openDesk();
@@ -110,6 +111,90 @@ export default function Desk() {
     if (company.name) setCompanyName(company.name);
     setOwnBills(company.payments?.length || company.ownBills || 0);
     setBooksTick((n) => n + 1);
+  }
+
+  function withDraft(company: YardCompany | null, body: CompanyDraft): YardCompany {
+    const next: YardCompany = {
+      name: body.name || company?.name,
+      seats: { ...(company?.seats || {}), ...(body.seats || {}) },
+      vendors: [...(company?.vendors || [])],
+      payments: [...(company?.payments || [])],
+    };
+    if (body.bill) {
+      const id = (globalThis.crypto?.randomUUID?.() || String(Date.now())).replace(/-/g, "").slice(0, 8);
+      const vendor: Vendor = {
+        id: `co-${id}`,
+        name: body.bill.vendorName,
+        cac: "Not on file",
+        tin: "Not on file",
+        tinValid: false,
+        incorporated: "Not on file",
+        firstPaid: todayStamp(),
+        shelf: false,
+        bank: "Not on file",
+        accountName: body.bill.vendorName,
+        accountNumber: `co${id}`,
+        directors: "Not on file",
+        historicalPaid: 0,
+      };
+      next.vendors = [...(next.vendors || []), vendor];
+      next.payments = [
+        ...(next.payments || []),
+        {
+          id: `bill-${id}`,
+          vendorId: vendor.id,
+          amount: body.bill.amount,
+          purpose: body.bill.purpose,
+          requestedBy: body.bill.requestedBy,
+          site: body.bill.site || "Yard",
+          po: null,
+          poAmount: null,
+          invoice: body.bill.invoice,
+          needsField: true,
+          splitGroup: null,
+          date: todayStamp(),
+        },
+      ];
+    }
+    next.ownBills = next.payments?.length || 0;
+    return next;
+  }
+
+  function applyNames(body: CompanyDraft) {
+    if (!body.seats) return;
+    const seats = body.seats;
+    setPeople((list) => list.map((item) => (seats[item.id] ? { ...item, name: seats[item.id] } : item)));
+    setPerson((current) => (current && seats[current.id] ? { ...current, name: seats[current.id] } : current));
+  }
+
+  async function flushCompany(saved: Awaited<ReturnType<typeof loadYard>>) {
+    const pending = saved?.pendingCompany ?? [];
+    if (!saved || pending.length === 0) return saved;
+    const left: CompanyDraft[] = [];
+    let company = saved.company;
+    for (let i = 0; i < pending.length; i++) {
+      try {
+        const res = await fetch("/api/company", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(pending[i]),
+          signal: AbortSignal.timeout(8000),
+        });
+        if (!res.ok) {
+          left.push(...pending.slice(i));
+          break;
+        }
+        const data = await res.json().catch(() => ({}));
+        if (data.company) company = data.company;
+      } catch {
+        left.push(...pending.slice(i));
+        break;
+      }
+    }
+    const next = { ...saved, company, pendingCompany: left };
+    await saveYard(next);
+    if (company) rememberCompany(company);
+    return next;
   }
 
   async function openDesk() {
@@ -128,7 +213,8 @@ export default function Desk() {
         return;
       }
       const saved = await loadYard();
-      if (saved?.outbox.length) await flushOutbox(saved);
+      const flushed = saved?.pendingCompany?.length ? await flushCompany(saved) : saved;
+      if (flushed?.outbox.length) await flushOutbox(flushed);
       const bookRes = await fetch("/api/ledger", { signal: AbortSignal.timeout(8000) });
       const book = await bookRes.json();
       if (!bookRes.ok) throw new Error(book.error || "book");
@@ -137,12 +223,15 @@ export default function Desk() {
       rememberCompany(book.company);
       setOffline(false);
       setView(door.person.role === "chairman" ? "today" : door.person.role === "witness" ? "record" : "holds");
+      const kept = await loadYard();
+      const pending = kept?.pendingCompany ?? [];
       await saveYard({
         ledger: book.ledger,
         person: door.person,
         people: door.people ?? [],
-        company: book.company ?? door.company ?? null,
+        company: pending.length ? (kept?.company ?? book.company ?? null) : (book.company ?? door.company ?? null),
         outbox: [],
+        pendingCompany: pending,
       });
       setReady(true);
     } catch {
@@ -199,6 +288,7 @@ export default function Desk() {
         people,
         company: cached?.company ?? null,
         outbox: [...(cached?.outbox ?? []), result.ok],
+        pendingCompany: cached?.pendingCompany ?? [],
       });
     };
     try {
@@ -221,7 +311,8 @@ export default function Desk() {
       setOffline(false);
       setNotice(message);
       setReason("");
-      await saveYard({ ledger: data.ledger, person: person!, people, company: data.company ?? null, outbox: [] });
+      const cached = await loadYard();
+      await saveYard({ ledger: data.ledger, person: person!, people, company: data.company ?? cached?.company ?? null, outbox: [], pendingCompany: cached?.pendingCompany ?? [] });
     } catch {
       await applyHere("It will sync when the signal is back.");
     }
@@ -657,35 +748,78 @@ export default function Desk() {
   async function saveCompany(event: FormEvent) {
     event.preventDefault();
     const amount = Number(billAmount.replace(/[^\d]/g, ""));
-    const body: { name?: string; bill?: { vendorName: string; amount: number; purpose: string; requestedBy: string; invoice: string; site: string; needsField: boolean } } = {};
-    if (yardName.trim()) body.name = yardName.trim();
-    if (billVendor.trim()) {
-      body.bill = { vendorName: billVendor, amount, purpose: billPurpose, requestedBy: billBy, invoice: billInvoice, site: billSite, needsField: true };
+    const seats: Record<string, string> = {};
+    for (const item of people) {
+      const typed = (seatNames[item.id] || "").trim();
+      if (typed) seats[item.id] = typed.slice(0, 60);
     }
-    if (!body.name && !body.bill) {
-      setNotice("Write the company name, or a bill.");
+    const body: CompanyDraft = {};
+    if (yardName.trim()) body.name = yardName.trim();
+    if (Object.keys(seats).length) body.seats = seats;
+    if (billVendor.trim()) {
+      body.bill = { vendorName: billVendor.trim(), amount, purpose: billPurpose.trim(), requestedBy: billBy.trim(), invoice: billInvoice.trim(), site: billSite.trim() || "Yard", needsField: true };
+    }
+    if (!body.name && !body.seats && !body.bill) {
+      setNotice("Write the company name, a person's name, or a bill.");
       return;
     }
+    const hold = async (why: string) => {
+      const cached = await loadYard();
+      const company = withDraft(cached?.company ?? { name: companyName, vendors: [], payments: [] }, body);
+      rememberCompany(company);
+      applyNames(body);
+      if (person) {
+        await saveYard({
+          ledger: ledger!,
+          person: body.seats?.[person.id] ? { ...person, name: body.seats[person.id] } : person,
+          people: people.map((item) => (body.seats?.[item.id] ? { ...item, name: body.seats[item.id] } : item)),
+          company,
+          outbox: cached?.outbox ?? [],
+          pendingCompany: [...(cached?.pendingCompany ?? []), body],
+        });
+      }
+      setOffline(true);
+      setNotice(why);
+      setSeatNames({});
+      if (body.bill) {
+        setBillVendor("");
+        setBillAmount("");
+        setBillPurpose("");
+        setBillInvoice("");
+      }
+    };
     try {
-      if (typeof navigator !== "undefined" && !navigator.onLine) throw new Error("offline");
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        await hold("No signal. The company is on this device and will sync when the signal is back. Do not release a new bill until it has synced.");
+        return;
+      }
       const res = await fetch("/api/company", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(body),
+        signal: AbortSignal.timeout(8000),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setNotice(data.error ?? "The company record was refused.");
         return;
       }
       rememberCompany(data.company);
-      setNotice(body.bill ? "Saved. The new bill is on the list. It is not quiet until the papers are real." : "The company name is on the book.");
+      applyNames(body);
+      setNotice(body.bill ? "Saved. The new bill is on the list. It is not quiet until the papers are real." : "The company is on the book.");
+      setSeatNames({});
       setBillVendor("");
       setBillAmount("");
       setBillPurpose("");
       setBillInvoice("");
+      const cached = await loadYard();
+      if (cached && person && ledger) {
+        const nextPerson = body.seats?.[person.id] ? { ...person, name: body.seats[person.id] } : person;
+        const nextPeople = people.map((item) => (body.seats?.[item.id] ? { ...item, name: body.seats[item.id] } : item));
+        await saveYard({ ...cached, person: nextPerson, people: nextPeople, company: data.company ?? cached.company, pendingCompany: cached.pendingCompany ?? [] });
+      }
     } catch {
-      setNotice("No signal. The company name and a new bill need the network once. Decisions already made stay on this device.");
+      await hold("No signal. The company is on this device and will sync when the signal is back. Do not release a new bill until it has synced.");
     }
   }
 
@@ -896,8 +1030,18 @@ export default function Desk() {
 
       {view === "yard" && ledger.role === "chairman" ? (
         <form className="actions" onSubmit={(event) => void saveCompany(event)}>
-          <p>This is how a company takes the book. The practice bills stay, so a new team can see the rules. Add your own vendor when you are ready. Open Mavren once while you have signal. After that the yard works with no internet, and the book syncs when the signal comes back. The face check proves the device, not a person. There is no outside certificate, and this does not connect to a bank.</p>
+          <p>This is how a company takes the book. Write your company name and the real names of the people in each chair. The practice bills stay, so a new team can see the rules. Add your own vendor when you are ready. Open Mavren once while you have signal. After that the yard works with no internet, including a new bill, and the book syncs when the signal comes back. The face check proves the device, not a person. There is no outside certificate, and this does not connect to a bank.</p>
           <input className="counter" value={yardName} onChange={(event) => setYardName(event.target.value)} placeholder="Company name" aria-label="Company name" />
+          {people.map((item) => (
+            <input
+              key={item.id}
+              className="counter"
+              value={seatNames[item.id] ?? ""}
+              onChange={(event) => setSeatNames((current) => ({ ...current, [item.id]: event.target.value }))}
+              placeholder={item.name}
+              aria-label={`Name for ${item.name}`}
+            />
+          ))}
           <input className="counter" value={billVendor} onChange={(event) => setBillVendor(event.target.value)} placeholder="Vendor name" aria-label="Vendor name" />
           <input className="counter" inputMode="numeric" value={billAmount} onChange={(event) => setBillAmount(event.target.value)} placeholder="Amount in naira" aria-label="Amount in naira" />
           <input className="counter" value={billPurpose} onChange={(event) => setBillPurpose(event.target.value)} placeholder="What the bill is for" aria-label="What the bill is for" />

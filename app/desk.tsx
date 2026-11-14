@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { BRAND } from "@/lib/brand";
 import { startAuthentication, startRegistration } from "@simplewebauthn/browser";
 import {
   DEPARTMENTS,
@@ -245,7 +246,7 @@ export default function Desk() {
         setNotice("No internet. This yard is using the book saved on this device. It will sync when the signal is back.");
         setView(saved.person.role === "chairman" ? "today" : saved.person.role === "witness" ? "record" : "holds");
       } else {
-        setNotice("Open Mavren once while you have signal. After that this yard works with no internet.");
+        setNotice(`Open ${BRAND} once while you have signal. After that this yard works with no internet.`);
       }
       setReady(true);
     }
@@ -838,7 +839,7 @@ export default function Desk() {
   if (!ready) {
     return (
       <main className="shell">
-        <p className="mark">Mavren</p>
+        <p className="mark">{BRAND}</p>
       </main>
     );
   }
@@ -846,7 +847,7 @@ export default function Desk() {
   if (!person || !ledger || !figures) {
     return (
       <main className="shell">
-        <p className="mark">Mavren</p>
+        <p className="mark">{BRAND}</p>
         <form
           className="locks"
           onSubmit={needsOwnerCode && step === "code" ? claim : step === "code" ? enter : step === "factor" || step === "setup" ? finish : (event) => event.preventDefault()}
@@ -935,8 +936,8 @@ export default function Desk() {
             <div className="actions">
               <p>
                 {step === "face-setup"
-                  ? "Use the computer or phone that stays at the house. It will ask for your face or fingerprint. Mavren only checks that this is the device you register. It does not match your face to an identity card."
-                  : "The house device will ask for your face or fingerprint. Mavren checks the device, not an identity card."}
+                  ? `Use the computer or phone that stays at the house. It will ask for your face or fingerprint. ${BRAND} only checks that this is the device you register. It does not match your face to an identity card.`
+                  : `The house device will ask for your face or fingerprint. ${BRAND} checks the device, not an identity card.`}
               </p>
               {step === "face-setup" ? (
                 <label>
@@ -974,9 +975,9 @@ export default function Desk() {
     <main className="shell">
       <header className="top">
         <div>
-          <h1 className="mark">Mavren</h1>
+          <h1 className="mark">{BRAND}</h1>
           <p className="eyebrow">{offline ? `On this device · no signal · ${companyName}` : ownBills > 0 ? companyName : `Practice bills · ${companyName}`}</p>
-          <p className="seat-copy">This book does not move money. The bank still pays. Mavren has no outside security certificate yet.</p>
+          <p className="seat-copy">This book does not move money. The bank still pays. {BRAND} has no outside security certificate yet.</p>
         </div>
         <div className="seat">
           <p className="eyebrow">{person.name}</p>
@@ -1030,7 +1031,7 @@ export default function Desk() {
 
       {view === "yard" && ledger.role === "chairman" ? (
         <form className="actions" onSubmit={(event) => void saveCompany(event)}>
-          <p>This is how a company takes the book. Write your company name and the real names of the people in each chair. The practice bills stay, so a new team can see the rules. Add your own vendor when you are ready. Open Mavren once while you have signal. After that the yard works with no internet, including a new bill, and the book syncs when the signal comes back. The face check proves the device, not a person. There is no outside certificate, and this does not connect to a bank.</p>
+          <p>This is how a company takes the book. Write your company name and the real names of the people in each chair. The practice bills stay, so a new team can see the rules. Add your own vendor when you are ready. Open {BRAND} once while you have signal. After that the yard works with no internet, including a new bill, and the book syncs when the signal comes back. The face check proves the device, not a person. There is no outside certificate, and this does not connect to a bank.</p>
           <input className="counter" value={yardName} onChange={(event) => setYardName(event.target.value)} placeholder="Company name" aria-label="Company name" />
           {people.map((item) => (
             <input
@@ -1366,7 +1367,7 @@ function DeskView({
           <strong>{naira(released)}</strong>
         </article>
         <article className="card">
-          <span>Sample, gone before Mavren</span>
+          <span>Sample, gone before {BRAND}</span>
           <strong>
             <em>{naira(SAMPLE_GONE)}</em>
           </strong>

@@ -2,6 +2,7 @@ import { randomBytes } from "crypto";
 import { DOOR, openSeal, readCompany, readCookie, refuseCrossSite, writeCompany, type CompanyBook } from "@/lib/door.server";
 import { exclusive } from "@/lib/exclusive";
 import { todayStamp, type Payment, type Vendor } from "@/lib/ledger";
+import { serial } from "@/lib/store";
 
 function clean(value: unknown, max: number): string {
   return String(value ?? "").replace(/\s+/g, " ").trim().slice(0, max);
@@ -16,7 +17,7 @@ export async function GET(request: Request) {
   return Response.json({ company });
 }
 
-export async function POST(request: Request) {
+export const POST = serial(async (request: Request) => {
   const foreign = refuseCrossSite(request);
   if (foreign) return foreign;
   const person = openSeal(readCookie(request));
@@ -68,7 +69,7 @@ export async function POST(request: Request) {
     if (message.startsWith("The record")) return Response.json({ error: message }, { status: 503 });
     throw error;
   }
-}
+});
 
 function addBill(book: CompanyBook, bill: NonNullable<{
   vendorName?: string;

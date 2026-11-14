@@ -1,5 +1,6 @@
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simplewebauthn/server";
 import { faceCheck, faceOptions, refuseCrossSite } from "@/lib/door.server";
+import { serial } from "@/lib/store";
 
 export async function GET(request: Request) {
   const foreign = refuseCrossSite(request);
@@ -9,7 +10,7 @@ export async function GET(request: Request) {
   return Response.json({ step: result.step, options: result.options }, { headers: { "set-cookie": result.cookie } });
 }
 
-export async function POST(request: Request) {
+export const POST = serial(async (request: Request) => {
   const foreign = refuseCrossSite(request);
   if (foreign) return foreign;
   const body = (await request.json().catch(() => null)) as {
@@ -22,4 +23,4 @@ export async function POST(request: Request) {
   const headers = new Headers();
   for (const cookie of result.cookies) headers.append("set-cookie", cookie);
   return Response.json({ person: result.person }, { headers });
-}
+});

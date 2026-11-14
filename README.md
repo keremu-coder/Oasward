@@ -58,7 +58,7 @@ A worker’s performance, on this door, is not a score. It is whether the work t
 
 The ledger in the app starts as a practice book for Bonny Reach Energy. It is not a bank connection, and it does not move money. The company's bank still pays. Release, refusal, field confirmation, and witness notes are decided in Mavren.
 
-Open it once while the laptop has signal. After that a yard with no internet keeps working from the copy on the device. When the signal returns, that copy syncs. The owner can put the company name on the book and add a real bill under Your company. The practice bills stay so a new team can see the rules. The seat stays signed in for seven days so a week at a site does not kick them out.
+Open it once while the laptop has signal. After that a yard with no internet keeps working from the copy on the device, including a company name, the names on the chairs, and a new bill. When the signal returns, that copy syncs. Do not release a bill that was filed offline until the sync has finished. The practice bills stay so a new team can see the rules. The seat stays signed in for seven days so a week at a site does not kick them out. The seven chairs are still the ones in this build. A second company on its own server is a new install, not a switch inside this one.
 
 Mavren checks that a face or fingerprint was done on the registered device. It does not match a face to an identity card. The record key still lives with the server, not in a hardware security module. There is no outside security certificate. The page says so.
 

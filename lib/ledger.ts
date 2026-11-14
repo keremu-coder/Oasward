@@ -1,5 +1,6 @@
 export type Role = "chairman" | "finance" | "procurement" | "site" | "witness" | "counter";
 
+import { BRAND } from "./brand";
 export type Severity = "hard" | "proof";
 
 export type Flag = {
@@ -912,10 +913,10 @@ export const HISTORY = [
 
 const SEED_AUDIT: Audit[] = [
   { id: "a1", at: "2025-03-03", actor: "Witness WR-1044", text: "Note opened case BR-19. No name was stored.", tone: "alert" },
-  { id: "a2", at: "2025-03-04", actor: "Mavren", text: "Froze Creekline Haulage and DeltaFoam Supplies. One account, one family.", tone: "alert" },
-  { id: "a3", at: "2025-03-12", actor: "Mavren", text: "Harborlight Technical failed its TIN check.", tone: "mute" },
+  { id: "a2", at: "2025-03-04", actor: BRAND, text: "Froze Creekline Haulage and DeltaFoam Supplies. One account, one family.", tone: "alert" },
+  { id: "a3", at: "2025-03-12", actor: BRAND, text: "Harborlight Technical failed its TIN check.", tone: "mute" },
   { id: "a4", at: "2025-04-02", actor: "Chairman", text: "Two-key rule on. Chairman line set at ₦50,000,000.", tone: "ok" },
-  { id: "a5", at: "2026-11-09", actor: "Mavren", text: "Twenty-four bills entered the queue, from every department. An officer’s bill cannot be released by another officer.", tone: "alert" },
+  { id: "a5", at: "2026-11-09", actor: BRAND, text: "Twenty-four bills entered the queue, from every department. An officer’s bill cannot be released by another officer.", tone: "alert" },
 ];
 
 const SEED_REPORTS: Report[] = [

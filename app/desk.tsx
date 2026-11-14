@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { BRAND } from "@/lib/brand";
 import { startAuthentication, startRegistration } from "@simplewebauthn/browser";
 import {
   DEPARTMENTS,
@@ -545,7 +546,7 @@ export default function Desk() {
   if (!ready) {
     return (
       <main className="shell">
-        <p className="mark">Mavren</p>
+        <p className="mark">{BRAND}</p>
       </main>
     );
   }
@@ -553,7 +554,7 @@ export default function Desk() {
   if (!person || !ledger || !figures) {
     return (
       <main className="shell">
-        <p className="mark">Mavren</p>
+        <p className="mark">{BRAND}</p>
         <form
           className="locks"
           onSubmit={needsOwnerCode && step === "code" ? claim : step === "code" ? enter : step === "factor" || step === "setup" ? finish : (event) => event.preventDefault()}
@@ -681,7 +682,7 @@ export default function Desk() {
     <main className="shell">
       <header className="top">
         <div>
-          <h1 className="mark">Mavren</h1>
+          <h1 className="mark">{BRAND}</h1>
           <p className="eyebrow">Sample · Bonny Reach Energy</p>
         </div>
         <div className="seat">
@@ -1040,7 +1041,7 @@ function DeskView({
           <strong>{naira(released)}</strong>
         </article>
         <article className="card">
-          <span>Sample, gone before Mavren</span>
+          <span>Sample, gone before {BRAND}</span>
           <strong>
             <em>{naira(SAMPLE_GONE)}</em>
           </strong>

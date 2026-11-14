@@ -1,4 +1,5 @@
 import { createHmac, randomBytes, timingSafeEqual } from "crypto";
+import { BRAND } from "@/lib/brand";
 import { readFileSync, writeFileSync } from "fs";
 import { mkdir, readFile, writeFile } from "fs/promises";
 import path from "path";
@@ -413,7 +414,7 @@ export async function faceOptions(request: Request): Promise<{ error: string } |
   const { rpID } = relyingParty(request);
   if (wait.kind === "face-setup") {
     const options = await generateRegistrationOptions({
-      rpName: "Mavren",
+      rpName: BRAND,
       rpID,
       userName: "owner",
       userDisplayName: "The owner",
@@ -553,7 +554,7 @@ export async function awayOptions(request: Request): Promise<{ error: string } |
   const { rpID } = relyingParty(request);
   const existing = (await readKeys()).filter((key) => key.person === "owner");
   const options = await generateRegistrationOptions({
-    rpName: "Mavren",
+    rpName: BRAND,
     rpID,
     userName: "owner",
     userDisplayName: "The owner",

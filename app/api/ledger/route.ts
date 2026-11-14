@@ -1,6 +1,7 @@
 import { exclusive } from "@/lib/exclusive";
 import { acceptLedger, forPerson, openSeal, readCookie, readLedger, writeLedger } from "@/lib/door.server";
 import { initialLedger, keepStoredNotes, redactNotes, todayStamp, type Ledger } from "@/lib/ledger";
+import { serial } from "@/lib/store";
 
 function locked(error: unknown) {
   const message = error instanceof Error ? error.message : "The record did not open.";
@@ -19,7 +20,7 @@ export async function GET(request: Request) {
   }
 }
 
-export async function POST(request: Request) {
+export const POST = serial(async (request: Request) => {
   const person = openSeal(readCookie(request));
   if (!person) return Response.json({ error: "Sign in as yourself." }, { status: 401 });
   const next = (await request.json().catch(() => null)) as Ledger | null;
@@ -37,9 +38,9 @@ export async function POST(request: Request) {
   } catch (error) {
     return locked(error);
   }
-}
+});
 
-export async function PUT(request: Request) {
+export const PUT = serial(async (request: Request) => {
   const person = openSeal(readCookie(request));
   if (!person) return Response.json({ error: "Sign in as yourself." }, { status: 401 });
   if (person.role !== "chairman") {
@@ -69,4 +70,4 @@ export async function PUT(request: Request) {
   } catch (error) {
     return locked(error);
   }
-}
+});

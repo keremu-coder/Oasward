@@ -1,6 +1,7 @@
 import { finishSignIn, readWait } from "@/lib/door.server";
+import { serial } from "@/lib/store";
 
-export async function POST(request: Request) {
+export const POST = serial(async (request: Request) => {
   const body = (await request.json().catch(() => null)) as { code?: string } | null;
   const result = await finishSignIn(readWait(request), body?.code ?? "");
   if ("error" in result) return Response.json({ error: result.error }, { status: result.locked ? 429 : 401 });
@@ -8,4 +9,4 @@ export async function POST(request: Request) {
   for (const cookie of result.cookies) headers.append("set-cookie", cookie);
   if ("step" in result) return Response.json({ step: result.step }, { headers });
   return Response.json({ person: result.person }, { headers });
-}
+});

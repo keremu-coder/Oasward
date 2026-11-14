@@ -1,5 +1,6 @@
 import type { AuthenticationResponseJSON } from "@simplewebauthn/server";
 import { recoverOptions, recoverSeat } from "@/lib/door.server";
+import { serial } from "@/lib/store";
 
 export async function GET(request: Request) {
   const result = await recoverOptions(request);
@@ -7,7 +8,7 @@ export async function GET(request: Request) {
   return Response.json({ options: result.options }, { headers: { "set-cookie": result.cookie } });
 }
 
-export async function POST(request: Request) {
+export const POST = serial(async (request: Request) => {
   const body = (await request.json().catch(() => null)) as {
     response?: AuthenticationResponseJSON;
     spare?: string;
@@ -20,4 +21,4 @@ export async function POST(request: Request) {
     { step: result.step, secret: result.secret, backups: result.backups },
     { headers: { "set-cookie": result.cookie } },
   );
-}
+});

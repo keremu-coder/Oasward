@@ -1,4 +1,5 @@
 import { beginSignIn, clearedCookies, doorState, openSeal, readCookie } from "@/lib/door.server";
+import { serial } from "@/lib/store";
 
 export async function GET(request: Request) {
   const person = openSeal(readCookie(request));
@@ -6,7 +7,7 @@ export async function GET(request: Request) {
   return Response.json({ ...door, person });
 }
 
-export async function POST(request: Request) {
+export const POST = serial(async (request: Request) => {
   const body = (await request.json().catch(() => null)) as { id?: string; code?: string } | null;
   const result = await beginSignIn(body?.id ?? "", body?.code ?? "");
   if ("error" in result) return Response.json({ error: result.error }, { status: result.locked ? 429 : 401 });
@@ -19,10 +20,10 @@ export async function POST(request: Request) {
     { step: result.step, secret: result.secret, backups: result.backups },
     { headers: { "set-cookie": result.cookie } },
   );
-}
+});
 
-export async function DELETE() {
+export const DELETE = serial(async () => {
   const headers = new Headers();
   for (const cookie of clearedCookies()) headers.append("set-cookie", cookie);
   return Response.json({ ok: true }, { headers });
-}
+});

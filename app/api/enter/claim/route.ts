@@ -1,6 +1,7 @@
 import { claimOwner } from "@/lib/door.server";
+import { serial } from "@/lib/store";
 
-export async function POST(request: Request) {
+export const POST = serial(async (request: Request) => {
   const body = (await request.json().catch(() => null)) as { code?: string; setup?: string } | null;
   const result = await claimOwner(body?.code ?? "", body?.setup ?? "");
   if ("error" in result) return Response.json({ error: result.error }, { status: result.locked ? 429 : 403 });
@@ -8,4 +9,4 @@ export async function POST(request: Request) {
     { step: result.step, secret: result.secret, backups: result.backups },
     { headers: { "set-cookie": result.cookie } },
   );
-}
+});

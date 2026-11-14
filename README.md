@@ -78,6 +78,23 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
 
 Keep it outside git. Changing it signs everyone out. Outside production, a random secret is made once and kept in `.mavren-session`, which git ignores.
 
+## The database
+
+Do not put this book in another product's Supabase project. Oasward does not use that data.
+
+A laptop, or one long-running server, can keep the sealed files in `data/`. Vercel has no disk that lasts, so a public deploy needs a new empty Supabase project:
+
+1. Create a new project. Do not reuse an existing one.
+2. Open the SQL editor and run [db/mavren.sql](db/mavren.sql) once.
+3. Set `MAVREN_STORE` to `supabase`.
+4. Set `MAVREN_DB_URL` to `https://YOUR_PROJECT.supabase.co`.
+5. Set `MAVREN_DB_KEY` to the service role key. Never the anon key, and never a `NEXT_PUBLIC_` variable.
+6. Set `MAVREN_DATA_KEY` to 32 bytes, from the command above. On a database the app will not invent a key, because a key written to the server disk would vanish.
+
+The database stores the same sealed text the file store stores. It does not store a readable bill. One lease makes saves take turns, and a save is kept only if the record is still the version that was read. The anon key is granted nothing.
+
+Without `MAVREN_STORE=supabase`, the app keeps using files. That is correct on your own machine. It is not correct on Vercel.
+
 ## Run
 
 ```bash

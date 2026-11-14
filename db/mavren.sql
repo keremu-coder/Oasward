@@ -8,7 +8,8 @@ create table if not exists public.mavren_records (
   updated_at timestamptz not null default now()
 );
 alter table public.mavren_records enable row level security;
-revoke all on table public.mavren_records from anon, authenticated;
+revoke all on table public.mavren_records from public, anon, authenticated;
+grant select, insert, update, delete on table public.mavren_records to service_role;
 
 create table if not exists public.mavren_lease (
   id int primary key check (id = 1),
@@ -16,7 +17,8 @@ create table if not exists public.mavren_lease (
   until timestamptz not null
 );
 alter table public.mavren_lease enable row level security;
-revoke all on table public.mavren_lease from anon, authenticated;
+revoke all on table public.mavren_lease from public, anon, authenticated;
+grant select, insert, update, delete on table public.mavren_lease to service_role;
 
 -- One lease for the whole database: changes run one at a time across every server.
 create or replace function public.mavren_acquire(p_token text, p_seconds int)

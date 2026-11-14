@@ -12,5 +12,6 @@ data/factors.json
 data/codes.json
 data/keys.json
 data/strikes.json
+data/company.json
 .mavren-key
 .mavren-session

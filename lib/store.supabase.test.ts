@@ -5,7 +5,7 @@ import { ConflictError, SupabaseStore } from "./store";
 // A stand-in for the database that follows the same rules as db/mavren.sql.
 function database(options: { failReads?: boolean } = {}) {
   const records = new Map<string, { body: string; version: number }>();
-  let lease: { token: string; until: number } | null = null;
+  const lease: { token: string; until: number } = { token: "", until: 0 };
   const calls: string[] = [];
   const request: typeof fetch = async (input, init) => {
     const url = new URL(String(input));
@@ -20,12 +20,13 @@ function database(options: { failReads?: boolean } = {}) {
       return json(row ? [{ body: row.body, version: row.version }] : []);
     }
     if (route === "rpc/mavren_acquire") {
-      if (lease && lease.until > Date.now()) return json(false);
-      lease = { token: body.p_token, until: Date.now() + body.p_seconds * 1000 };
+      if (lease.until > Date.now()) return json(false);
+      lease.token = body.p_token;
+      lease.until = Date.now() + body.p_seconds * 1000;
       return json(true);
     }
     if (route === "rpc/mavren_release") {
-      if (lease?.token === body.p_token) lease = { token: lease.token, until: 0 };
+      if (lease.token === body.p_token) lease.until = 0;
       return new Response(null, { status: 204 });
     }
     if (route === "rpc/mavren_put") {
@@ -41,7 +42,7 @@ function database(options: { failReads?: boolean } = {}) {
     }
     return new Response("unknown", { status: 404 });
   };
-  return { records, calls, request, holdLease: (token: string, ms: number) => (lease = { token, until: Date.now() + ms }) };
+  return { records, calls, request, holdLease: (token: string, ms: number) => { lease.token = token; lease.until = Date.now() + ms; } };
 }
 
 const make = (db: ReturnType<typeof database>, patienceMs = 2000) => new SupabaseStore("https://db.example", "server-key", db.request, 30, patienceMs);

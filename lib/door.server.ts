@@ -169,6 +169,9 @@ async function dataKey(): Promise<Buffer> {
     if (key.length !== 32) throw new Error("The record key does not open this file. Nothing was replaced.");
     return key;
   }
+  if (process.env.MAVREN_STORE === "supabase") {
+    throw new Error("The record key is not set. Set MAVREN_DATA_KEY on the server. Nothing was opened.");
+  }
   try {
     const key = await readFile(DATA_KEY);
     if (key.length !== 32) throw new Error("The record key does not open this file. Nothing was replaced.");

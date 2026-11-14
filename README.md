@@ -78,6 +78,30 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
 
 Keep it outside git. Changing it signs everyone out. Outside production, a random secret is made once and kept in `.mavren-session`, which git ignores.
 
+## Put it on Vercel with Supabase
+
+Vercel has no disk that lasts, so on Vercel Mavren keeps its sealed records in Supabase. Supabase only ever holds ciphertext. The record key stays in the Vercel settings.
+
+1. In Supabase, open the SQL editor and run `supabase/schema.sql` once. It makes two tables, `mavren_records` and `mavren_locks`, and shuts them to the public key.
+2. In Vercel, import this repo and set these in Project Settings, Environment Variables (Production, and Preview if you want a preview to work):
+
+| Name | What it is |
+| --- | --- |
+| `SUPABASE_URL` | The project address, `https://<ref>.supabase.co` |
+| `SUPABASE_SERVICE_ROLE_KEY` | The `service_role` key. Server only. Never put it in a `NEXT_PUBLIC_` name. |
+| `MAVREN_SESSION_SECRET` | 32 or more random characters |
+| `MAVREN_DATA_KEY` | The record key, 32 random bytes in base64url |
+| `MAVREN_SETUP_TOKEN` | 32 or more characters. The owner types it once to claim his seat. |
+| `MAVREN_ORIGIN` | The exact public address, `https://...`, no trailing slash |
+
+Make each random value with `node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"`.
+
+Keep a copy of `MAVREN_DATA_KEY` somewhere safe that is not git. Without it the records cannot be opened, and Mavren will not make a new one on Vercel. Changing `MAVREN_SESSION_SECRET` signs everyone out. Changing `MAVREN_DATA_KEY` locks the book.
+
+If `SUPABASE_URL` is set and the key is not (or the other way round), or a Vercel deploy has neither, Mavren stops with a plain message and opens nothing. It does not fall back to a local file.
+
+Two requests can reach two servers, so the lock that stops one save writing over another is kept in `mavren_locks`. A lock that is never let go ends by itself after 20 seconds.
+
 ## Run
 
 ```bash

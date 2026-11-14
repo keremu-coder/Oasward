@@ -1,5 +1,6 @@
 import { mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import path from "node:path";
+import { remoteConfig, SupabaseStore } from "./remote";
 
 // Where the sealed records are kept. Everything stored here is already encrypted by the caller,
 // so a store only ever holds ciphertext. A database store can replace the file store without
@@ -42,9 +43,19 @@ export class FileStore implements Store {
   }
 }
 
-let current: Store = new FileStore();
+let current: Store | null = null;
 
 export function store(): Store {
+  if (current) return current;
+  const remote = remoteConfig();
+  if (remote) {
+    current = new SupabaseStore(remote);
+  } else if (process.env.VERCEL) {
+    // A Vercel server has no disk that lasts. A file store there would lose every record at the next deploy.
+    throw new Error("This deploy has no record store. Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY. Nothing was opened.");
+  } else {
+    current = new FileStore();
+  }
   return current;
 }
 

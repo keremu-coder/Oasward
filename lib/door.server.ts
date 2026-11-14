@@ -13,6 +13,7 @@ import { authorChange, initialLedger, todayStamp, useCompanyBooks, type Ledger, 
 import { sealTrail, trailBroken } from "./chain";
 import { codeOk, codeProblem, hashSecretCode, isHashed } from "./codehash";
 import { exclusive } from "./exclusive";
+import { remoteConfig } from "./remote";
 import { store } from "./store";
 import { afterMiss, tooMany, waitMs, type Strikes } from "./guard";
 import { checkSecret, checkSetupKey } from "./secret";
@@ -167,6 +168,10 @@ async function dataKey(): Promise<Buffer> {
     const key = Buffer.from(fromEnv, "base64url");
     if (key.length !== 32) throw new Error("The record key does not open this file. Nothing was replaced.");
     return key;
+  }
+  if (process.env.VERCEL || (process.env.NODE_ENV === "production" && remoteConfig())) {
+    // A key made here would be written to a disk that is gone at the next deploy, and the records it sealed could never be opened again.
+    throw new Error("MAVREN_DATA_KEY is not set. The record key cannot be kept on this server. Nothing was opened.");
   }
   try {
     const key = await readFile(DATA_KEY);

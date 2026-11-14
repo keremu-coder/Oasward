@@ -1,6 +1,7 @@
 import { exclusive } from "@/lib/exclusive";
 import { acceptLedger, forPerson, openSeal, readCompany, readCookie, readLedger, refuseCrossSite, writeLedger } from "@/lib/door.server";
 import { initialLedger, keepStoredNotes, redactNotes, todayStamp, type Ledger } from "@/lib/ledger";
+import { serial } from "@/lib/store";
 
 function locked(error: unknown) {
   const message = error instanceof Error ? error.message : "The record did not open.";
@@ -22,7 +23,7 @@ export async function GET(request: Request) {
   }
 }
 
-export async function POST(request: Request) {
+export const POST = serial(async (request: Request) => {
   const foreign = refuseCrossSite(request);
   if (foreign) return foreign;
   const person = openSeal(readCookie(request));
@@ -44,9 +45,9 @@ export async function POST(request: Request) {
   } catch (error) {
     return locked(error);
   }
-}
+});
 
-export async function PUT(request: Request) {
+export const PUT = serial(async (request: Request) => {
   const foreign = refuseCrossSite(request);
   if (foreign) return foreign;
   const person = openSeal(readCookie(request));
@@ -80,4 +81,4 @@ export async function PUT(request: Request) {
   } catch (error) {
     return locked(error);
   }
-}
+});

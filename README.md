@@ -1,6 +1,6 @@
-# Mavren
+# Oasward
 
-Mavren holds a payment until a second person, who did not request it, can see that the work arrived and that the vendor is not tied to staff.
+Oasward holds a payment until a second person, who did not request it, can see that the work arrived and that the vendor is not tied to staff.
 
 One officer cannot raise a contractor and pay that contractor.
 
@@ -26,19 +26,19 @@ The same rules cover a Nigerian company in any industry: oil, construction, manu
 
 Start with one gate. For this oil company that is the yard, for two weeks. Then electrical and cleaning. Then loading and people. Offshore last. The owner opens the next gate. Officers cannot.
 
-The owner’s seat takes three things. The code he knows. Six numbers from his phone. His face or fingerprint on the device that stays at the house. The device checks the face. Mavren only checks that it is the device he registered. Officers stop after the six numbers. They never reach his seat.
+The owner’s seat takes three things. The code he knows. Six numbers from his phone. His face or fingerprint on the device that stays at the house. The device checks the face. Oasward only checks that it is the device he registered. Officers stop after the six numbers. They never reach his seat.
 
 If the phone is stolen and he has forgotten the code, an officer still cannot open the seat. He uses the house device, or the one he added while signed in and keeps away from the house, and one spare code from the paper. That sets a new code and the place he no longer has stops working. If both places are gone, or the paper is gone too, the company cannot open his seat. Officers cannot add a device.
 
 The file is sealed with AES-256-GCM. Each save uses a new nonce. The key is not in git. If the key is missing, the book does not open and nothing is replaced. In production the session cookie is only sent over HTTPS. A witness note is not sent to an officer. Pay or No is checked on the server. Restoring the sample puts the practice bills back and keeps what was decided.
 
-Controls in use: encryption, fresh key material, more than one factor, least privilege, and an audit that is not thrown away. Session cookies are `HttpOnly` and `SameSite=Strict`, and they are sent only over HTTPS in production. A request from another site is refused. A record that is not sealed `v1.` is refused in production. Mavren has no outside security certificate yet.
+Controls in use: encryption, fresh key material, more than one factor, least privilege, and an audit that is not thrown away. Session cookies are `HttpOnly` and `SameSite=Strict`, and they are sent only over HTTPS in production. A request from another site is refused. A record that is not sealed `v1.` is refused in production. Oasward has no outside security certificate yet.
 
 The first time, the owner enters the setup key from the server (`MAVREN_SETUP_TOKEN`, at least 32 characters, kept by whoever deployed it) and chooses his own code. Without that key nobody can claim the seat, so a stranger who reaches a new book first gets nothing. He then sets a code for each person. Those codes are kept on the server. They are not written in this book. An officer cannot set one.
 
 The same invoice number on two bills is one bill. The owner can freeze every payment. An officer cannot lift it. Each line in the record is tied to the line before it. A change made outside the book does not open.
 
-The company pays an annual fee. A small industrial company pays one fee. A medium oil contractor pays the fee and the work to put it in. A large oil company takes a contract. A group with many sites takes one licence. The fee moves with sites, companies in the group, the band of money that moves in a year, books that must be joined, and the help to put it in. It is not a cut of money stopped. Workers are not charged. Mavren does not claim fraud is gone.
+The company pays an annual fee. A small industrial company pays one fee. A medium oil contractor pays the fee and the work to put it in. A large oil company takes a contract. A group with many sites takes one licence. The fee moves with sites, companies in the group, the band of money that moves in a year, books that must be joined, and the help to put it in. It is not a cut of money stopped. Workers are not charged. Oasward does not claim fraud is gone.
 
 Gate counters sign in with a personal code only, so no phone is needed. They can file counts and nothing else, and a count is always recorded under the name they signed in with. The site seat can no longer file a count.
 
@@ -46,9 +46,9 @@ A hard stop can be overridden only by the owner. The override stays in the recor
 
 ## The channel
 
-Most of the theft in a yard does not happen on a camera. It happens on paper: a request, a gate book, an invoice, and six officers signing each other. Mavren breaks that chain. Each bill has to pass a real order, a count by someone who is not an officer, a vendor that is not tied to staff, and the owner. Officer signatures are kept. They do not close the chain.
+Most of the theft in a yard does not happen on a camera. It happens on paper: a request, a gate book, an invoice, and six officers signing each other. Oasward breaks that chain. Each bill has to pass a real order, a count by someone who is not an officer, a vendor that is not tied to staff, and the owner. Officer signatures are kept. They do not close the chain.
 
-Mavren is not a camera, and it does not file a report to a bank. It stops the paper inside the company before the money moves.
+Oasward is not a camera, and it does not file a report to a bank. It stops the paper inside the company before the money moves.
 
 Offshore, loading, electrical, people, cleaning, and the yard use that same door. The owner does not learn a new system for each department. In the morning he sees one list, in plain sentences. Red means do not pay. He presses Pay or No.
 
@@ -56,11 +56,11 @@ A worker’s performance, on this door, is not a score. It is whether the work t
 
 ## This build
 
-The ledger in the app starts as a practice book for Bonny Reach Energy. It is not a bank connection, and it does not move money. The company's bank still pays. Release, refusal, field confirmation, and witness notes are decided in Mavren.
+The ledger in the app starts as a practice book for Bonny Reach Energy. It is not a bank connection, and it does not move money. The company's bank still pays. Release, refusal, field confirmation, and witness notes are decided in Oasward.
 
 Open it once while the laptop has signal. After that a yard with no internet keeps working from the copy on the device, including a company name, the names on the chairs, and a new bill. When the signal returns, that copy syncs. Do not release a bill that was filed offline until the sync has finished. The practice bills stay so a new team can see the rules. The seat stays signed in for seven days so a week at a site does not kick them out. The seven chairs are still the ones in this build. A second company on its own server is a new install, not a switch inside this one.
 
-Mavren checks that a face or fingerprint was done on the registered device. It does not match a face to an identity card. The record key still lives with the server, not in a hardware security module. There is no outside security certificate. The page says so.
+Oasward checks that a face or fingerprint was done on the registered device. It does not match a face to an identity card. The record key still lives with the server, not in a hardware security module. There is no outside security certificate. The page says so.
 
 Set `MAVREN_ORIGIN` to the exact https address before a production deploy, or the owner's face step will not open.
 

@@ -107,7 +107,6 @@ body {
   font-size: 16px;
   line-height: 1.5;
   min-height: 100vh;
-  min-height: 100dvh;
   -webkit-font-smoothing: antialiased;
   font-variant-numeric: tabular-nums;
 }
@@ -437,10 +436,9 @@ textarea { min-height: 96px; resize: vertical; margin: 8px 0; }
 
 /* Day and night switch */
 .theme {
-  position: fixed;
-  right: 14px;
-  bottom: 14px;
-  z-index: 30;
+  position: static;
+  display: block;
+  margin: 4px auto 40px;
   border: 1px solid var(--line);
   background: var(--card);
   color: var(--ink);
@@ -560,3 +558,24 @@ textarea { min-height: 96px; resize: vertical; margin: 8px 0; }
   .threat-band { flex-direction: column; align-items: stretch; }
   .lockdown { width: 100%; }
 }
+
+/* Owner centre: one calm row of tabs, compact numbers, simple bars */
+.nav { position: sticky; top: 0; z-index: 20; flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; margin-left: -4px; margin-right: -4px; box-shadow: 0 10px 14px -12px rgba(0, 0, 0, 0.6); }
+.nav::-webkit-scrollbar, .chips::-webkit-scrollbar { display: none; }
+.nav button { flex: 0 0 auto; padding: 10px 16px; }
+.chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.chips button { flex: 0 0 auto; }
+.stats.three { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.stats.three .card { padding: 12px 10px; }
+.stats.three .card strong { font-size: 19px; margin-top: 4px; white-space: nowrap; }
+.stats.three .card span { font-size: 10px; letter-spacing: 0.05em; }
+.alert-text { color: var(--alert); }
+.explain { margin: 8px 0 12px; color: var(--soft); font-size: 14px; }
+.explain summary { cursor: pointer; padding: 6px 0; color: var(--faint); }
+.bars { display: grid; gap: 10px; margin: 6px 0 18px; }
+.bar-row { display: grid; grid-template-columns: 84px 1fr auto; align-items: center; gap: 10px; font-size: 14px; }
+.bar-row span { color: var(--soft); }
+.bar-row i { display: block; height: 10px; border-radius: 6px; background: linear-gradient(90deg, var(--accent), var(--alert)); min-width: 6px; }
+.bar-row b { font-weight: 650; font-variant-numeric: tabular-nums; }
+.bars { margin-bottom: 28px; }
+.section-title { margin-top: 8px; }

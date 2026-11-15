@@ -1139,7 +1139,6 @@ export default function Desk() {
           <button type="button" onClick={() => void leave()}>
             Leave
           </button>
-          <a href="/delete-account">Delete this seat</a>
         </div>
       </header>
 

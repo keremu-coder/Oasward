@@ -21,7 +21,7 @@ import {
   cashPicture,
   accountHistory,
 } from "@/lib/centre";
-import { parseOrders, parseStatement, payFileCsv } from "@/lib/bank";
+import { parseOrders, parseStatement, payFileCsv, payFilePain, sealText } from "@/lib/bank";
 import { DEPARTMENTS, departmentOf, listedPayments, mandateText, naira, nairaFull, supplierChecks, todayStamp, vendorById, type Ledger, type Vendor } from "@/lib/ledger";
 
 const PANELS = [
@@ -739,6 +739,35 @@ export function BankPanel({ ledger, company, onChange }: { ledger: Ledger; compa
       };
     }),
   );
+  const pain = payFilePain(
+    company || "This company",
+    todayStamp(),
+    waiting.map((payment) => {
+      const vendor = vendorById(payment.vendorId);
+      const plant = (ledger.plants ?? []).find((item) => item.name.toLowerCase() === payment.site.trim().toLowerCase());
+      return {
+        id: payment.id,
+        debtorAccount: plant?.account ?? "",
+        debtorName: plant?.name || company || "This company",
+        creditorAccount: vendor.accountNumber,
+        creditorName: vendor.accountName,
+        amount: payment.amount,
+        purpose: payment.purpose,
+      };
+    }),
+  );
+  const [seal, setSeal] = useState("");
+  const [handed, setHanded] = useState("");
+  const [handedSeal, setHandedSeal] = useState("");
+  useEffect(() => {
+    let live = true;
+    void sealText(pain.xml).then((value) => {
+      if (live) setSeal(value);
+    });
+    return () => {
+      live = false;
+    };
+  }, [pain.xml]);
   async function copyFile() {
     try {
       await navigator.clipboard.writeText(file);
@@ -880,6 +909,40 @@ export function BankPanel({ ledger, company, onChange }: { ledger: Ledger; compa
           <button type="submit" className="primary">Bring in the orders</button>
         </form>
       ) : null}
+      <article className="card">
+        <h3>Payment file</h3>
+        <p className="muted">
+          This is the file a bank uploads. It contains only a released bill whose plant and vendor account fit unchanged. It is naira. The seal is {seal ? seal.slice(0, 16) : "…"}. The person who uploads it reads those sixteen back. If they differ, the file was changed.
+        </p>
+        {pain.leftOut.length > 0 ? <p className="muted">Left out: {pain.leftOut.join(" ")}</p> : null}
+        <textarea className="counter" readOnly value={pain.xml} aria-label="Payment file" />
+        <button
+          type="button"
+          className="primary"
+          onClick={() => {
+            void navigator.clipboard.writeText(pain.xml).then(
+              () => setNote(`The payment file is copied. Its seal starts ${seal.slice(0, 16)}. This program cannot make the bank upload it.`),
+              () => setNote("The copy failed. Select the payment file and copy it yourself."),
+            );
+          }}
+        >
+          Copy the payment file
+        </button>
+        <textarea className="counter" value={handed} onChange={(event) => setHanded(event.target.value)} placeholder="Paste the file that will be uploaded" aria-label="File to check" />
+        <button
+          type="button"
+          onClick={() => {
+            void sealText(handed.replace(/\r\n/g, "\n")).then(setHandedSeal);
+          }}
+        >
+          Check the seal
+        </button>
+        {handedSeal ? (
+          <p className={handedSeal === seal ? "muted" : "block-note"}>
+            {handedSeal === seal ? "This is the file. The seal matches." : "This is not the file. A naira was changed or a line was added."}
+          </p>
+        ) : null}
+      </article>
       <article className="card">
         <h3>File for the bank</h3>
         <p className="muted">{waiting.length === 0 ? "No released bill is waiting on a statement." : `${waiting.length} released ${waiting.length === 1 ? "bill is" : "bills are"} not on the statement yet. A row without 10 digits cannot be paid from this file.`}</p>

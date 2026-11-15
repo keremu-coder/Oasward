@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ceoAlerts } from "./centre";
-import { orderFlag, parseOrders, parseStatement, reflect } from "./bank";
+import { orderFlag, parseOrders, parseStatement, payFilePain, reflect, sealText } from "./bank";
 import { authorChange, bindCompany, initialLedger, liveFlags, useCompanyBooks, type Ledger, type Payment, type Vendor } from "./ledger";
 
 const vendor: Vendor = {
@@ -155,6 +155,65 @@ test("an order list blocks only a live bill that is not the same order, and a ma
   } finally {
     useCompanyBooks([], [], false);
   }
+});
+
+test("the payment file carries only a bill that fits, and the seal changes when a naira changes", async () => {
+  const made = payFilePain("Harbour & Sons", "2026-11-16", [
+    {
+      id: "HK-4418",
+      debtorAccount: "0123456789",
+      debtorName: "Obajana",
+      creditorAccount: "GB29NWBK60161331926819",
+      creditorName: "A & B Supplies",
+      amount: 1000,
+      purpose: "Diesel",
+    },
+    {
+      id: "BAD",
+      debtorAccount: "12",
+      debtorName: "Obajana",
+      creditorAccount: "0123456789",
+      creditorName: "Short",
+      amount: 1000,
+      purpose: "No",
+    },
+  ]);
+  assert.equal(made.count, 1);
+  assert.equal(made.total, 1000);
+  assert.match(made.leftOut[0], /BAD/);
+  assert.match(made.xml, /<EndToEndId>HK-4418<\/EndToEndId>/);
+  assert.match(made.xml, /<InstdAmt Ccy="NGN">1000\.00<\/InstdAmt>/);
+  assert.equal(made.xml.includes("A &" + "amp; B Supplies"), true);
+  assert.equal(made.xml.includes("Harbour &" + "amp; Sons"), true);
+  assert.match(made.xml, /<IBAN>GB29NWBK60161331926819<\/IBAN>/);
+  assert.equal(made.xml.includes("BAD"), false);
+  assert.equal(made.xml.includes("<NbOfTxs>1</NbOfTxs>"), true);
+  const again = payFilePain("Harbour & Sons", "2026-11-16", [
+    {
+      id: "HK-4418",
+      debtorAccount: "0123456789",
+      debtorName: "Obajana",
+      creditorAccount: "GB29NWBK60161331926819",
+      creditorName: "A & B Supplies",
+      amount: 1000,
+      purpose: "Diesel",
+    },
+  ]);
+  assert.equal(again.xml, made.xml);
+  const seal = await sealText(made.xml);
+  const moved = payFilePain("Harbour & Sons", "2026-11-16", [
+    {
+      id: "HK-4418",
+      debtorAccount: "0123456789",
+      debtorName: "Obajana",
+      creditorAccount: "GB29NWBK60161331926819",
+      creditorName: "A & B Supplies",
+      amount: 1001,
+      purpose: "Diesel",
+    },
+  ]);
+  assert.notEqual(await sealText(moved.xml), seal);
+  assert.equal((await sealText(made.xml)).length, 64);
 });
 
 test("account watch flags a debit that matches no bill, and stays quiet when it is off", () => {

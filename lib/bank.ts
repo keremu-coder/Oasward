@@ -625,3 +625,119 @@ export function payFileCsv(rows: { id: string; account: string; accountName: str
   }
   return lines.join("\n");
 }
+
+export type PayInstruction = {
+  id: string;
+  debtorAccount: string;
+  debtorName: string;
+  creditorAccount: string;
+  creditorName: string;
+  amount: number;
+  purpose: string;
+};
+
+export type PayFile = { xml: string; count: number; total: number; leftOut: string[] };
+
+/**
+ * The file a bank already uploads. Only whole naira, only an account that fits unchanged.
+ * A bill that does not fit is named in leftOut and is not in the file.
+ */
+export function payFilePain(company: string, date: string, rows: PayInstruction[]): PayFile {
+  const leftOut: string[] = [];
+  const ready: PayInstruction[] = [];
+  for (const row of rows) {
+    const reason = payRowFault(row);
+    if (reason) leftOut.push(`${row.id}: ${reason}`);
+    else ready.push({ ...row, purpose: row.purpose.slice(0, 140) });
+  }
+  ready.sort((a, b) => a.debtorAccount.localeCompare(b.debtorAccount) || a.id.localeCompare(b.id));
+  const total = ready.reduce((sum, row) => sum + row.amount, 0);
+  const groups = new Map<string, PayInstruction[]>();
+  for (const row of ready) {
+    const key = `${row.debtorAccount}|${row.debtorName}`;
+    groups.set(key, [...(groups.get(key) ?? []), row]);
+  }
+  const stamp = /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : "1970-01-01";
+  const messageId = `OAS${hash(`${company}|${stamp}|${ready.map((row) => row.id).join(",")}`)}`.slice(0, 35);
+  const body = [
+    `<?xml version="1.0" encoding="UTF-8"?>`,
+    `<Document xmlns="urn:iso:std:iso:20022:tech:xsd:pain.001.001.03">`,
+    `<CstmrCdtTrfInitn>`,
+    `<GrpHdr>`,
+    `<MsgId>${xmlText(messageId)}</MsgId>`,
+    `<CreDtTm>${stamp}T00:00:00</CreDtTm>`,
+    `<NbOfTxs>${ready.length}</NbOfTxs>`,
+    `<CtrlSum>${money(total)}</CtrlSum>`,
+    `<InitgPty><Nm>${xmlText(company.slice(0, 70) || "Company")}</Nm></InitgPty>`,
+    `</GrpHdr>`,
+  ];
+  let paymentIndex = 0;
+  for (const list of groups.values()) {
+    paymentIndex += 1;
+    const groupTotal = list.reduce((sum, row) => sum + row.amount, 0);
+    const debtor = list[0];
+    body.push(
+      `<PmtInf>`,
+      `<PmtInfId>${xmlText(`${messageId}-${paymentIndex}`.slice(0, 35))}</PmtInfId>`,
+      `<PmtMtd>TRF</PmtMtd>`,
+      `<NbOfTxs>${list.length}</NbOfTxs>`,
+      `<CtrlSum>${money(groupTotal)}</CtrlSum>`,
+      `<ReqdExctnDt>${stamp}</ReqdExctnDt>`,
+      `<Dbtr><Nm>${xmlText(debtor.debtorName.slice(0, 70))}</Nm></Dbtr>`,
+      `<DbtrAcct>${accountId(debtor.debtorAccount)}</DbtrAcct>`,
+      `<DbtrAgt><FinInstnId><Othr><Id>NOTPROVIDED</Id></Othr></FinInstnId></DbtrAgt>`,
+      `<ChrgBr>SLEV</ChrgBr>`,
+    );
+    for (const row of list) {
+      body.push(
+        `<CdtTrfTxInf>`,
+        `<PmtId><EndToEndId>${xmlText(row.id)}</EndToEndId></PmtId>`,
+        `<Amt><InstdAmt Ccy="NGN">${money(row.amount)}</InstdAmt></Amt>`,
+        `<Cdtr><Nm>${xmlText(row.creditorName.slice(0, 70))}</Nm></Cdtr>`,
+        `<CdtrAcct>${accountId(row.creditorAccount)}</CdtrAcct>`,
+        `<RmtInf><Ustrd>${xmlText(row.purpose)}</Ustrd></RmtInf>`,
+        `</CdtTrfTxInf>`,
+      );
+    }
+    body.push(`</PmtInf>`);
+  }
+  body.push(`</CstmrCdtTrfInitn>`, `</Document>`);
+  return { xml: body.join("\n"), count: ready.length, total, leftOut };
+}
+
+function payRowFault(row: PayInstruction): string | null {
+  if (!/^[A-Za-z0-9-]{1,35}$/.test(row.id)) return "the reference does not fit a payment file unchanged";
+  if (!Number.isInteger(row.amount) || row.amount <= 0) return "the amount is not whole naira";
+  if (!accountId(row.debtorAccount)) return "the account the money leaves has no number this file can carry";
+  if (!accountId(row.creditorAccount)) return "the vendor account has no number this file can carry";
+  if (!row.debtorName.trim() || !row.creditorName.trim()) return "a name is missing";
+  if (row.debtorName.length > 70 || row.creditorName.length > 70) return "a name is longer than the file allows, and it was not cut";
+  return null;
+}
+
+function accountId(account: string): string | null {
+  const compact = account.replace(/\s+/g, "").toUpperCase();
+  if (/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(compact)) return `<Id><IBAN>${xmlText(compact)}</IBAN></Id>`;
+  if (/^\d{8,34}$/.test(compact)) return `<Id><Othr><Id>${compact}</Id></Othr></Id>`;
+  return null;
+}
+
+function money(amount: number): string {
+  return `${amount}.00`;
+}
+
+function xmlText(value: string): string {
+  return value.replace(/[&<>"']/g, (char) => {
+    if (char === "&") return "&" + "amp;";
+    if (char === "<") return "&" + "lt;";
+    if (char === ">") return "&" + "gt;";
+    if (char === '"') return "&" + "quot;";
+    return "&" + "apos;";
+  });
+}
+
+/** The seal of a file. The same text is the same seal in the browser and on the server. */
+export async function sealText(body: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}

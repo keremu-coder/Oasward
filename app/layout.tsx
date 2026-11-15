@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import Boot from "./boot";
+import ThemeToggle from "./theme-toggle";
 import "./globals.css";
 import { BRAND } from "@/lib/brand";
 
@@ -13,15 +14,23 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: "#f4f1ea",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#f1e9da" },
+    { media: "(prefers-color-scheme: dark)", color: "#05080f" },
+  ],
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        {/* Sets the remembered day or night before the first paint, so the page never flashes the wrong one. */}
+        <script dangerouslySetInnerHTML={{ __html: 'try{var t=localStorage.getItem("oasward-theme");if(t==="dark"||t==="light")document.documentElement.setAttribute("data-theme",t)}catch(e){}' }} />
+      </head>
       <body>
         <Boot />
         {children}
+        <ThemeToggle />
       </body>
     </html>
   );

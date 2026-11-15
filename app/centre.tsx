@@ -19,7 +19,7 @@ import {
   topThreats,
   weeklyLines,
 } from "@/lib/centre";
-import { DEPARTMENTS, departmentOf, naira, nairaFull, supplierChecks, type Ledger, type Vendor } from "@/lib/ledger";
+import { DEPARTMENTS, departmentOf, naira, nairaFull, supplierChecks, todayStamp, type Ledger, type Vendor } from "@/lib/ledger";
 
 const PANELS = [
   ["command", "Command"],
@@ -31,6 +31,7 @@ const PANELS = [
   ["materials", "Materials"],
   ["record", "Tamper"],
   ["week", "Week"],
+  ["gates", "Gates"],
   ["lock", "Lockdown"],
 ] as const;
 
@@ -44,12 +45,14 @@ export function Centre({
   company,
   onOpen,
   onFreeze,
+  onChange,
 }: {
   ledger: Ledger;
   offline: boolean;
   company: string;
   onOpen: (id: string) => void;
   onFreeze: (on: boolean) => void;
+  onChange: (next: Ledger, message: string) => void;
 }) {
   const [panel, setPanel] = useState<Panel>("command");
   const [mail, setMail] = useState("");
@@ -169,6 +172,7 @@ export function Centre({
       {panel === "materials" ? <Materials ledger={ledger} /> : null}
       {panel === "record" ? <Tamper ledger={ledger} /> : null}
       {panel === "week" ? <Week ledger={ledger} company={company} /> : null}
+      {panel === "gates" ? <Gates ledger={ledger} onChange={onChange} /> : null}
       {panel === "lock" ? <Lock ledger={ledger} onFreeze={onFreeze} /> : null}
     </section>
   );
@@ -466,6 +470,129 @@ function Week({ ledger, company }: { ledger: Ledger; company: string }) {
         Print this week
       </button>
     </article>
+  );
+}
+
+function Gates({ ledger, onChange }: { ledger: Ledger; onChange: (next: Ledger, message: string) => void }) {
+  const [count, setCount] = useState("");
+  const [total, setTotal] = useState("");
+  const [names, setNames] = useState("");
+  const [word, setWord] = useState("");
+  const [vendorId, setVendorId] = useState(knownVendors()[0]?.id ?? "");
+  const [refBill, setRefBill] = useState("");
+  const [ref, setRef] = useState("");
+  const vendors = knownVendors();
+  const waiting = Object.keys(ledger.released).filter((id) => !ledger.paid?.[id]);
+  const owner = ledger.role === "chairman";
+  return (
+    <>
+      <p className="muted">A live bill stays shut until these are filled. This program still does not see the bank, and it still does not see the yard.</p>
+      {owner ? (
+        <form
+          className="card"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const payments = Number(count.replace(/[^\d]/g, ""));
+            const naira = Number(total.replace(/[^\d]/g, ""));
+            onChange(
+              { ...ledger, bankList: { week: todayStamp(), count: payments, total: naira } },
+              "The bank list is on the book. It is what you typed, not what the bank sent.",
+            );
+          }}
+        >
+          <span>Bank list for this week</span>
+          <input className="counter" inputMode="numeric" value={count} onChange={(event) => setCount(event.target.value)} placeholder="How many payments left the bank" aria-label="How many payments left the bank" />
+          <input className="counter" inputMode="numeric" value={total} onChange={(event) => setTotal(event.target.value)} placeholder="Total that left, in naira" aria-label="Total that left the bank" />
+          <button type="submit" className="primary">Save the bank list</button>
+        </form>
+      ) : null}
+      {owner ? (
+        <form
+          className="card"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const related = names.split(",").map((item) => item.trim()).filter(Boolean);
+            onChange({ ...ledger, relatedSet: true, related: [...(ledger.related ?? []), ...related] }, related.length ? "The other companies are named." : "You signed that no other company pays from here.");
+          }}
+        >
+          <span>Other companies</span>
+          <input className="counter" value={names} onChange={(event) => setNames(event.target.value)} placeholder="Other company names, or leave blank" aria-label="Other companies" />
+          <button type="submit" className="primary">Save the other companies</button>
+        </form>
+      ) : null}
+      {owner ? (
+        <form
+          className="card"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const next = word.trim().toLowerCase();
+            if (next.length < 3) return;
+            onChange({ ...ledger, goods: [...(ledger.goods ?? []), next] }, `${next} is now a named good.`);
+          }}
+        >
+          <span>Add a goods word</span>
+          <input className="counter" value={word} onChange={(event) => setWord(event.target.value)} placeholder="A word the bills use" aria-label="Goods word" />
+          <button type="submit" className="primary">Add the word</button>
+        </form>
+      ) : null}
+      {owner && vendors.length > 0 ? (
+        <form
+          className="card"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!vendorId) return;
+            onChange(
+              {
+                ...ledger,
+                vendorOk: {
+                  ...ledger.vendorOk,
+                  [vendorId]: { family: true, papers: true, invoice: true, account: true },
+                },
+              },
+              "You signed this vendor. The signature says you checked. It does not call the tax office.",
+            );
+          }}
+        >
+          <span>Sign a vendor</span>
+          <select value={vendorId} onChange={(event) => setVendorId(event.target.value)} aria-label="Vendor to sign">
+            {vendors.map((vendor) => (
+              <option key={vendor.id} value={vendor.id}>
+                {vendor.name}
+              </option>
+            ))}
+          </select>
+          <p className="muted">Signing says you asked about family, you saw the papers, you know the invoice is theirs, and you know the account.</p>
+          <button type="submit" className="primary">Sign this vendor</button>
+        </form>
+      ) : null}
+      {owner || ledger.role === "finance" ? (
+        <form
+          className="card"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!refBill) return;
+            onChange({ ...ledger, paid: { ...ledger.paid, [refBill]: ref.trim() } }, "The bank reference is on the bill. This program did not send the money.");
+          }}
+        >
+          <span>Bank reference</span>
+          <p className="muted">A released bill stays at risk until someone who did not ask for it files the reference the bank gave.</p>
+          {waiting.length === 0 ? <p className="muted">No released bill is waiting for a reference.</p> : null}
+          {waiting.length > 0 ? (
+            <select value={refBill} onChange={(event) => setRefBill(event.target.value)} aria-label="Bill">
+              <option value="">Choose the bill</option>
+              {waiting.map((id) => (
+                <option key={id} value={id}>
+                  {id}
+                </option>
+              ))}
+            </select>
+          ) : null}
+          <input className="counter" value={ref} onChange={(event) => setRef(event.target.value)} placeholder="Reference from the bank" aria-label="Bank reference" />
+          <button type="submit" className="primary">File the reference</button>
+        </form>
+      ) : null}
+      <p className="muted">A red bill also needs a witness note that contains the bill id. Two different gate counters have to count it. The person who asked cannot do either.</p>
+    </>
   );
 }
 

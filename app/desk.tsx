@@ -54,7 +54,7 @@ import {
   type Vendor,
 } from "@/lib/ledger";
 import { BILLING, CUSTOMERS, MOVES, NOT_A_CUT, PROMISE, SCALE, VOLUME, offerLine, type Billing, type Customer, type Volume } from "@/lib/offer";
-import { clearYard, loadYard, saveYard, type CompanyDraft, type YardCompany } from "@/lib/yard";
+import { clearYard, loadYard, saveYard, syncOutbox, type CompanyDraft, type SyncOutcome, type YardCompany } from "@/lib/yard";
 
 type View = "today" | "departments" | "desk" | "channel" | "holds" | "vendors" | "record" | "offer" | "yard";
 type Filter = "open" | "hard" | "proof" | "owner" | "ready" | "decided";
@@ -216,7 +216,21 @@ export default function Desk() {
       }
       const saved = await loadYard();
       const flushed = saved?.pendingCompany?.length ? await flushCompany(saved) : saved;
-      if (flushed?.outbox.length) await flushOutbox(flushed);
+      const synced = flushed?.outbox.length ? await flushOutbox(flushed) : null;
+      if (synced && synced.left.length > 0) {
+        // Some changes have not reached the server. Keep showing them, so nobody thinks they were lost.
+        const kept = await loadYard();
+        if (kept?.ledger) {
+          setPerson(door.person);
+          setLedger(kept.ledger);
+          rememberCompany(kept.company);
+          setOffline(true);
+          setNotice(`${synced.left.length === 1 ? "One change is" : `${synced.left.length} changes are`} still on this device and has not reached the server. It will be sent when the connection is good. Do not release a bill until it has.`);
+          setView(door.person.role === "chairman" ? "today" : door.person.role === "witness" ? "record" : "holds");
+          setReady(true);
+          return;
+        }
+      }
       const bookRes = await fetch("/api/ledger", { signal: AbortSignal.timeout(8000) });
       const book = await bookRes.json();
       if (!bookRes.ok) throw new Error(book.error || "book");
@@ -253,22 +267,24 @@ export default function Desk() {
     }
   }
 
-  async function flushOutbox(saved: Awaited<ReturnType<typeof loadYard>>) {
-    if (!saved?.outbox.length) return;
-    const left: Ledger[] = [];
-    for (const next of saved.outbox) {
+  async function flushOutbox(saved: Awaited<ReturnType<typeof loadYard>>): Promise<SyncOutcome<Ledger>> {
+    if (!saved?.outbox.length) return { left: [], refused: 0, reason: null, signedOut: false, sent: 0 };
+    const outcome = await syncOutbox(saved.outbox, async (next) => {
       const res = await fetch("/api/ledger", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(next),
       });
-      if (!res.ok) {
-        left.push(next, ...saved.outbox.slice(saved.outbox.indexOf(next) + 1));
-        break;
-      }
+      if (res.ok) return { ok: true };
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      return { ok: false, status: res.status, error: data.error };
+    });
+    await saveYard({ ...saved, outbox: outcome.left });
+    if (outcome.refused > 0) {
+      const many = outcome.refused === 1 ? "A change" : `${outcome.refused} changes`;
+      setNotice(`${many} made without signal did not go through. ${outcome.reason ?? ""} Look at the bill again and redo it.`.replace("  ", " "));
     }
-    if (!left.length) return;
-    await saveYard({ ...saved, outbox: left });
+    return outcome;
   }
 
   async function update(next: Ledger, message: string) {

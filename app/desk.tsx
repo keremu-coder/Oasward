@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState, type FormEvent } from "react";
 import { BRAND } from "@/lib/brand";
 import { within } from "@/lib/within";
 import { LegalLinks } from "./legal";
@@ -1127,6 +1127,7 @@ export default function Desk() {
 
   return (
     <main className="shell">
+      <HideMoney on={ledger.role === "counter"} />
       <header className="top">
         <div>
           <h1 className="mark">{BRAND}</h1>
@@ -1143,8 +1144,8 @@ export default function Desk() {
       </header>
 
       <section className="hero">
-        <p className="kicker">{ledger.role === "chairman" ? "Money that has not left" : "Held until a second key"}</p>
-        <h2>{nairaFull(figures.held)}</h2>
+        <p className="kicker">{ledger.role === "chairman" ? "Money that has not left" : ledger.role === "counter" ? "Your gate" : "Held until a second key"}</p>
+        <h2>{ledger.role === "counter" ? "Count what arrives" : nairaFull(figures.held)}</h2>
         <p>
           {ledger.role === "chairman"
             ? ledger.frozen
@@ -1318,6 +1319,37 @@ export default function Desk() {
       <LegalLinks />
     </main>
   );
+}
+
+/**
+ * A gate counter counts goods. They do not need to see what a bill is worth, so naira amounts are
+ * removed from every sentence on their screen before it is drawn. This is what a person sees.
+ * The figures still arrive on the device, so it is not a defence against someone who inspects the page.
+ */
+function HideMoney({ on }: { on: boolean }) {
+  useLayoutEffect(() => {
+    if (!on) return;
+    const amount = /₦\s?[0-9][0-9,.]*\s?(?:bn|billion|million|m|k)?/gi;
+    const clean = (root: Node) => {
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      let node = walker.nextNode();
+      while (node) {
+        const text = node.nodeValue ?? "";
+        if (text.includes("₦")) node.nodeValue = text.replace(amount, "an amount");
+        node = walker.nextNode();
+      }
+    };
+    clean(document.body);
+    const watch = new MutationObserver((changes) => {
+      for (const change of changes) {
+        if (change.type === "characterData") clean(change.target);
+        change.addedNodes.forEach(clean);
+      }
+    });
+    watch.observe(document.body, { childList: true, subtree: true, characterData: true });
+    return () => watch.disconnect();
+  }, [on]);
+  return null;
 }
 
 function matches(payment: Payment, ledger: Ledger, filter: Filter): boolean {
@@ -1656,7 +1688,7 @@ function HoldCard({
           </h3>
           <p className="muted">{payment.purpose}</p>
         </div>
-        <div className="amount">{naira(payment.amount)}</div>
+        {ledger.role === "counter" ? null : <div className="amount">{naira(payment.amount)}</div>}
       </div>
       <div className="tags">
         <span className={`tag ${status === "hard" ? "hard" : status === "needs-proof" ? "proof" : status === "needs-owner" ? "watch" : status === "ready" ? "ready" : ""}`}>
@@ -1759,7 +1791,7 @@ function ChannelView({ ledger }: { ledger: Ledger }) {
                   </h3>
                   <p className="muted">{payment.purpose}</p>
                 </div>
-                <div className="amount">{naira(payment.amount)}</div>
+                {ledger.role === "counter" ? null : <div className="amount">{naira(payment.amount)}</div>}
               </div>
               <ol className="chain">
                 {links.map((link) => (
@@ -1798,7 +1830,7 @@ function VendorList({ ledger }: { ledger: Ledger }) {
               {vendor.bank} {maskAccount(vendor.accountNumber, ledger.role)} · {vendor.accountName}
             </p>
             <p className="muted">Directors: {vendor.directors}</p>
-            <p className="muted">Sample paid before this queue: {naira(vendor.historicalPaid)}</p>
+            {ledger.role === "counter" ? null : <p className="muted">Sample paid before this queue: {naira(vendor.historicalPaid)}</p>}
             {signal.lines.map((line) => (
               <p key={line} className="flag">
                 <span>{line}</span>

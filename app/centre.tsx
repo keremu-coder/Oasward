@@ -22,7 +22,7 @@ import {
   accountHistory,
 } from "@/lib/centre";
 import { parseOrders, parseStatement, payFileCsv } from "@/lib/bank";
-import { DEPARTMENTS, departmentOf, listedPayments, naira, nairaFull, supplierChecks, todayStamp, vendorById, type Ledger, type Vendor } from "@/lib/ledger";
+import { DEPARTMENTS, departmentOf, listedPayments, mandateText, naira, nairaFull, supplierChecks, todayStamp, vendorById, type Ledger, type Vendor } from "@/lib/ledger";
 
 const PANELS = [
   ["command", "Command"],
@@ -40,6 +40,10 @@ const PANELS = [
 ] as const;
 
 type Panel = (typeof PANELS)[number][0];
+
+function newestStatement(ledger: Ledger): string {
+  return (ledger.bankLines ?? []).reduce((max, line) => (line.date > max ? line.date : max), "");
+}
 
 const MAIL_KEY = "oasward.alert.mail";
 
@@ -171,6 +175,11 @@ export function Centre({
           </article>
         </div>
       ) : null}
+      {ledger.watch && newestStatement(ledger) < todayStamp() ? (
+        <p className="lock-banner" role="status">
+          The account is dark{newestStatement(ledger) ? ` since ${newestStatement(ledger)}` : ""}. Paste today's statement. Until then this screen does not know what left.
+        </p>
+      ) : null}
 
       <div className="chips" aria-label="Centre">
         {PANELS.map(([id, label]) => (
@@ -194,7 +203,7 @@ export function Centre({
       {panel === "record" ? <Tamper ledger={ledger} /> : null}
       {panel === "week" ? <Week ledger={ledger} company={company} /> : null}
       {panel === "gates" ? <Gates ledger={ledger} onChange={onChange} /> : null}
-      {panel === "bank" ? <BankPanel ledger={ledger} onChange={onChange} /> : null}
+      {panel === "bank" ? <BankPanel ledger={ledger} company={company} onChange={onChange} /> : null}
       {panel === "lock" ? <Lock ledger={ledger} onFreeze={onFreeze} /> : null}
     </section>
   );
@@ -519,12 +528,86 @@ function Gates({ ledger, onChange }: { ledger: Ledger; onChange: (next: Ledger, 
   const [vendorId, setVendorId] = useState(knownVendors()[0]?.id ?? "");
   const [refBill, setRefBill] = useState("");
   const [ref, setRef] = useState("");
+  const [plantName, setPlantName] = useState("");
+  const [plantAccount, setPlantAccount] = useState("");
+  const [ceilingGoods, setCeilingGoods] = useState("");
+  const [ceilingNaira, setCeilingNaira] = useState("");
+  const [rc, setRc] = useState("");
   const vendors = knownVendors();
   const waiting = Object.keys(ledger.released).filter((id) => !ledger.paid?.[id]);
   const owner = ledger.role === "chairman";
   return (
     <>
-      <p className="muted">A live bill stays shut until these are filled. The bank list is still what you type. A pasted statement does not raise it, and it does not connect to a bank.</p>
+      <p className="muted">A live bill stays shut until these are filled. A pasted statement does not raise the bank list, and it does not connect to a bank.</p>
+      {owner ? (
+        <form
+          className="card"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const account = plantAccount.replace(/\D/g, "");
+            if (plantName.trim().length < 2 || account.length !== 10) return;
+            onChange(
+              { ...ledger, plants: [...(ledger.plants ?? []), { id: `plt-${account}`, name: plantName.trim(), account }] },
+              `${plantName.trim()} is on the book. A bill has to name that plant.`,
+            );
+            setPlantName("");
+            setPlantAccount("");
+          }}
+        >
+          <span>Plant and the account it pays from</span>
+          <input className="counter" value={plantName} onChange={(event) => setPlantName(event.target.value)} placeholder="Plant name" aria-label="Plant name" />
+          <input className="counter" inputMode="numeric" value={plantAccount} onChange={(event) => setPlantAccount(event.target.value)} placeholder="10-digit account" aria-label="Plant account" />
+          <button type="submit" className="primary">Add the plant</button>
+        </form>
+      ) : null}
+      {owner ? (
+        <form
+          className="card"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const goods = ceilingGoods.trim().toLowerCase();
+            const unitNaira = Number(ceilingNaira.replace(/[^\d]/g, ""));
+            if (!/^[a-z]{3,24}$/.test(goods) || !unitNaira) return;
+            const rest = (ledger.ceilings ?? []).filter((item) => item.goods !== goods);
+            onChange(
+              { ...ledger, ceilings: [...rest, { goods, unitNaira }] },
+              `The ceiling for ${goods} is set. It is your number, not the market.`,
+            );
+            setCeilingGoods("");
+            setCeilingNaira("");
+          }}
+        >
+          <span>Price ceiling</span>
+          <input className="counter" value={ceilingGoods} onChange={(event) => setCeilingGoods(event.target.value)} placeholder="Goods word, such as diesel" aria-label="Goods word for the ceiling" />
+          <input className="counter" inputMode="numeric" value={ceilingNaira} onChange={(event) => setCeilingNaira(event.target.value)} placeholder="Highest naira for one unit" aria-label="Unit ceiling" />
+          <button type="submit" className="primary">Set the ceiling</button>
+        </form>
+      ) : null}
+      {owner && vendors.length > 0 ? (
+        <form
+          className="card"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!vendorId || rc.trim().length < 5) return;
+            onChange(
+              { ...ledger, registry: { ...ledger.registry, [vendorId]: { rc: rc.trim(), at: todayStamp() } } },
+              "The CAC number is on the vendor. This program did not call CAC.",
+            );
+            setRc("");
+          }}
+        >
+          <span>CAC check you did yourself</span>
+          <select value={vendorId} onChange={(event) => setVendorId(event.target.value)} aria-label="Vendor to record">
+            {vendors.map((vendor) => (
+              <option key={vendor.id} value={vendor.id}>
+                {vendor.name}
+              </option>
+            ))}
+          </select>
+          <input className="counter" value={rc} onChange={(event) => setRc(event.target.value)} placeholder="RC number" aria-label="CAC number" />
+          <button type="submit" className="primary">Record the check</button>
+        </form>
+      ) : null}
       {owner ? (
         <form
           className="card"
@@ -634,7 +717,7 @@ function Gates({ ledger, onChange }: { ledger: Ledger; onChange: (next: Ledger, 
   );
 }
 
-export function BankPanel({ ledger, onChange }: { ledger: Ledger; onChange: (next: Ledger, message: string) => void }) {
+export function BankPanel({ ledger, company, onChange }: { ledger: Ledger; company: string; onChange: (next: Ledger, message: string) => void }) {
   const [statement, setStatement] = useState("");
   const [orders, setOrders] = useState("");
   const [note, setNote] = useState<string | null>(null);
@@ -669,6 +752,20 @@ export function BankPanel({ ledger, onChange }: { ledger: Ledger; onChange: (nex
       <p className="muted">
         This book writes the file you hand the bank. Paste the statement when it comes back. A debit is flagged only when its naira and its account match no bill. With account watch on, that flag tells you to call the bank.
       </p>
+      <form
+        className="card"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void navigator.clipboard.writeText(mandateText(ledger, company)).then(
+            () => setNote("The mandate is copied. The bank has to accept it before it can refuse a debit that is not on the list."),
+            () => setNote("The copy failed. Select the mandate and copy it yourself."),
+          );
+        }}
+      >
+        <span>Mandate for the bank</span>
+        <textarea readOnly value={mandateText(ledger, company)} aria-label="Bank mandate" />
+        <button type="submit" className="primary">Copy the mandate</button>
+      </form>
       {ledger.role === "chairman" ? (
         <label className="check">
           <input

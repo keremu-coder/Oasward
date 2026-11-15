@@ -110,6 +110,7 @@ export default function Desk() {
   const [notice, setNotice] = useState<string | null>(null);
   const [reason, setReason] = useState("");
   const [counter, setCounter] = useState("");
+  const [ticketNo, setTicketNo] = useState("");
   const [note, setNote] = useState("");
   const [kinVendor, setKinVendor] = useState("brightmop");
   const [kinText, setKinText] = useState("");
@@ -605,6 +606,20 @@ export default function Desk() {
       fault ? `${id} filed. ${fault}` : `${id} counted at ${payment.site}. The money still follows the chain.`,
     );
     setCounter("");
+  }
+
+  function fileTicket(id: string) {
+    if (!ledger) return;
+    const typed = ticketNo.trim();
+    if (typed.length < 4) {
+      setNotice("Write the gate ticket. Four characters at least.");
+      return;
+    }
+    update(
+      { ...ledger, tickets: { ...(ledger.tickets ?? {}), [id]: { id: typed, by: person?.name ?? "" } } },
+      "The gate ticket is filed. This program does not see the yard.",
+    );
+    setTicketNo("");
   }
 
   function moveIndustry(id: string) {
@@ -1551,6 +1566,7 @@ export default function Desk() {
       {view === "bank" && (ledger.role === "finance" || ledger.role === "chairman") ? (
         <BankPanel
           ledger={ledger}
+          company={companyName}
           onChange={(next, message) => {
             void update(next, message);
           }}
@@ -1645,12 +1661,15 @@ export default function Desk() {
                 open={openId === payment.id}
                 reason={reason}
                 counter={counter}
+                ticketNo={ticketNo}
                 onToggle={() => setOpenId(openId === payment.id ? null : payment.id)}
                 onReason={setReason}
                 onCounter={setCounter}
+                onTicket={setTicketNo}
                 onRelease={() => release(payment.id)}
                 onRefuse={() => refuse(payment.id)}
                 onConfirm={() => confirm(payment.id)}
+                onTicketFile={() => fileTicket(payment.id)}
               />
             ))}
             {visible.length === 0 ? <p className="muted">Nothing in this filter.</p> : null}
@@ -2021,24 +2040,30 @@ function HoldCard({
   open,
   reason,
   counter,
+  ticketNo,
   onToggle,
   onReason,
   onCounter,
+  onTicket,
   onRelease,
   onRefuse,
   onConfirm,
+  onTicketFile,
 }: {
   payment: Payment;
   ledger: Ledger;
   open: boolean;
   reason: string;
   counter: string;
+  ticketNo: string;
   onToggle: () => void;
   onReason: (value: string) => void;
   onCounter: (value: string) => void;
+  onTicket: (value: string) => void;
   onRelease: () => void;
   onRefuse: () => void;
   onConfirm: () => void;
+  onTicketFile: () => void;
 }) {
   const vendor = vendorById(payment.vendorId);
   const status = statusOf(payment, ledger);
@@ -2125,6 +2150,12 @@ function HoldCard({
                 <button type="button" onClick={onConfirm} disabled={Boolean(proofBlock)}>
                   File the gate
                 </button>
+              </>
+            ) : null}
+            {payment.needsField && ledger.role === "counter" && !ledger.tickets?.[payment.id] ? (
+              <>
+                <input className="counter" value={ticketNo} onChange={(event) => onTicket(event.target.value)} placeholder="Gate or weighbridge ticket" aria-label="Gate ticket" />
+                <button type="button" onClick={onTicketFile}>File the ticket</button>
               </>
             ) : null}
           </div>

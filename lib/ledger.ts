@@ -1,6 +1,7 @@
 export type Role = "chairman" | "finance" | "procurement" | "site" | "witness" | "counter";
 
 import { BRAND } from "./brand";
+import { registerNote, sameLegalName, unitLeak, type WorldHit } from "./world";
 export type Severity = "hard" | "proof";
 
 export type Flag = {
@@ -24,6 +25,7 @@ export type Vendor = {
   accountNumber: string;
   directors: string;
   historicalPaid: number;
+  world?: WorldHit;
 };
 
 export type Payment = {
@@ -39,6 +41,7 @@ export type Payment = {
   needsField: boolean;
   splitGroup: string | null;
   date: string;
+  qty?: number;
 };
 
 export type Proof = { at: string; by: string; enteredBy?: Role | "sample" };
@@ -850,6 +853,23 @@ export function priceJump(p: Payment): { goods: string; last: number; now: numbe
   return { goods, last, now };
 }
 
+export function provenPrice(p: Payment, ledger: Ledger): { goods: string; last: number; now: number } | null {
+  const known = priceJump(p);
+  if (known) return known;
+  const goods = goodsOf(p);
+  if (goods === "other" || !p.qty || p.qty <= 0) return null;
+  const now = p.amount / p.qty;
+  const earlier: number[] = [];
+  for (const other of listedPayments()) {
+    if (other.id === p.id || ledger.rejected[other.id] || other.date > p.date) continue;
+    if (goodsOf(other) !== goods || !other.qty || other.qty <= 0) continue;
+    earlier.push(other.amount / other.qty);
+  }
+  const leak = unitLeak(now, earlier);
+  if (!leak) return null;
+  return { goods, last: Math.round(leak.last), now: Math.round(leak.now) };
+}
+
 export function sameGoods(p: Payment, ledger: Ledger): Payment[] {
   const goods = goodsOf(p);
   if (goods === "other") return [p];
@@ -1071,20 +1091,34 @@ export function paymentById(id: string): Payment {
   return p;
 }
 
-function loose(s: string): string {
-  return s.toLowerCase().replace(/[^a-z0-9]/g, "");
-}
-
 function namesMatch(legal: string, account: string): boolean {
-  const a = loose(legal);
-  const b = loose(account);
-  return a.includes(b) || b.includes(a);
+  return sameLegalName(legal, account);
 }
 
 export type Band = "blocked" | "watch" | "cleared";
 
 function kinOf(id: string, ledger?: Ledger): string | undefined {
   return ledger?.kin?.[id] || (liveBook ? undefined : KIN[id]);
+}
+
+function tinWritten(tin: string): boolean {
+  return /\d/.test(tin) && !/not on file|not written|not checked/i.test(tin);
+}
+
+function dateWritten(value: string): boolean {
+  return /\d{4}/.test(value);
+}
+
+function staffNamedIn(directors: string): string | null {
+  if (!liveBook) return null;
+  const text = directors.toLowerCase();
+  for (const name of liveOfficerNames) {
+    const person = name.trim();
+    if (!person.includes(" ") || person.length < 5) continue;
+    const needle = person.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    if (new RegExp(`(^|[^a-z])${needle}([^a-z]|$)`).test(text)) return person;
+  }
+  return null;
 }
 
 export function vendorSignals(v: Vendor, ledger?: Ledger): { band: Band; lines: string[] } {
@@ -1109,11 +1143,16 @@ export function vendorSignals(v: Vendor, ledger?: Ledger): { band: Band; lines: 
     lines.push(`The bank account is in the name of ${v.accountName}, not the company.`);
     watch = true;
   }
-  if (!v.tinValid) {
-    lines.push("The TIN does not match a tax record.");
+  const staff = staffNamedIn(v.directors);
+  if (staff) {
+    lines.push(`${staff} is named among the directors.`);
+    blocked = true;
+  }
+  if (tinWritten(v.tin) && !v.tinValid) {
+    lines.push("On this book the TIN is marked not valid. This program did not call the tax office.");
     watch = true;
   }
-  if (!lines.length) lines.push("CAC, TIN, account name, and directors do not match anyone on staff.");
+  if (!lines.length) lines.push("Nothing on this vendor matches a staff family, a shared account, or a shelf company.");
   return { band: blocked ? "blocked" : watch ? "watch" : "cleared", lines };
 }
 
@@ -1215,13 +1254,16 @@ export function flagsFor(p: Payment, ledger: Ledger): Flag[] {
   }
   const ring = ringFlag(p, ledger);
   if (ring) flags.push(ring);
-  const jump = priceJump(p);
+  const jump = provenPrice(p, ledger);
   if (jump) {
+    const fromHistory = priceJump(p) === null;
     flags.push({
       code: "price",
       severity: "hard",
       title: `Last price was ${nairaFull(jump.last)}. This is ${nairaFull(jump.now)}`,
-      detail: `The last time this company paid for ${jump.goods}, the price was ${nairaFull(jump.last)}. This bill is ${nairaFull(jump.now)}, more than double. The goods can be real. The price is the leak. Only the owner releases it.`,
+      detail: fromHistory
+        ? `At least two earlier bills for ${jump.goods} had a quantity. The highest unit price was ${nairaFull(jump.last)}. This unit price is ${nairaFull(jump.now)}, more than double. Bill totals were not compared. Only the owner releases it.`
+        : `The last time this company paid for ${jump.goods}, the price was ${nairaFull(jump.last)}. This bill is ${nairaFull(jump.now)}, more than double. The goods can be real. The price is the leak. Only the owner releases it.`,
     });
   }
   const alike = sameGoods(p, ledger);
@@ -1450,38 +1492,60 @@ export function maskAccount(n: string, role: Role): string {
   return `•••• ${n.slice(-4)}`;
 }
 
-export type SupplierCheck = { name: string; passed: boolean; detail: string };
+export type SupplierCheck = { name: string; passed: boolean; state: "pass" | "fail" | "open"; detail: string };
 
-/** The same facts as the vendor band, listed one check at a time. */
+/** The same facts as the vendor band, one check at a time. An open check was not looked up. It is not a failure. */
 export function supplierChecks(v: Vendor, ledger?: Ledger): { band: Band; checks: SupplierCheck[] } {
   const kin = kinOf(v.id, ledger);
   const twins = listedVendors().filter((o) => o.id !== v.id && o.accountNumber === v.accountNumber);
   const named = namesMatch(v.name, v.accountName);
+  const shelfKnown = dateWritten(v.incorporated);
+  const tinKnown = tinWritten(v.tin);
+  const staff = staffNamedIn(v.directors);
   const checks: SupplierCheck[] = [
     {
       name: "Not tied to staff",
-      passed: !kin,
-      detail: kin || "No director on this company matches a staff family.",
+      passed: !kin && !staff,
+      state: kin || staff ? "fail" : "pass",
+      detail: kin || (staff ? `${staff} is named among the directors.` : "No director on this company matches a staff family."),
     },
     {
       name: "Its own bank account",
       passed: twins.length === 0,
+      state: twins.length === 0 ? "pass" : "fail",
       detail: twins.length ? `Same ${v.bank} account as ${twins.map((t) => t.name).join(", ")}.` : "No other vendor is paid into this account.",
     },
     {
       name: "Not a shelf company",
-      passed: !v.shelf,
-      detail: v.shelf ? `Incorporated ${v.incorporated}. First invoice ${v.firstPaid}.` : "The company was not opened and invoiced in the same short window.",
+      passed: shelfKnown && !v.shelf,
+      state: !shelfKnown ? "open" : v.shelf ? "fail" : "pass",
+      detail: !shelfKnown
+        ? "No incorporation date is on file, so this is not called a shelf company and not called old."
+        : v.shelf
+          ? `Incorporated ${v.incorporated}. First invoice ${v.firstPaid}.`
+          : "The company was not opened and invoiced in the same short window.",
     },
     {
       name: "The account is the company",
       passed: named,
+      state: named ? "pass" : "fail",
       detail: named ? "The bank account name matches the company." : `The bank account is in the name of ${v.accountName}, not the company.`,
     },
     {
-      name: "TIN matches",
-      passed: v.tinValid,
-      detail: v.tinValid ? "The TIN matches a tax record." : "The TIN does not match a tax record.",
+      name: "TIN on the book",
+      passed: tinKnown && v.tinValid,
+      state: !tinKnown ? "open" : v.tinValid ? "pass" : "fail",
+      detail: !tinKnown
+        ? "No TIN is on file. That is not a failed tax check, and this program does not call the tax office."
+        : v.tinValid
+          ? "On this book the TIN is marked valid. This program did not call the tax office."
+          : "On this book the TIN is marked not valid. This program did not call the tax office.",
+    },
+    {
+      name: "Global legal-entity register",
+      passed: v.world?.state === "active",
+      state: v.world?.state === "active" ? "pass" : "open",
+      detail: registerNote(v.world),
     },
   ];
   return { band: vendorSignals(v, ledger).band, checks };

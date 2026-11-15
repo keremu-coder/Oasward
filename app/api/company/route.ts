@@ -2,6 +2,7 @@ import { randomBytes } from "crypto";
 import { DOOR, openSeal, readCompany, readCookie, refuseCrossSite, writeCompany, writeLedger, type CompanyBook } from "@/lib/door.server";
 import { exclusive } from "@/lib/exclusive";
 import { companyLedger, todayStamp, type Payment, type Vendor } from "@/lib/ledger";
+import { lookupLegalEntity, type WorldHit } from "@/lib/world";
 import { sealTrail } from "@/lib/chain";
 import { serial } from "@/lib/store";
 
@@ -40,12 +41,14 @@ export const POST = serial(async (request: Request) => {
       site?: string;
       invoice?: string;
       needsField?: boolean;
+      qty?: number;
     };
     live?: boolean;
     industry?: string;
     line?: number;
   } | null;
   if (!body) return Response.json({ error: "Nothing was sent." }, { status: 400 });
+  const checked = body.bill?.vendorName ? await lookupLegalEntity(body.bill.vendorName) : null;
 
   try {
     const company = await exclusive("company", async () => {
@@ -58,7 +61,7 @@ export const POST = serial(async (request: Request) => {
         }
       }
       if (body.bill) {
-        const added = addBill(book, body.bill);
+        const added = addBill(book, body.bill, checked);
         if ("error" in added) return added;
         book.vendors = added.ok.vendors;
         book.payments = added.ok.payments;
@@ -76,7 +79,7 @@ export const POST = serial(async (request: Request) => {
       return { book, ledger };
     });
     if ("error" in company) return Response.json({ error: company.error }, { status: 400 });
-    return Response.json({ company: company.book, ledger: company.ledger });
+    return Response.json({ company: company.book, ledger: company.ledger, checked });
   } catch (error) {
     const message = error instanceof Error ? error.message : "The record did not open.";
     if (message.startsWith("The record")) return Response.json({ error: message }, { status: 503 });
@@ -96,7 +99,8 @@ function addBill(book: CompanyBook, bill: NonNullable<{
   site?: string;
   invoice?: string;
   needsField?: boolean;
-}>): { ok: CompanyBook } | { error: string } {
+  qty?: number;
+}>, checked: WorldHit | null): { ok: CompanyBook } | { error: string } {
   const vendorName = clean(bill.vendorName, 80);
   const purpose = clean(bill.purpose, 120);
   const invoice = clean(bill.invoice, 40);
@@ -107,6 +111,8 @@ function addBill(book: CompanyBook, bill: NonNullable<{
   if (invoice.length < 2) return { error: "Write the invoice number." };
   if (requestedBy.length < 2) return { error: "Write who asked for it." };
   if (!Number.isInteger(amount) || amount <= 0 || amount > 1_000_000_000_000) return { error: "Write the amount in naira, as a whole number." };
+  const qty = Number(bill.qty);
+  const quantity = Number.isInteger(qty) && qty > 0 && qty <= 1_000_000_000 ? qty : undefined;
   const id = randomBytes(4).toString("hex");
   const vendor: Vendor = {
     id: `co-${id}`,
@@ -122,6 +128,7 @@ function addBill(book: CompanyBook, bill: NonNullable<{
     accountNumber: (clean(bill.accountNumber, 20).replace(/\D/g, "") || `co${id}`).slice(0, 20),
     directors: clean(bill.directors, 80) || "Not on file",
     historicalPaid: 0,
+    world: checked ?? { state: "unreachable", note: "The global register did not answer. Nothing was assumed." },
   };
   const payment: Payment = {
     id: `bill-${id}`,
@@ -136,6 +143,7 @@ function addBill(book: CompanyBook, bill: NonNullable<{
     needsField: bill.needsField !== false,
     splitGroup: null,
     date: todayStamp(),
+    ...(quantity ? { qty: quantity } : {}),
   };
   return { ok: { ...book, vendors: [...book.vendors, vendor], payments: [...book.payments, payment] } };
 }

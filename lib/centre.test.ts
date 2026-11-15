@@ -56,7 +56,8 @@ test("creekline fails the staff check and a clean draft can pass", () => {
     ledger,
   );
   assert.equal(clean.band, "cleared");
-  assert.equal(clean.checks.every((check) => check.passed), true);
+  assert.equal(clean.checks.filter((check) => check.state !== "open").every((check) => check.passed), true);
+  assert.ok(clean.checks.some((check) => check.state === "open"));
 });
 
 test("price watch names the cable unit leak and does not call a total a unit price", () => {

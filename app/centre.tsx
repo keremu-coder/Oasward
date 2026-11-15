@@ -300,17 +300,19 @@ function Suppliers({ ledger }: { ledger: Ledger }) {
 
 function CheckList({ vendor, ledger }: { vendor: Vendor; ledger: Ledger }) {
   const result = supplierChecks(vendor, ledger);
-  const passed = result.checks.filter((check) => check.passed).length;
+  const passed = result.checks.filter((check) => check.state === "pass").length;
+  const failed = result.checks.filter((check) => check.state === "fail").length;
+  const open = result.checks.filter((check) => check.state === "open").length;
   return (
     <article className="card">
       <span>
-        {passed} of {result.checks.length} checks passed
+        {passed} passed. {failed} failed. {open} not checked.
       </span>
       <strong>{result.band === "cleared" ? "Clear to read" : result.band === "watch" ? "Will not clear" : "Frozen"}</strong>
       <ul className="checks">
         {result.checks.map((check) => (
-          <li key={check.name} className={check.passed ? "pass" : "fail"}>
-            <b>{check.passed ? "Passed" : "Failed"}</b> {check.name}. {check.detail}
+          <li key={check.name} className={check.state}>
+            <b>{check.state === "pass" ? "Passed" : check.state === "fail" ? "Failed" : "Not checked"}</b> {check.name}. {check.detail}
           </li>
         ))}
       </ul>
@@ -323,14 +325,14 @@ function Prices({ ledger, onOpen }: { ledger: Ledger; onOpen: (id: string) => vo
   const quiet = priceRows(ledger).length - rows.length;
   return (
     <>
-      <p className="muted">{nairaFull(nairaAboveNormal(priceRows(ledger)))} sits above the middle bill for the same goods. A quiet bill is not listed here.</p>
+      <p className="muted">{nairaFull(nairaAboveNormal(priceRows(ledger)))} is above a proven unit price. A bigger invoice with no quantity is not listed.</p>
       <div className="list">
         {rows.map((row) => (
           <button key={row.id} type="button" className="pile" onClick={() => onOpen(row.id)}>
             {row.id}. {row.goods}. {nairaFull(row.amount)}. {row.sentence}
           </button>
         ))}
-        {rows.length === 0 ? <p className="muted">No bill is above the middle price.</p> : null}
+        {rows.length === 0 ? <p className="muted">No proven price leak. A bill with no quantity is not called expensive.</p> : null}
       </div>
       {quiet > 0 ? <p className="muted">{quiet} other bills are at or under the middle, or have no pair yet.</p> : null}
     </>

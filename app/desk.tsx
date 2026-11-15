@@ -132,6 +132,7 @@ export default function Desk() {
   const [billPurpose, setBillPurpose] = useState("");
   const [billBy, setBillBy] = useState("");
   const [billInvoice, setBillInvoice] = useState("");
+  const [billQty, setBillQty] = useState("");
   const [billSite, setBillSite] = useState("Yard");
   const [seatNames, setSeatNames] = useState<Record<string, string>>({});
 
@@ -266,6 +267,7 @@ export default function Desk() {
           needsField: true,
           splitGroup: null,
           date: todayStamp(),
+          ...(body.bill.qty ? { qty: body.bill.qty } : {}),
         },
       ];
     }
@@ -981,7 +983,8 @@ export default function Desk() {
     if (yardName.trim()) body.name = yardName.trim();
     if (Object.keys(seats).length) body.seats = seats;
     if (billVendor.trim()) {
-      body.bill = { vendorName: billVendor.trim(), amount, purpose: billPurpose.trim(), requestedBy: billBy.trim(), invoice: billInvoice.trim(), site: billSite.trim() || "Yard", needsField: true };
+      const qty = Number(billQty.replace(/[^\d]/g, ""));
+      body.bill = { vendorName: billVendor.trim(), amount, purpose: billPurpose.trim(), requestedBy: billBy.trim(), invoice: billInvoice.trim(), site: billSite.trim() || "Yard", needsField: true, ...(Number.isInteger(qty) && qty > 0 ? { qty } : {}) };
     }
     if (!body.name && !body.seats && !body.bill) {
       setNotice("Write the company name, a person's name, or a bill.");
@@ -1010,6 +1013,7 @@ export default function Desk() {
         setBillAmount("");
         setBillPurpose("");
         setBillInvoice("");
+        setBillQty("");
       }
     };
     try {
@@ -1021,7 +1025,7 @@ export default function Desk() {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(body),
-        signal: within(8000),
+        signal: within(15000),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -1030,12 +1034,13 @@ export default function Desk() {
       }
       rememberCompany(data.company);
       applyNames(body);
-      setNotice(body.bill ? "Saved. The new bill is on the list. It is not quiet until the papers are real." : "The company is saved.");
+      setNotice(body.bill ? `Saved. The new bill is on the list. It is not quiet until the papers are real. ${typeof data.checked?.note === "string" ? data.checked.note : ""}`.trim() : "The company is saved.");
       setSeatNames({});
       setBillVendor("");
       setBillAmount("");
       setBillPurpose("");
       setBillInvoice("");
+      setBillQty("");
       const cached = await loadYard();
       if (cached && person && ledger) {
         const nextPerson = body.seats?.[person.id] ? { ...person, name: body.seats[person.id] } : person;
@@ -1476,6 +1481,7 @@ export default function Desk() {
           ))}
           <input className="counter" value={billVendor} onChange={(event) => setBillVendor(event.target.value)} placeholder="Vendor name" aria-label="Vendor name" />
           <input className="counter" inputMode="numeric" value={billAmount} onChange={(event) => setBillAmount(event.target.value)} placeholder="Amount in naira" aria-label="Amount in naira" />
+          <input className="counter" inputMode="numeric" value={billQty} onChange={(event) => setBillQty(event.target.value)} placeholder="How many, if the bill says. Blank if it does not." aria-label="Quantity" />
           <input className="counter" value={billPurpose} onChange={(event) => setBillPurpose(event.target.value)} placeholder="What the bill is for" aria-label="What the bill is for" />
           <input className="counter" value={billBy} onChange={(event) => setBillBy(event.target.value)} placeholder="Who asked for it" aria-label="Who asked for it" />
           <input className="counter" value={billInvoice} onChange={(event) => setBillInvoice(event.target.value)} placeholder="Invoice number" aria-label="Invoice number" />

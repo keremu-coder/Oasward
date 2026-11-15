@@ -132,6 +132,15 @@ export default function Desk() {
 
   useEffect(() => {
     setNotice(null);
+    if (step === "face-setup" || step === "face") {
+      // Learn up front whether this install lets a phone without a working face or fingerprint continue.
+      fetch("/api/enter/face")
+        .then((res) => res.json())
+        .then((opt) => setCanSkip(Boolean(opt.canSkip)))
+        .catch(() => setCanSkip(false));
+    } else {
+      setCanSkip(false);
+    }
   }, [step]);
 
   useEffect(() => {
@@ -1248,7 +1257,7 @@ export default function Desk() {
               </button>
               {canSkip && step === "face-setup" ? (
                 <button type="button" onClick={() => void skipDevice()}>
-                  This phone cannot do it. Continue without it (demo only)
+                  Face ID or fingerprint is not working on this phone. Skip for now
                 </button>
               ) : null}
             </div>

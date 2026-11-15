@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { BRAND } from "@/lib/brand";
+import { within } from "@/lib/within";
 import { LegalLinks } from "./legal";
 import { startAuthentication, startRegistration } from "@simplewebauthn/browser";
 import {
@@ -180,7 +181,7 @@ export default function Desk() {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify(pending[i]),
-          signal: AbortSignal.timeout(8000),
+          signal: within(8000),
         });
         if (!res.ok) {
           left.push(...pending.slice(i));
@@ -202,7 +203,7 @@ export default function Desk() {
   async function openDesk() {
     try {
       if (typeof navigator !== "undefined" && !navigator.onLine) throw new Error("offline");
-      const doorRes = await fetch("/api/enter", { signal: AbortSignal.timeout(8000) });
+      const doorRes = await fetch("/api/enter", { signal: within(8000) });
       if (!doorRes.ok) throw new Error("door");
       const door = await doorRes.json();
       setPeople(door.people ?? []);
@@ -231,7 +232,7 @@ export default function Desk() {
           return;
         }
       }
-      const bookRes = await fetch("/api/ledger", { signal: AbortSignal.timeout(8000) });
+      const bookRes = await fetch("/api/ledger", { signal: within(8000) });
       const book = await bookRes.json();
       if (!bookRes.ok) throw new Error(book.error || "book");
       setPerson(door.person);
@@ -815,7 +816,7 @@ export default function Desk() {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(8000),
+        signal: within(8000),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {

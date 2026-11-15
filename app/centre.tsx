@@ -211,7 +211,7 @@ function Command({ ledger, onOpen }: { ledger: Ledger; onOpen: (id: string) => v
             {row.id}. {nairaFull(row.amount)}. {row.title}.
           </button>
         ))}
-        {threats.length === 0 ? <p className="muted">No open hard stop.</p> : null}
+        {threats.length === 0 ? <p className="muted">Nothing red is waiting. A bill is watched only after someone files it here. The bank still pays anything that never enters this door.</p> : null}
       </div>
       <div className="section-title">
         <h3>Activity</h3>
@@ -350,6 +350,7 @@ function Insiders({ ledger }: { ledger: Ledger }) {
           <p className="muted">{row.sentence}</p>
         </article>
       ))}
+      {rows.length === 0 ? <p className="muted">No one has asked for a bill yet.</p> : null}
     </div>
   );
 }

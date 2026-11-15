@@ -8,11 +8,13 @@ export type YardCompany = {
   vendors?: Vendor[];
   payments?: Payment[];
   ownBills?: number;
+  live?: boolean;
 };
 
 export type CompanyDraft = {
   name?: string;
   seats?: Record<string, string>;
+  live?: boolean;
   bill?: {
     vendorName: string;
     amount: number;

@@ -55,7 +55,8 @@ import {
   type Vendor,
 } from "@/lib/ledger";
 import { BILLING, CUSTOMERS, MOVES, NOT_A_CUT, PROMISE, SCALE, VOLUME, offerLine, type Billing, type Customer, type Volume } from "@/lib/offer";
-import { clearYard, loadYard, saveYard, syncOutbox, type CompanyDraft, type SyncOutcome, type YardCompany } from "@/lib/yard";
+import { validPin } from "@/lib/devicelock";
+import { clearYard, deviceState, hasUnsent, isUnlocked, loadYard, lockYard, saveYard, setPin, syncOutbox, unlock, type CompanyDraft, type SyncOutcome, type YardCompany } from "@/lib/yard";
 
 type View = "today" | "departments" | "desk" | "channel" | "holds" | "vendors" | "record" | "offer" | "yard";
 type Filter = "open" | "hard" | "proof" | "owner" | "ready" | "decided";
@@ -77,6 +78,11 @@ export default function Desk() {
   const [spare, setSpare] = useState("");
   const [nextCode, setNextCode] = useState("");
   const [ready, setReady] = useState(false);
+  const [pinReady, setPinReady] = useState(false);
+  const [locked, setLocked] = useState(false);
+  const [pin, setPinText] = useState("");
+  const [pinAgain, setPinAgain] = useState("");
+  const [pinMessage, setPinMessage] = useState<string | null>(null);
   const [view, setView] = useState<View>("today");
   const [filter, setFilter] = useState<Filter>("open");
   const [openId, setOpenId] = useState<string | null>(null);
@@ -105,8 +111,66 @@ export default function Desk() {
   const [seatNames, setSeatNames] = useState<Record<string, string>>({});
 
   useEffect(() => {
-    void openDesk();
+    void (async () => {
+      // A sealed copy on this device has to be opened with its PIN before anything else happens.
+      if ((await deviceState()) === "locked") {
+        setLocked(true);
+        setReady(true);
+        return;
+      }
+      await openDesk();
+    })();
   }, []);
+
+  async function unlockDevice(event: FormEvent) {
+    event.preventDefault();
+    setPinMessage(null);
+    const result = await unlock(pin);
+    if (!result.ok) {
+      setPinMessage(result.waitSeconds > 0 ? `Wrong PIN. Wait ${result.waitSeconds} seconds before the next try.` : "Wrong PIN.");
+      setPinText("");
+      return;
+    }
+    setPinText("");
+    setLocked(false);
+    setPinReady(true);
+    setReady(false);
+    await openDesk();
+  }
+
+  async function forgetDevice() {
+    if (!window.confirm("This clears the copy kept on this device. Anything made without signal that has not reached the server is lost. Clear it?")) return;
+    await clearYard();
+    setPinText("");
+    setPinMessage(null);
+    setLocked(false);
+    setPinReady(false);
+    setReady(false);
+    await openDesk();
+  }
+
+  async function choosePin(event: FormEvent) {
+    event.preventDefault();
+    if (!validPin(pin)) {
+      setPinMessage("Use six to twelve digits.");
+      return;
+    }
+    if (pin !== pinAgain) {
+      setPinMessage("The two PINs are not the same.");
+      return;
+    }
+    try {
+      await setPin(pin);
+    } catch (error) {
+      setPinMessage(error instanceof Error ? error.message : "The PIN could not be set.");
+      return;
+    }
+    setPinText("");
+    setPinAgain("");
+    setPinMessage(null);
+    setPinReady(true);
+    await openDesk();
+  }
 
   function rememberCompany(company: YardCompany | null | undefined) {
     if (!company) return;
@@ -301,7 +365,7 @@ export default function Desk() {
       setNotice(`${message} Saved on this device. ${why}`);
       setReason("");
       const cached = await loadYard();
-      await saveYard({
+      const kept = await saveYard({
         ledger: result.ok,
         person,
         people,
@@ -309,6 +373,7 @@ export default function Desk() {
         outbox: [...(cached?.outbox ?? []), result.ok],
         pendingCompany: cached?.pendingCompany ?? [],
       });
+      if (!kept) setNotice("This change could not be kept on the device. Do not rely on it until you are back online.");
     };
     try {
       if (typeof navigator !== "undefined" && !navigator.onLine) {
@@ -844,7 +909,10 @@ export default function Desk() {
 
   async function leave() {
     await fetch("/api/enter", { method: "DELETE" }).catch(() => undefined);
-    await clearYard();
+    // Changes made without signal that have not reached the server stay on the device, sealed. Nothing else is kept.
+    if (await hasUnsent()) lockYard();
+    else await clearYard();
+    setPinReady(false);
     setPerson(null);
     setLedger(null);
     setOffline(false);
@@ -858,6 +926,73 @@ export default function Desk() {
     return (
       <main className="shell">
         <p className="mark">{BRAND}</p>
+      </main>
+    );
+  }
+
+  if (locked) {
+    return (
+      <main className="shell">
+        <p className="mark">{BRAND}</p>
+        <form className="locks" onSubmit={unlockDevice}>
+          <p className="seat-copy">This device keeps a copy of the book so it works with no signal. Enter the PIN for this device to open it.</p>
+          <div className="actions">
+            <input
+              className="counter"
+              type="password"
+              inputMode="numeric"
+              autoComplete="off"
+              value={pin}
+              onChange={(event) => setPinText(event.target.value)}
+              placeholder="Device PIN"
+              aria-label="Device PIN"
+            />
+            <button type="submit" className="primary">
+              Open
+            </button>
+            <button type="button" onClick={() => void forgetDevice()}>
+              I forgot the PIN
+            </button>
+          </div>
+          {pinMessage ? <p className="notice">{pinMessage}</p> : null}
+        </form>
+      </main>
+    );
+  }
+
+  if (person && !pinReady && !isUnlocked()) {
+    return (
+      <main className="shell">
+        <p className="mark">{BRAND}</p>
+        <form className="locks" onSubmit={choosePin}>
+          <p className="seat-copy">Choose a PIN for this device. It seals the copy of the book kept here, so a lost or borrowed phone shows nothing. It is never sent to the server. Six to twelve digits.</p>
+          <div className="actions">
+            <input
+              className="counter"
+              type="password"
+              inputMode="numeric"
+              autoComplete="new-password"
+              value={pin}
+              onChange={(event) => setPinText(event.target.value)}
+              placeholder="New PIN"
+              aria-label="New PIN"
+            />
+            <input
+              className="counter"
+              type="password"
+              inputMode="numeric"
+              autoComplete="new-password"
+              value={pinAgain}
+              onChange={(event) => setPinAgain(event.target.value)}
+              placeholder="Same PIN again"
+              aria-label="Same PIN again"
+            />
+            <button type="submit" className="primary">
+              Seal this device
+            </button>
+          </div>
+          {pinMessage ? <p className="notice">{pinMessage}</p> : null}
+        </form>
       </main>
     );
   }

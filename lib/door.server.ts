@@ -577,7 +577,7 @@ function toBytes(value: string): Uint8Array<ArrayBuffer> {
   return new Uint8Array(Buffer.from(value, "base64url"));
 }
 
-export async function faceOptions(request: Request): Promise<{ error: string } | { step: "face" | "face-setup"; options: unknown; cookie: string }> {
+export async function faceOptions(request: Request): Promise<{ error: string } | { step: "face" | "face-setup"; options: unknown; cookie: string; canSkip: boolean }> {
   const wait = openBody<Wait>("wait", readWait(request));
   if (!wait || (wait.kind !== "face" && wait.kind !== "face-setup")) return { error: "The six numbers come first." };
   const { rpID } = relyingParty(request);
@@ -592,7 +592,7 @@ export async function faceOptions(request: Request): Promise<{ error: string } |
       authenticatorSelection: { userVerification: strictDevice() ? "required" : "preferred", residentKey: "preferred" },
     });
     const cookie = waitCookie(sealBody("wait", { id: "owner", kind: "face-setup", challenge: options.challenge }, 10 * 60 * 1000));
-    return { step: "face-setup", options, cookie };
+    return { step: "face-setup", options, cookie, canSkip: !strictDevice() };
   }
   const keys = (await readKeys()).filter((key) => key.person === "owner");
   if (!keys.length) return { error: "This device has not learned your face or fingerprint." };
@@ -602,19 +602,22 @@ export async function faceOptions(request: Request): Promise<{ error: string } |
     allowCredentials: keys.map((key) => ({ id: key.id })),
   });
   const cookie = waitCookie(sealBody("wait", { id: "owner", kind: "face", challenge: options.challenge }, 10 * 60 * 1000));
-  return { step: "face", options, cookie };
+  return { step: "face", options, cookie, canSkip: false };
 }
 
 export async function faceCheck(
   request: Request,
   response: RegistrationResponseJSON | AuthenticationResponseJSON,
   home: boolean,
+  skip = false,
 ): Promise<{ error: string } | { person: { id: string; name: string; role: Role }; cookies: string[] }> {
   const wait = openBody<Wait>("wait", readWait(request));
   if (!wait || (wait.kind !== "face" && wait.kind !== "face-setup") || !wait.challenge) return { error: "Start the face check again." };
   const person = personFrom("owner");
   if (!person) return { error: "The owner is not on the door." };
   const { origin, rpID } = relyingParty(request);
+  // Older phones that cannot check a face or fingerprint: only when the installer set MAVREN_DEVICE_CHECK=relaxed.
+  if (skip && wait.kind === "face-setup" && !strictDevice()) return { person, cookies: [setCookie(seal(person.id)), clearWait()] };
   if (wait.kind === "face-setup") {
     const verified = await verifyRegistrationResponse({
       response: response as RegistrationResponseJSON,

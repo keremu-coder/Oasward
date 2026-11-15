@@ -84,6 +84,8 @@ export default function Desk() {
   const [needsOwnerCode, setNeedsOwnerCode] = useState(false);
   const [intro, setIntro] = useState(true);
   const claiming = useRef(false);
+  const [canSkip, setCanSkip] = useState(false);
+  const [copied, setCopied] = useState("");
   const [seatWho, setSeatWho] = useState("amaka");
   const [seatCode, setSeatCode] = useState("");
   const [setupKey, setSetupKey] = useState("");
@@ -784,6 +786,7 @@ export default function Desk() {
       setNotice(opt.error ?? "This device did not check your face or fingerprint.");
       return;
     }
+    setCanSkip(Boolean(opt.canSkip));
     try {
       const response =
         opt.step === "face-setup" ? await startRegistration({ optionsJSON: opt.options }) : await startAuthentication({ optionsJSON: opt.options });
@@ -803,9 +806,50 @@ export default function Desk() {
       setNotice(null);
       setStep("code");
       setView("today");
-    } catch {
-      setNotice("This phone could not confirm a face or fingerprint. If it is an older phone, ask the installer to allow older devices, or use the office computer.");
+    } catch (caught) {
+      const why = caught instanceof Error ? `${caught.name}: ${caught.message}`.slice(0, 140) : "unknown";
+      setNotice(`This phone could not confirm a face or fingerprint (${why}). ${opt.canSkip ? "You can continue without it for this demo." : "Use the office computer, or ask the installer to allow older phones."}`);
     }
+  }
+
+  async function skipDevice() {
+    const res = await fetch("/api/enter/face", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ skip: true }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setNotice(data.error ?? "That did not work. Start again.");
+      return;
+    }
+    const book = await fetch("/api/ledger").then((response) => response.json());
+    setPerson(data.person);
+    setLedger(book.ledger);
+    setNotice(null);
+    setStep("code");
+    setView("today");
+  }
+
+  async function copyText(text: string, label: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const area = document.createElement("textarea");
+      area.value = text;
+      area.style.position = "fixed";
+      area.style.opacity = "0";
+      document.body.appendChild(area);
+      area.select();
+      try {
+        document.execCommand("copy");
+      } catch {
+        /* nothing more to try */
+      }
+      document.body.removeChild(area);
+    }
+    setCopied(label);
+    window.setTimeout(() => setCopied((now) => (now === label ? "" : now)), 1800);
   }
 
   async function recover() {
@@ -1148,19 +1192,25 @@ export default function Desk() {
               {step === "setup" && setup ? (
                 <div className="setup-box">
                   <p>
-                    <b className="num">1</b> Open an authenticator app on your phone (Google or Microsoft Authenticator) and add this key by hand.
+                    <b className="num">1</b> Open an authenticator app on your phone (Google or Microsoft Authenticator). Choose "enter a setup key" and paste this key.
                   </p>
-                  <p className="keybox">{setup.secret.replace(/(.{4})/g, "$1 ").trim()}</p>
+                  <button type="button" className="keybox" onClick={() => void copyText(setup.secret, "key")}>
+                    <span>{setup.secret.replace(/(.{4})/g, "$1 ").trim()}</span>
+                    <em>{copied === "key" ? "Copied. Now paste it in the app." : "Tap to copy the key"}</em>
+                  </button>
                   <p>
-                    <b className="num">2</b> Write these spare codes on paper. Keep the paper at the office, not with the phone. Each works once.
+                    <b className="num">2</b> Save these spare codes. Write them on paper and keep the paper at the office, not with the phone. Each works once.
                   </p>
                   <ul className="spares">
                     {setup.backups.map((spare) => (
                       <li key={spare}>{spare}</li>
                     ))}
                   </ul>
+                  <button type="button" className="copyall" onClick={() => void copyText(setup.backups.join("\n"), "spares")}>
+                    {copied === "spares" ? "Copied all spare codes" : "Copy all spare codes"}
+                  </button>
                   <p>
-                    <b className="num">3</b> Type the six numbers the app now shows.
+                    <b className="num">3</b> The app now shows a <strong>6-digit number</strong> for Oasward. It changes every 30 seconds. Type that number below.
                   </p>
                 </div>
               ) : (
@@ -1172,7 +1222,7 @@ export default function Desk() {
                 autoComplete="one-time-code"
                 value={second}
                 onChange={(event) => setSecond(event.target.value)}
-                placeholder="Six numbers"
+                placeholder="6-digit number from the app"
                 aria-label="Six numbers"
               />
               <button type="submit" className="primary">
@@ -1196,6 +1246,11 @@ export default function Desk() {
               <button type="button" className="primary" onClick={() => void useFace()}>
                 Check my face or fingerprint
               </button>
+              {canSkip && step === "face-setup" ? (
+                <button type="button" onClick={() => void skipDevice()}>
+                  This phone cannot do it. Continue without it (demo only)
+                </button>
+              ) : null}
             </div>
           ) : null}
           {step === "recover" ? (

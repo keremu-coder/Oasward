@@ -66,6 +66,7 @@ export default function Desk() {
   const [person, setPerson] = useState<{ id: string; name: string; role?: string } | null>(null);
   const [people, setPeople] = useState<{ id: string; name: string; hasCode?: boolean; role?: string }[]>([]);
   const [needsOwnerCode, setNeedsOwnerCode] = useState(false);
+  const [intro, setIntro] = useState(true);
   const [seatWho, setSeatWho] = useState("amaka");
   const [seatCode, setSeatCode] = useState("");
   const [setupKey, setSetupKey] = useState("");
@@ -1022,9 +1023,25 @@ export default function Desk() {
               </button>
             </div>
           </section>
+        ) : needsOwnerCode && step === "code" && intro ? (
+          <section className="locks rise">
+            <h1 className="step-title">Welcome. Let us protect your company.</h1>
+            <p className="seat-copy">Setting up takes about three minutes. You do it once, on this phone.</p>
+            <ol className="path">
+              <li><b>1</b><span><strong>Your private code</strong>Only you know it. It is never written down in the book.</span></li>
+              <li><b>2</b><span><strong>Your phone</strong>Six numbers from an authenticator app, so a stolen code is not enough.</span></li>
+              <li><b>3</b><span><strong>Your house device</strong>The computer or phone that stays at the office. Face or fingerprint.</span></li>
+            </ol>
+            <div className="actions">
+              <button type="button" className="primary" onClick={() => setIntro(false)}>
+                Begin setup
+              </button>
+            </div>
+            <p className="fine-print">Staff are added after this. They do not need smartphones or internet to be protected.</p>
+          </section>
         ) : (
         <form
-          className="locks"
+          className="locks rise"
           onSubmit={needsOwnerCode && step === "code" ? claim : step === "code" ? enter : step === "factor" || step === "setup" ? finish : (event) => event.preventDefault()}
         >
           {step !== "recover" ? (
@@ -1040,23 +1057,28 @@ export default function Desk() {
           ) : null}
           {step === "code" && needsOwnerCode ? (
             <div className="actions">
-              <p>Choose the code only you will know. At least four characters. Then the phone, then the house device.</p>
-              <input
-                className="counter"
-                type="password"
-                value={setupKey}
-                onChange={(event) => setSetupKey(event.target.value)}
-                placeholder="Setup key from the server"
-                aria-label="Setup key"
-              />
-              <input
-                className="counter"
-                type="password"
-                value={code}
-                onChange={(event) => setCode(event.target.value)}
-                placeholder="Your code"
-                aria-label="Your code"
-              />
+              <label className="field">
+                <span>Owner setup code</span>
+                <input
+                  className="counter"
+                  type="password"
+                  value={setupKey}
+                  onChange={(event) => setSetupKey(event.target.value)}
+                  placeholder="From whoever installed Oasward"
+                  aria-label="Setup key"
+                />
+              </label>
+              <label className="field">
+                <span>Choose your private code</span>
+                <input
+                  className="counter"
+                  type="password"
+                  value={code}
+                  onChange={(event) => setCode(event.target.value)}
+                  placeholder="At least four characters"
+                  aria-label="Your code"
+                />
+              </label>
               <button type="submit" className="primary">
                 Set my code
               </button>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type InputHTMLAttributes } from "react";
 import { BRAND } from "@/lib/brand";
 import { within } from "@/lib/within";
 import { LegalLinks } from "./legal";
@@ -60,6 +60,22 @@ import { clearYard, deviceState, hasUnsent, isUnlocked, loadYard, lockYard, save
 
 type View = "today" | "departments" | "desk" | "channel" | "holds" | "vendors" | "record" | "offer" | "yard";
 type Filter = "open" | "hard" | "proof" | "owner" | "ready" | "decided";
+
+function PasswordInput(props: InputHTMLAttributes<HTMLInputElement>) {
+  const [shown, setShown] = useState(false);
+  return (
+    <span className="pw">
+      <input {...props} type={shown ? "text" : "password"} autoCapitalize="off" autoCorrect="off" spellCheck={false} />
+      <button type="button" className="eye" aria-label={shown ? "Hide what I typed" : "Show what I typed"} aria-pressed={shown} onClick={() => setShown(!shown)}>
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" />
+          <circle cx="12" cy="12" r="3" />
+          {shown ? null : <path d="M4 4l16 16" />}
+        </svg>
+      </button>
+    </span>
+  );
+}
 
 export default function Desk() {
   const [ledger, setLedger] = useState<Ledger | null>(null);
@@ -953,9 +969,9 @@ export default function Desk() {
         <form className="locks" onSubmit={unlockDevice}>
           <p className="seat-copy">This device keeps a copy of the book so it works with no signal. Enter the PIN for this device to open it.</p>
           <div className="actions">
-            <input
+            <PasswordInput
               className="counter"
-              type="password"
+              
               inputMode="numeric"
               autoComplete="off"
               value={pin}
@@ -983,9 +999,9 @@ export default function Desk() {
         <form className="locks" onSubmit={choosePin}>
           <p className="seat-copy">Choose a PIN for this device. It seals the copy of the book kept here, so a lost or borrowed phone shows nothing. It is never sent to the server. Six to twelve digits.</p>
           <div className="actions">
-            <input
+            <PasswordInput
               className="counter"
-              type="password"
+              
               inputMode="numeric"
               autoComplete="new-password"
               value={pin}
@@ -993,9 +1009,9 @@ export default function Desk() {
               placeholder="New PIN"
               aria-label="New PIN"
             />
-            <input
+            <PasswordInput
               className="counter"
-              type="password"
+              
               inputMode="numeric"
               autoComplete="new-password"
               value={pinAgain}
@@ -1074,9 +1090,9 @@ export default function Desk() {
             <div className="actions">
               <label className="field">
                 <span>Owner setup code</span>
-                <input
+                <PasswordInput
                   className="counter"
-                  type="password"
+                  
                   value={setupKey}
                   onChange={(event) => setSetupKey(event.target.value)}
                   placeholder="From whoever installed Oasward"
@@ -1085,9 +1101,9 @@ export default function Desk() {
               </label>
               <label className="field">
                 <span>Choose your private code</span>
-                <input
+                <PasswordInput
                   className="counter"
-                  type="password"
+                  
                   value={code}
                   onChange={(event) => setCode(event.target.value)}
                   placeholder="At least four characters"
@@ -1111,9 +1127,9 @@ export default function Desk() {
                   ))}
                 </select>
               </label>
-              <input
+              <PasswordInput
                 className="counter"
-                type="password"
+                
                 value={code}
                 onChange={(event) => setCode(event.target.value)}
                 placeholder="Your code"
@@ -1186,7 +1202,7 @@ export default function Desk() {
             <div className="actions">
               <p>No officer can do this. Use the device at the house, or the one kept away from it. Then one spare code from the paper. The place you no longer have stops working.</p>
               <input className="counter" value={spare} onChange={(event) => setSpare(event.target.value)} placeholder="Spare code from the paper" aria-label="Spare code" />
-              <input className="counter" type="password" value={nextCode} onChange={(event) => setNextCode(event.target.value)} placeholder="New code" aria-label="New code" />
+              <PasswordInput className="counter"  value={nextCode} onChange={(event) => setNextCode(event.target.value)} placeholder="New code" aria-label="New code" />
               <button type="button" className="primary" onClick={() => void recover()}>
                 Open the seat from the house
               </button>
@@ -2076,9 +2092,9 @@ function RecordView({
               </option>
             ))}
           </select>
-          <input
+          <PasswordInput
             className="counter"
-            type="password"
+            
             value={seatCode}
             onChange={(event) => onSeatCode(event.target.value)}
             placeholder="New code"

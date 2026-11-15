@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { BRAND } from "@/lib/brand";
 import { within } from "@/lib/within";
 import { LegalLinks } from "./legal";
@@ -67,6 +67,7 @@ export default function Desk() {
   const [people, setPeople] = useState<{ id: string; name: string; hasCode?: boolean; role?: string }[]>([]);
   const [needsOwnerCode, setNeedsOwnerCode] = useState(false);
   const [intro, setIntro] = useState(true);
+  const claiming = useRef(false);
   const [seatWho, setSeatWho] = useState("amaka");
   const [seatCode, setSeatCode] = useState("");
   const [setupKey, setSetupKey] = useState("");
@@ -110,6 +111,10 @@ export default function Desk() {
   const [billInvoice, setBillInvoice] = useState("");
   const [billSite, setBillSite] = useState("Yard");
   const [seatNames, setSeatNames] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    setNotice(null);
+  }, [step]);
 
   useEffect(() => {
     void (async () => {
@@ -647,6 +652,16 @@ export default function Desk() {
 
   async function claim(event: FormEvent) {
     event.preventDefault();
+    if (claiming.current) return;
+    claiming.current = true;
+    try {
+      await claimNow();
+    } finally {
+      claiming.current = false;
+    }
+  }
+
+  async function claimNow() {
     const res = await fetch("/api/enter/claim", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -773,7 +788,7 @@ export default function Desk() {
       setStep("code");
       setView("today");
     } catch {
-      setNotice("This device did not check your face or fingerprint.");
+      setNotice("This phone could not confirm a face or fingerprint. If it is an older phone, ask the installer to allow older devices, or use the office computer.");
     }
   }
 
@@ -999,7 +1014,7 @@ export default function Desk() {
   }
 
   if (!person || !ledger || !figures) {
-    const doorDown = people.length === 0 && !needsOwnerCode;
+    const doorDown = people.length === 0 && !needsOwnerCode && step === "code";
     const dot = step === "factor" || step === "setup" ? 1 : step === "face" || step === "face-setup" ? 2 : 0;
     const title =
       step === "code" ? (needsOwnerCode ? "Set up your company" : "Sign in") :
@@ -1115,13 +1130,22 @@ export default function Desk() {
           {step === "factor" || step === "setup" ? (
             <div className="actions">
               {step === "setup" && setup ? (
-                <div>
-                  <p>Type this key into an authenticator on your phone. Then type the six numbers it shows.</p>
+                <div className="setup-box">
                   <p>
-                    <strong>{setup.secret.replace(/(.{4})/g, "$1 ").trim()}</strong>
+                    <b className="num">1</b> Open an authenticator app on your phone (Google or Microsoft Authenticator) and add this key by hand.
                   </p>
-                  <p>Write these spare codes on paper and keep them at the house, not with the phone. Each one works once.</p>
-                  <p>{setup.backups.join("  ")}</p>
+                  <p className="keybox">{setup.secret.replace(/(.{4})/g, "$1 ").trim()}</p>
+                  <p>
+                    <b className="num">2</b> Write these spare codes on paper. Keep the paper at the office, not with the phone. Each works once.
+                  </p>
+                  <ul className="spares">
+                    {setup.backups.map((spare) => (
+                      <li key={spare}>{spare}</li>
+                    ))}
+                  </ul>
+                  <p>
+                    <b className="num">3</b> Type the six numbers the app now shows.
+                  </p>
                 </div>
               ) : (
                 <p>Type the six numbers on your phone. A spare code from the paper works once if the phone is gone and you still know the code.</p>
@@ -1148,8 +1172,9 @@ export default function Desk() {
                   : `The house device will ask for your face or fingerprint. ${BRAND} checks the device, not an identity card.`}
               </p>
               {step === "face-setup" ? (
-                <label>
-                  <input type="checkbox" checked={house} onChange={(event) => setHouse(event.target.checked)} /> This device stays at the house
+                <label className="check">
+                  <input type="checkbox" checked={house} onChange={(event) => setHouse(event.target.checked)} />
+                  <span>This device stays at the house</span>
                 </label>
               ) : null}
               <button type="button" className="primary" onClick={() => void useFace()}>

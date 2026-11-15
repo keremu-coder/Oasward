@@ -296,11 +296,15 @@ button.danger { background: var(--alert); color: var(--on-alert); border: 0; bor
 }
 
 .notice {
-  background: var(--ink);
-  color: var(--bg);
-  border-radius: 16px;
-  padding: 13px 16px;
-  margin: 0 0 14px;
+  background: var(--warn-soft);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--warn);
+  border-radius: 14px;
+  padding: 12px 14px;
+  margin: 14px 0 0;
+  font-size: 14px;
+  line-height: 1.45;
 }
 
 /* Cards */
@@ -435,8 +439,9 @@ textarea { min-height: 96px; resize: vertical; margin: 8px 0; }
   background: var(--card);
   color: var(--ink);
   border-radius: 999px;
-  padding: 9px 15px;
-  font-size: 13px;
+  padding: 7px 13px;
+  opacity: 0.92;
+  font-size: 12px;
   font-weight: 650;
   letter-spacing: 0.02em;
   box-shadow: var(--shadow);
@@ -454,3 +459,14 @@ textarea { min-height: 96px; resize: vertical; margin: 8px 0; }
 .path span { color: var(--soft); line-height: 1.45; font-size: 14px; }
 .path strong { display: block; color: var(--ink); font-size: 16px; margin-bottom: 2px; }
 .fine-print { margin: 14px 0 0; color: var(--faint); font-size: 13px; line-height: 1.45; }
+
+.check { display: grid; grid-template-columns: 24px 1fr; gap: 12px; align-items: center; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--field); color: var(--ink); }
+.check input { width: 22px; height: 22px; margin: 0; accent-color: var(--accent); }
+.locks .actions > * + .notice, .locks .notice { margin-top: 14px; }
+.locks .actions { margin-top: 4px; }
+.setup-box { display: grid; gap: 12px; }
+.setup-box p { margin: 0; line-height: 1.45; }
+.num { display: inline-grid; place-items: center; width: 22px; height: 22px; margin-right: 6px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-size: 12px; }
+.keybox { padding: 14px; border: 1px dashed var(--accent); border-radius: 14px; background: var(--field); color: var(--ink) !important; font-family: ui-monospace, Menlo, monospace; font-size: 16px; font-weight: 700; letter-spacing: 0.06em; word-spacing: 0.4em; overflow-wrap: anywhere; user-select: all; }
+.spares { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.spares li { padding: 9px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--field); color: var(--ink); font-family: ui-monospace, Menlo, monospace; font-size: 14px; text-align: center; user-select: all; }

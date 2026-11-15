@@ -40,6 +40,7 @@ export function moneyBoard(ledger: Ledger): { atRisk: number; stopped: number; h
     if (status === "rejected") stopped += payment.amount;
     else if (status !== "released") held += payment.amount;
     if (status === "hard" || status === "needs-owner") atRisk += payment.amount;
+    if (status === "released" && isLiveBook() && !ledger.paid?.[payment.id]) atRisk += payment.amount;
     if (status === "hard") hard += 1;
   }
   return { atRisk, stopped, held, hard };

@@ -122,6 +122,15 @@ export function unitLeak(now: number, earlier: number[]): { last: number; now: n
   return { last, now };
 }
 
+/** Three rises in a row, ending at least half again above the first of the three. One jump is not this. */
+export function priceCreep(units: number[]): { from: number; to: number } | null {
+  if (units.length < 3) return null;
+  const [from, mid, to] = units.slice(-3);
+  if (!(from > 0 && mid > from && to > mid)) return null;
+  if (to < from * 1.5) return null;
+  return { from, to };
+}
+
 export function registerNote(hit: WorldHit | undefined): string {
   return hit?.note ?? "This name has not been checked against the global legal-entity register. An unchecked name is not a fake company.";
 }

@@ -133,6 +133,11 @@ export default function Desk() {
   const [billBy, setBillBy] = useState("");
   const [billInvoice, setBillInvoice] = useState("");
   const [billQty, setBillQty] = useState("");
+  const [billDirectors, setBillDirectors] = useState("");
+  const [billTin, setBillTin] = useState("");
+  const [billYear, setBillYear] = useState("");
+  const [billAccountName, setBillAccountName] = useState("");
+  const [billAccount, setBillAccount] = useState("");
   const [billSite, setBillSite] = useState("Yard");
   const [seatNames, setSeatNames] = useState<Record<string, string>>({});
 
@@ -984,7 +989,21 @@ export default function Desk() {
     if (Object.keys(seats).length) body.seats = seats;
     if (billVendor.trim()) {
       const qty = Number(billQty.replace(/[^\d]/g, ""));
-      body.bill = { vendorName: billVendor.trim(), amount, purpose: billPurpose.trim(), requestedBy: billBy.trim(), invoice: billInvoice.trim(), site: billSite.trim() || "Yard", needsField: true, ...(Number.isInteger(qty) && qty > 0 ? { qty } : {}) };
+      body.bill = {
+        vendorName: billVendor.trim(),
+        amount,
+        purpose: billPurpose.trim(),
+        requestedBy: billBy.trim(),
+        invoice: billInvoice.trim(),
+        site: billSite.trim() || "Yard",
+        needsField: true,
+        ...(Number.isInteger(qty) && qty > 0 ? { qty } : {}),
+        directors: billDirectors.trim(),
+        tin: billTin.trim(),
+        incorporated: billYear.trim(),
+        accountName: billAccountName.trim(),
+        accountNumber: billAccount.trim(),
+      };
     }
     if (!body.name && !body.seats && !body.bill) {
       setNotice("Write the company name, a person's name, or a bill.");
@@ -1014,6 +1033,11 @@ export default function Desk() {
         setBillPurpose("");
         setBillInvoice("");
         setBillQty("");
+        setBillDirectors("");
+        setBillTin("");
+        setBillYear("");
+        setBillAccountName("");
+        setBillAccount("");
       }
     };
     try {
@@ -1041,6 +1065,11 @@ export default function Desk() {
       setBillPurpose("");
       setBillInvoice("");
       setBillQty("");
+      setBillDirectors("");
+      setBillTin("");
+      setBillYear("");
+      setBillAccountName("");
+      setBillAccount("");
       const cached = await loadYard();
       if (cached && person && ledger) {
         const nextPerson = body.seats?.[person.id] ? { ...person, name: body.seats[person.id] } : person;
@@ -1481,8 +1510,13 @@ export default function Desk() {
           ))}
           <input className="counter" value={billVendor} onChange={(event) => setBillVendor(event.target.value)} placeholder="Vendor name" aria-label="Vendor name" />
           <input className="counter" inputMode="numeric" value={billAmount} onChange={(event) => setBillAmount(event.target.value)} placeholder="Amount in naira" aria-label="Amount in naira" />
-          <input className="counter" inputMode="numeric" value={billQty} onChange={(event) => setBillQty(event.target.value)} placeholder="How many, if the bill says. Blank if it does not." aria-label="Quantity" />
-          <input className="counter" value={billPurpose} onChange={(event) => setBillPurpose(event.target.value)} placeholder="What the bill is for" aria-label="What the bill is for" />
+          <input className="counter" inputMode="numeric" value={billQty} onChange={(event) => setBillQty(event.target.value)} placeholder="How many" aria-label="Quantity" />
+          <input className="counter" value={billPurpose} onChange={(event) => setBillPurpose(event.target.value)} placeholder="What the bill is for, including the goods, such as diesel" aria-label="What the bill is for" />
+          <input className="counter" value={billDirectors} onChange={(event) => setBillDirectors(event.target.value)} placeholder="Director's full name" aria-label="Director's full name" />
+          <input className="counter" value={billTin} onChange={(event) => setBillTin(event.target.value)} placeholder="Tax number" aria-label="Tax number" />
+          <input className="counter" value={billYear} onChange={(event) => setBillYear(event.target.value)} placeholder="Year the company opened" aria-label="Year the company opened" />
+          <input className="counter" value={billAccountName} onChange={(event) => setBillAccountName(event.target.value)} placeholder="Name on the bank account" aria-label="Name on the bank account" />
+          <input className="counter" inputMode="numeric" value={billAccount} onChange={(event) => setBillAccount(event.target.value)} placeholder="10-digit account number" aria-label="Account number" />
           <input className="counter" value={billBy} onChange={(event) => setBillBy(event.target.value)} placeholder="Who asked for it" aria-label="Who asked for it" />
           <input className="counter" value={billInvoice} onChange={(event) => setBillInvoice(event.target.value)} placeholder="Invoice number" aria-label="Invoice number" />
           <input className="counter" value={billSite} onChange={(event) => setBillSite(event.target.value)} placeholder="Site" aria-label="Site" />
@@ -1500,6 +1534,9 @@ export default function Desk() {
             setView("holds");
           }}
           onFreeze={freeze}
+          onChange={(next, message) => {
+            void update(next, message);
+          }}
         />
       ) : null}
 

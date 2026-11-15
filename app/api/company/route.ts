@@ -1,8 +1,9 @@
 import { randomBytes } from "crypto";
 import { DOOR, openSeal, readCompany, readCookie, refuseCrossSite, writeCompany, writeLedger, type CompanyBook } from "@/lib/door.server";
 import { exclusive } from "@/lib/exclusive";
-import { companyLedger, todayStamp, type Payment, type Vendor } from "@/lib/ledger";
-import { lookupLegalEntity, type WorldHit } from "@/lib/world";
+import { companyLedger, goodsWords, todayStamp, type Payment, type Vendor } from "@/lib/ledger";
+import { sameLegalName, lookupLegalEntity, type WorldHit } from "@/lib/world";
+import { readLedger } from "@/lib/door.server";
 import { sealTrail } from "@/lib/chain";
 import { serial } from "@/lib/store";
 
@@ -42,6 +43,8 @@ export const POST = serial(async (request: Request) => {
       invoice?: string;
       needsField?: boolean;
       qty?: number;
+      tin?: string;
+      incorporated?: string;
     };
     live?: boolean;
     industry?: string;
@@ -60,8 +63,11 @@ export const POST = serial(async (request: Request) => {
           if (typeof name === "string" && name.trim()) book.seats[seat.id] = clean(name, 60);
         }
       }
+      const seatNames = DOOR.map((seat) => book.seats[seat.id]?.trim().toLowerCase()).filter((name) => name);
+      if (new Set(seatNames).size !== seatNames.length) return { error: "Two seats cannot use the same name. One person does not hold two keys." };
       if (body.bill) {
-        const added = addBill(book, body.bill, checked);
+        const ledger = await readLedger();
+        const added = addBill(book, body.bill, checked, ledger.goods ?? []);
         if ("error" in added) return added;
         book.vendors = added.ok.vendors;
         book.payments = added.ok.payments;
@@ -100,7 +106,9 @@ function addBill(book: CompanyBook, bill: NonNullable<{
   invoice?: string;
   needsField?: boolean;
   qty?: number;
-}>, checked: WorldHit | null): { ok: CompanyBook } | { error: string } {
+  tin?: string;
+  incorporated?: string;
+}>, checked: WorldHit | null, extraGoods: string[]): { ok: CompanyBook } | { error: string } {
   const vendorName = clean(bill.vendorName, 80);
   const purpose = clean(bill.purpose, 120);
   const invoice = clean(bill.invoice, 40);
@@ -112,21 +120,36 @@ function addBill(book: CompanyBook, bill: NonNullable<{
   if (requestedBy.length < 2) return { error: "Write who asked for it." };
   if (!Number.isInteger(amount) || amount <= 0 || amount > 1_000_000_000_000) return { error: "Write the amount in naira, as a whole number." };
   const qty = Number(bill.qty);
-  const quantity = Number.isInteger(qty) && qty > 0 && qty <= 1_000_000_000 ? qty : undefined;
+  if (!Number.isInteger(qty) || qty <= 0 || qty > 1_000_000_000) return { error: "Write how many. A bill with no quantity is not priced." };
+  const words = [...goodsWords(), ...extraGoods];
+  if (!words.some((word) => word.length >= 3 && purpose.toLowerCase().includes(word.toLowerCase()))) {
+    return { error: `Name the goods with one of these words: ${words.join(", ")}.` };
+  }
+  const directors = clean(bill.directors, 80);
+  const tin = clean(bill.tin, 20);
+  const incorporated = clean(bill.incorporated, 20);
+  const accountName = clean(bill.accountName, 80);
+  const accountNumber = clean(bill.accountNumber, 20).replace(/\D/g, "");
+  if (directors.split(/\s+/).filter(Boolean).length < 2) return { error: "Write the director's full name." };
+  if (!/\d{8,}/.test(tin)) return { error: "Write the tax number. A blank is not a pass." };
+  if (!/\d{4}/.test(incorporated)) return { error: "Write the year the company opened." };
+  if (accountName.length < 2) return { error: "Write the name on the bank account." };
+  if (accountNumber.length !== 10) return { error: "Write the 10-digit account number." };
+  if (sameLegalName(vendorName, book.name)) return { error: "This vendor is your own company. That payment stays out." };
   const id = randomBytes(4).toString("hex");
   const vendor: Vendor = {
     id: `co-${id}`,
     name: vendorName,
     cac: "Not on file",
-    tin: "Not on file",
+    tin,
     tinValid: false,
-    incorporated: "Not on file",
+    incorporated,
     firstPaid: todayStamp(),
     shelf: false,
     bank: clean(bill.bank, 40) || "Not on file",
-    accountName: clean(bill.accountName, 80) || vendorName,
-    accountNumber: (clean(bill.accountNumber, 20).replace(/\D/g, "") || `co${id}`).slice(0, 20),
-    directors: clean(bill.directors, 80) || "Not on file",
+    accountName,
+    accountNumber,
+    directors,
     historicalPaid: 0,
     world: checked ?? { state: "unreachable", note: "The global register did not answer. Nothing was assumed." },
   };
@@ -143,7 +166,7 @@ function addBill(book: CompanyBook, bill: NonNullable<{
     needsField: bill.needsField !== false,
     splitGroup: null,
     date: todayStamp(),
-    ...(quantity ? { qty: quantity } : {}),
+    qty,
   };
   return { ok: { ...book, vendors: [...book.vendors, vendor], payments: [...book.payments, payment] } };
 }

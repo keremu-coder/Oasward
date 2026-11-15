@@ -24,6 +24,11 @@ export type CompanyDraft = {
     site: string;
     needsField: boolean;
     qty?: number;
+    directors?: string;
+    tin?: string;
+    incorporated?: string;
+    accountName?: string;
+    accountNumber?: string;
   };
 };
 

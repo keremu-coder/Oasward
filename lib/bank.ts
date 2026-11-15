@@ -1,0 +1,627 @@
+import type { Flag, Payment, Vendor } from "./ledger";
+
+/** A line someone pasted from a statement. It is not a feed from a bank. */
+export type BankLine = {
+  id: string;
+  date: string;
+  amount: number;
+  direction: "out" | "in" | "open";
+  account: string;
+  narration: string;
+  reference: string;
+  seq: number;
+};
+
+/** One order from the list the company already keeps. Exact number, exact naira. */
+export type OrderLine = {
+  id: string;
+  po: string;
+  amount: number;
+  account: string;
+};
+
+export type BankMatch = { lineId: string; billId: string };
+
+export type CashPicture = {
+  brought: boolean;
+  outNaira: number;
+  outCount: number;
+  inNaira: number;
+  seenNaira: number;
+  seenCount: number;
+  leftWithoutBookNaira: number;
+  leftWithoutBookCount: number;
+  leftAfterNoNaira: number;
+  leftAfterNoCount: number;
+  releasedNotSeenNaira: number;
+  releasedNotSeenCount: number;
+  untiedNaira: number;
+  untiedCount: number;
+  unresolvedCount: number;
+  matches: BankMatch[];
+  unseen: BankLine[];
+  afterNo: BankMatch[];
+  notSeen: { id: string; amount: number }[];
+  untied: BankLine[];
+  unresolved: BankLine[];
+  byAccount: { account: string; outNaira: number; unseenNaira: number }[];
+};
+
+const WINDOW_DAYS = 21;
+const MAX_PASTE = 2000;
+const MAX_HELD = 5000;
+
+function ten(value: string | undefined): string {
+  const digits = (value ?? "").replace(/\D/g, "");
+  return digits.length === 10 ? digits : "";
+}
+
+function realDate(iso: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return false;
+  const time = Date.parse(`${iso}T00:00:00Z`);
+  if (Number.isNaN(time)) return false;
+  return new Date(time).toISOString().slice(0, 10) === iso;
+}
+
+function daysApart(a: string, b: string): number | null {
+  if (!realDate(a) || !realDate(b)) return null;
+  const left = Date.parse(`${a}T00:00:00Z`);
+  const right = Date.parse(`${b}T00:00:00Z`);
+  return Math.abs(left - right) / 86400000;
+}
+
+const MONTHS: Record<string, string> = {
+  jan: "01",
+  feb: "02",
+  mar: "03",
+  apr: "04",
+  may: "05",
+  jun: "06",
+  jul: "07",
+  aug: "08",
+  sep: "09",
+  oct: "10",
+  nov: "11",
+  dec: "12",
+};
+
+export function parseDate(raw: string): string | null {
+  const text = raw.trim();
+  let match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+  if (match) {
+    const iso = `${match[1]}-${match[2]}-${match[3]}`;
+    return realDate(iso) ? iso : null;
+  }
+  match = /^(\d{1,2})[/. -](\d{1,2})[/. -](\d{4})$/.exec(text);
+  if (match) {
+    const iso = `${match[3]}-${match[2].padStart(2, "0")}-${match[1].padStart(2, "0")}`;
+    return realDate(iso) ? iso : null;
+  }
+  match = /^(\d{1,2})[/. -]([A-Za-z]{3})[/. -](\d{4})$/.exec(text);
+  if (match) {
+    const month = MONTHS[match[2].toLowerCase()];
+    if (!month) return null;
+    const iso = `${match[3]}-${month}-${match[1].padStart(2, "0")}`;
+    return realDate(iso) ? iso : null;
+  }
+  return null;
+}
+
+/** Whole naira only. Kobo is refused, not rounded into a match. */
+export function parseNaira(raw: string): number | null {
+  let text = raw.trim().replace(/₦/g, "").replace(/ngn/gi, "").replace(/\s/g, "");
+  if (!text || text === "-" || text === "—") return null;
+  if (text.startsWith("(") && text.endsWith(")")) text = text.slice(1, -1);
+  if (text.startsWith("-")) text = text.slice(1);
+  text = text.replace(/,/g, "");
+  if (!/^\d+(\.\d+)?$/.test(text)) return null;
+  const [whole, frac = ""] = text.split(".");
+  if (frac && !/^0+$/.test(frac)) return null;
+  const amount = Number(whole);
+  if (!Number.isInteger(amount) || amount <= 0 || amount > 1_000_000_000_000) return null;
+  return amount;
+}
+
+function hash(body: string): string {
+  let value = 2166136261;
+  for (let i = 0; i < body.length; i += 1) {
+    value ^= body.charCodeAt(i);
+    value = Math.imul(value, 16777619);
+  }
+  return (value >>> 0).toString(16).padStart(8, "0");
+}
+
+function stampBank(line: Omit<BankLine, "id">): BankLine {
+  const body = [line.date, String(line.amount), line.direction, line.account, line.reference, line.narration, line.seq > 1 ? String(line.seq) : ""].join("|");
+  return { ...line, id: `bnk-${hash(body)}` };
+}
+
+function stampOrder(line: Omit<OrderLine, "id">): OrderLine {
+  const body = [line.po.toLowerCase(), String(line.amount), line.account].join("|");
+  return { ...line, id: `ord-${hash(body)}` };
+}
+
+function splitRow(line: string, delimiter: string): string[] {
+  const cells: string[] = [];
+  let current = "";
+  let quoted = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const char = line[i];
+    if (quoted) {
+      if (char === '"') {
+        if (line[i + 1] === '"') {
+          current += '"';
+          i += 1;
+        } else quoted = false;
+      } else current += char;
+    } else if (char === '"') quoted = true;
+    else if (char === delimiter) {
+      cells.push(current.trim());
+      current = "";
+    } else current += char;
+  }
+  cells.push(current.trim());
+  return cells;
+}
+
+function delimiterOf(header: string): string {
+  const tabs = header.split("\t").length;
+  const semis = header.split(";").length;
+  const commas = header.split(",").length;
+  if (tabs >= semis && tabs >= commas && tabs > 1) return "\t";
+  if (semis > commas) return ";";
+  return ",";
+}
+
+function headerKey(cell: string): string {
+  return cell.toLowerCase().replace(/[^a-z]/g, "");
+}
+
+function column(keys: string[], names: string[]): number {
+  return keys.findIndex((key) => names.includes(key));
+}
+
+function looksLikeHeader(line: string): boolean {
+  return /date/i.test(line) && parseDate(splitRow(line, delimiterOf(line))[0] ?? "") === null;
+}
+
+export function parseStatement(text: string): { ok: BankLine[] } | { error: string } {
+  const rows = text
+    .replace(/^\uFEFF/, "")
+    .replace(/\r\n/g, "\n")
+    .replace(/\r/g, "\n")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  if (rows.length === 0) return { error: "The statement is empty." };
+  if (rows.length > MAX_PASTE) return { error: "Bring in at most 2,000 lines at a time." };
+  if (looksLikeHeader(rows[0])) return parseCsv(rows);
+  return parsePlain(rows);
+}
+
+function parsePlain(rows: string[]): { ok: BankLine[] } | { error: string } {
+  const lines: BankLine[] = [];
+  const seen = new Set<string>();
+  for (let index = 0; index < rows.length; index += 1) {
+    const cells = splitRow(rows[index], delimiterOf(rows[index]));
+    const date = parseDate(cells[0] ?? "");
+    if (!date) return { error: `Row ${index + 1} has no date this book can read.` };
+    const amount = parseNaira(cells[1] ?? "");
+    if (amount === null) return { error: `Row ${index + 1} is not a whole naira amount. It was not rounded, and it was not saved.` };
+    const word = (cells[2] ?? "").toLowerCase();
+    const direction = word === "out" || word === "dr" || word === "debit" ? "out" : word === "in" || word === "cr" || word === "credit" ? "in" : null;
+    if (!direction) return { error: `Row ${index + 1} must say out or in. A bare amount is not called a debit.` };
+    const account = ten(cells[3] ?? "");
+    if ((cells[3] ?? "").replace(/\D/g, "").length > 0 && !account) return { error: `Row ${index + 1} has an account that is not 10 digits.` };
+    const narration = (cells[4] ?? "").slice(0, 180);
+    const reference = (cells[5] ?? "").slice(0, 40);
+    const body = [date, String(amount), direction, account, reference, narration].join("|");
+    const seq = lines.filter((item) => [item.date, String(item.amount), item.direction, item.account, item.reference, item.narration].join("|") === body).length + 1;
+    const line = stampBank({ date, amount, direction, account, narration, reference, seq });
+    if (seen.has(line.id)) return { error: "Two lines on this statement collapsed into one. They were not saved." };
+    seen.add(line.id);
+    lines.push(line);
+  }
+  return { ok: lines };
+}
+
+function parseCsv(rows: string[]): { ok: BankLine[] } | { error: string } {
+  const delimiter = delimiterOf(rows[0]);
+  const keys = splitRow(rows[0], delimiter).map(headerKey);
+  const dateAt = column(keys, ["date", "valuedate", "trandate", "posteddate", "txndate", "transactiondate"]);
+  const debitAt = column(keys, ["debit", "withdrawal", "dr", "moneyout", "debitamount"]);
+  const creditAt = column(keys, ["credit", "deposit", "cr", "moneyin", "creditamount"]);
+  const amountAt = column(keys, ["amount", "value", "sum"]);
+  const typeAt = column(keys, ["type", "drcr", "direction"]);
+  const narrationAt = column(keys, ["narration", "description", "details", "particulars", "remark", "remarks"]);
+  const referenceAt = column(keys, ["reference", "ref", "txnref", "transactionref"]);
+  const accountAt = column(keys, ["account", "accountnumber", "accountno", "nuban"]);
+  if (dateAt < 0 || (debitAt < 0 && creditAt < 0 && amountAt < 0)) {
+    return { error: "The statement needs a date, and a debit, a credit, or an amount." };
+  }
+  const lines: BankLine[] = [];
+  const seen = new Set<string>();
+  for (let index = 1; index < rows.length; index += 1) {
+    const cells = splitRow(rows[index], delimiter);
+    if (cells.every((cell) => cell === "")) continue;
+    const date = parseDate(cells[dateAt] ?? "");
+    if (!date) return { error: `Row ${index + 1} has no date this book can read.` };
+    let direction: BankLine["direction"] = "open";
+    let amount: number | null = null;
+    if (debitAt >= 0 || creditAt >= 0) {
+      const debitRaw = debitAt >= 0 ? (cells[debitAt] ?? "").trim() : "";
+      const creditRaw = creditAt >= 0 ? (cells[creditAt] ?? "").trim() : "";
+      const debit = debitRaw && debitRaw !== "-" && debitRaw !== "0" && debitRaw !== "0.00" ? parseNaira(debitRaw) : null;
+      const credit = creditRaw && creditRaw !== "-" && creditRaw !== "0" && creditRaw !== "0.00" ? parseNaira(creditRaw) : null;
+      if ((debitRaw && debitRaw !== "-" && debitRaw !== "0" && debitRaw !== "0.00" && debit === null) || (creditRaw && creditRaw !== "-" && creditRaw !== "0" && creditRaw !== "0.00" && credit === null)) {
+        return { error: `Row ${index + 1} is not a whole naira amount. It was not rounded, and it was not saved.` };
+      }
+      if (debit && credit) return { error: `Row ${index + 1} has both a debit and a credit. It was not saved.` };
+      if (debit) {
+        direction = "out";
+        amount = debit;
+      } else if (credit) {
+        direction = "in";
+        amount = credit;
+      } else return { error: `Row ${index + 1} has no amount.` };
+    } else {
+      const raw = cells[amountAt] ?? "";
+      amount = parseNaira(raw);
+      if (amount === null) return { error: `Row ${index + 1} is not a whole naira amount. It was not rounded, and it was not saved.` };
+      const kind = (typeAt >= 0 ? cells[typeAt] : "").toLowerCase();
+      if (kind === "dr" || kind === "debit" || kind === "out" || raw.trim().startsWith("(") || raw.trim().startsWith("-")) direction = "out";
+      else if (kind === "cr" || kind === "credit" || kind === "in") direction = "in";
+      else direction = "open";
+    }
+    const account = accountAt >= 0 ? ten(cells[accountAt] ?? "") : "";
+    if (accountAt >= 0 && (cells[accountAt] ?? "").replace(/\D/g, "").length > 0 && !account) {
+      return { error: `Row ${index + 1} has an account that is not 10 digits.` };
+    }
+    const narration = (narrationAt >= 0 ? cells[narrationAt] : "").slice(0, 180);
+    const reference = (referenceAt >= 0 ? cells[referenceAt] : "").slice(0, 40);
+    const body = [date, String(amount), direction, account, reference, narration].join("|");
+    const seq = lines.filter((item) => [item.date, String(item.amount), item.direction, item.account, item.reference, item.narration].join("|") === body).length + 1;
+    const line = stampBank({ date, amount, direction, account, narration, reference, seq });
+    if (seen.has(line.id)) return { error: "Two lines on this statement collapsed into one. They were not saved." };
+    seen.add(line.id);
+    lines.push(line);
+  }
+  if (lines.length === 0) return { error: "The statement has no lines." };
+  return { ok: lines };
+}
+
+export function parseOrders(text: string): { ok: OrderLine[] } | { error: string } {
+  const rows = text
+    .replace(/^\uFEFF/, "")
+    .replace(/\r\n/g, "\n")
+    .replace(/\r/g, "\n")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  if (rows.length === 0) return { error: "The order list is empty." };
+  if (rows.length > MAX_PASTE) return { error: "Bring in at most 2,000 orders at a time." };
+  const delimiter = delimiterOf(rows[0]);
+  const keys = splitRow(rows[0], delimiter).map(headerKey);
+  const headed = keys.some((key) => key === "po" || key === "ordernumber" || key === "order");
+  const poAt = headed ? column(keys, ["po", "ordernumber", "order", "ponumber"]) : 0;
+  const amountAt = headed ? column(keys, ["amount", "value", "naira"]) : 1;
+  const accountAt = headed ? column(keys, ["account", "accountnumber", "nuban"]) : 2;
+  if (poAt < 0 || amountAt < 0) return { error: "The order list needs an order number and an amount." };
+  const start = headed ? 1 : 0;
+  const lines: OrderLine[] = [];
+  const seen = new Set<string>();
+  const numbers = new Map<string, number>();
+  for (let index = start; index < rows.length; index += 1) {
+    const cells = splitRow(rows[index], delimiter);
+    const po = (cells[poAt] ?? "").trim();
+    if (!/^[A-Za-z0-9][A-Za-z0-9./-]{0,39}$/.test(po)) return { error: `Row ${index + 1} has an order number this book will not use.` };
+    const amount = parseNaira(cells[amountAt] ?? "");
+    if (amount === null) return { error: `Row ${index + 1} is not a whole naira amount. It was not saved.` };
+    const account = accountAt >= 0 ? ten(cells[accountAt] ?? "") : "";
+    if (accountAt >= 0 && (cells[accountAt] ?? "").replace(/\D/g, "").length > 0 && !account) {
+      return { error: `Row ${index + 1} has an account that is not 10 digits.` };
+    }
+    const key = po.toLowerCase();
+    const prior = numbers.get(key);
+    if (prior !== undefined && prior !== amount) return { error: `${po} is on this list twice with two amounts. It was not saved.` };
+    numbers.set(key, amount);
+    const line = stampOrder({ po, amount, account });
+    if (seen.has(line.id)) continue;
+    seen.add(line.id);
+    lines.push(line);
+  }
+  if (lines.length === 0) return { error: "The order list has no orders." };
+  return { ok: lines };
+}
+
+export function cleanBankLines(value: unknown): { ok: BankLine[] } | { error: string } {
+  if (!Array.isArray(value)) return { error: "The bank statement is not a list." };
+  if (value.length > MAX_HELD) return { error: "This book holds at most 5,000 bank lines." };
+  const lines: BankLine[] = [];
+  const seen = new Set<string>();
+  for (const item of value) {
+    if (!item || typeof item !== "object") return { error: "A bank line is incomplete." };
+    const row = item as Partial<BankLine>;
+    const date = typeof row.date === "string" ? row.date : "";
+    if (!realDate(date)) return { error: "A bank line has a date this book cannot use." };
+    if (!Number.isInteger(row.amount) || (row.amount as number) < 0 || (row.amount as number) > 1_000_000_000_000) {
+      return { error: "A bank line has an amount this book cannot use." };
+    }
+    if (row.direction !== "out" && row.direction !== "in" && row.direction !== "open") return { error: "A bank line has no direction." };
+    const account = ten(typeof row.account === "string" ? row.account : "");
+    if (typeof row.account === "string" && row.account.replace(/\D/g, "").length > 0 && !account) {
+      return { error: "A bank line has an account that is not 10 digits." };
+    }
+    if (row.direction !== "open" && row.amount === 0) return { error: "A bank line has no amount." };
+    const seq = Number.isInteger(row.seq) && (row.seq as number) > 0 && (row.seq as number) < 1000 ? (row.seq as number) : 1;
+    const line = stampBank({
+      date,
+      amount: row.amount as number,
+      direction: row.direction,
+      account,
+      narration: typeof row.narration === "string" ? row.narration.trim().slice(0, 180) : "",
+      reference: typeof row.reference === "string" ? row.reference.trim().slice(0, 40) : "",
+      seq,
+    });
+    if (seen.has(line.id)) continue;
+    seen.add(line.id);
+    lines.push(line);
+  }
+  return { ok: lines };
+}
+
+export function cleanOrders(value: unknown): { ok: OrderLine[] } | { error: string } {
+  if (!Array.isArray(value)) return { error: "The order list is not a list." };
+  if (value.length > MAX_HELD) return { error: "This book holds at most 5,000 orders." };
+  const lines: OrderLine[] = [];
+  const seen = new Set<string>();
+  const numbers = new Map<string, number>();
+  for (const item of value) {
+    if (!item || typeof item !== "object") return { error: "An order is incomplete." };
+    const row = item as Partial<OrderLine>;
+    const po = typeof row.po === "string" ? row.po.trim() : "";
+    if (!/^[A-Za-z0-9][A-Za-z0-9./-]{0,39}$/.test(po)) return { error: "An order number on this list cannot be used." };
+    if (!Number.isInteger(row.amount) || (row.amount as number) <= 0 || (row.amount as number) > 1_000_000_000_000) {
+      return { error: "An order has an amount this book cannot use." };
+    }
+    const account = ten(typeof row.account === "string" ? row.account : "");
+    const key = po.toLowerCase();
+    const prior = numbers.get(key);
+    if (prior !== undefined && prior !== row.amount) return { error: `${po} is on the order list twice with two amounts.` };
+    numbers.set(key, row.amount as number);
+    const line = stampOrder({ po, amount: row.amount as number, account });
+    if (seen.has(line.id)) continue;
+    seen.add(line.id);
+    lines.push(line);
+  }
+  return { ok: lines };
+}
+
+function vendorAccount(vendors: Vendor[], vendorId: string): string {
+  return ten(vendors.find((vendor) => vendor.id === vendorId)?.accountNumber);
+}
+
+function accountOnLine(line: BankLine, payments: Payment[], vendors: Vendor[]): string {
+  const columnAccount = ten(line.account);
+  if (columnAccount) return columnAccount;
+  if (line.direction !== "out") return "";
+  const eligible = new Set(
+    payments
+      .filter((payment) => payment.amount === line.amount)
+      .map((payment) => vendorAccount(vendors, payment.vendorId))
+      .filter((account) => account.length === 10),
+  );
+  const tokens = `${line.narration} ${line.reference}`.match(/\d{10}/g) ?? [];
+  const hits = [...new Set(tokens.filter((token) => eligible.has(token)))];
+  return hits.length === 1 ? hits[0] : "";
+}
+
+function emptyPicture(): CashPicture {
+  return {
+    brought: false,
+    outNaira: 0,
+    outCount: 0,
+    inNaira: 0,
+    seenNaira: 0,
+    seenCount: 0,
+    leftWithoutBookNaira: 0,
+    leftWithoutBookCount: 0,
+    leftAfterNoNaira: 0,
+    leftAfterNoCount: 0,
+    releasedNotSeenNaira: 0,
+    releasedNotSeenCount: 0,
+    untiedNaira: 0,
+    untiedCount: 0,
+    unresolvedCount: 0,
+    matches: [],
+    unseen: [],
+    afterNo: [],
+    notSeen: [],
+    untied: [],
+    unresolved: [],
+    byAccount: [],
+  };
+}
+
+/**
+ * Match only an exact naira amount and the same 10-digit account, inside 21 days after the bill.
+ * Two bills that both fit are not matched. A debit with no known account is not called a loss.
+ */
+export function reflect(
+  lines: BankLine[] | undefined,
+  payments: Payment[],
+  vendors: Vendor[],
+  decided: { released: Record<string, unknown>; rejected: Record<string, unknown> },
+): CashPicture {
+  if (!lines || lines.length === 0) return emptyPicture();
+  const picture = emptyPicture();
+  picture.brought = true;
+  const outs: { line: BankLine; account: string }[] = [];
+  for (const line of lines) {
+    if (line.direction === "in") picture.inNaira += line.amount;
+    if (line.direction !== "out") continue;
+    picture.outNaira += line.amount;
+    picture.outCount += 1;
+    const account = accountOnLine(line, payments, vendors);
+    if (!account) {
+      picture.untied.push(line);
+      picture.untiedNaira += line.amount;
+      picture.untiedCount += 1;
+      continue;
+    }
+    outs.push({ line, account });
+  }
+  const pairs: { line: BankLine; bill: Payment }[] = [];
+  for (const item of outs) {
+    const same = payments.filter((payment) => payment.amount === item.line.amount && vendorAccount(vendors, payment.vendorId) === item.account);
+    if (same.length === 0) {
+      picture.unseen.push(item.line);
+      picture.leftWithoutBookNaira += item.line.amount;
+      picture.leftWithoutBookCount += 1;
+      continue;
+    }
+    const near = same.filter((payment) => {
+      const gap = daysApart(payment.date, item.line.date);
+      return gap !== null && item.line.date >= payment.date && gap <= WINDOW_DAYS;
+    });
+    if (near.length === 0) {
+      picture.unresolved.push(item.line);
+      picture.unresolvedCount += 1;
+      continue;
+    }
+    for (const bill of near) pairs.push({ line: item.line, bill });
+  }
+  const byLine = new Map<string, Payment[]>();
+  const byBill = new Map<string, BankLine[]>();
+  for (const pair of pairs) {
+    byLine.set(pair.line.id, [...(byLine.get(pair.line.id) ?? []), pair.bill]);
+    byBill.set(pair.bill.id, [...(byBill.get(pair.bill.id) ?? []), pair.line]);
+  }
+  const matchedBills = new Set<string>();
+  for (const item of outs) {
+    const bills = byLine.get(item.line.id);
+    if (!bills) continue;
+    if (bills.length !== 1 || (byBill.get(bills[0].id) ?? []).length !== 1) {
+      if (!picture.unresolved.some((line) => line.id === item.line.id)) {
+        picture.unresolved.push(item.line);
+        picture.unresolvedCount += 1;
+      }
+      continue;
+    }
+    const bill = bills[0];
+    matchedBills.add(bill.id);
+    const match = { lineId: item.line.id, billId: bill.id };
+    picture.matches.push(match);
+    const released = Boolean(decided.released[bill.id]) && !decided.rejected[bill.id];
+    if (released) {
+      picture.seenNaira += item.line.amount;
+      picture.seenCount += 1;
+    } else {
+      picture.afterNo.push(match);
+      picture.leftAfterNoNaira += item.line.amount;
+      picture.leftAfterNoCount += 1;
+    }
+  }
+  for (const payment of payments) {
+    if (!decided.released[payment.id] || decided.rejected[payment.id] || matchedBills.has(payment.id)) continue;
+    picture.notSeen.push({ id: payment.id, amount: payment.amount });
+    picture.releasedNotSeenNaira += payment.amount;
+    picture.releasedNotSeenCount += 1;
+  }
+  const accounts = new Map<string, { outNaira: number; unseenNaira: number }>();
+  for (const item of outs) {
+    const row = accounts.get(item.account) ?? { outNaira: 0, unseenNaira: 0 };
+    row.outNaira += item.line.amount;
+    if (picture.unseen.some((line) => line.id === item.line.id)) row.unseenNaira += item.line.amount;
+    accounts.set(item.account, row);
+  }
+  picture.byAccount = [...accounts.entries()]
+    .map(([account, row]) => ({ account, ...row }))
+    .sort((a, b) => b.unseenNaira - a.unseenNaira || b.outNaira - a.outNaira || a.account.localeCompare(b.account));
+  return picture;
+}
+
+export function statementCoversBill(payment: Payment, lines: BankLine[] | undefined, payments: Payment[], vendors: Vendor[]): boolean {
+  if (!lines || lines.length === 0) return false;
+  return reflect(lines, payments, vendors, { released: {}, rejected: {} }).matches.some((match) => match.billId === payment.id);
+}
+
+export function referenceFits(ref: string, billId: string, lines: BankLine[] | undefined, payments: Payment[], vendors: Vendor[]): "no-statement" | "ok" | "no" {
+  if (!lines || lines.length === 0) return "no-statement";
+  const picture = reflect(lines, payments, vendors, { released: {}, rejected: {} });
+  const match = picture.matches.find((item) => item.billId === billId);
+  if (!match) return "no";
+  const line = lines.find((item) => item.id === match.lineId);
+  if (!line) return "no";
+  const needle = ref.trim().toUpperCase();
+  if (needle.length < 4) return "no";
+  const hay = `${line.reference}\n${line.narration}\n${line.id}`.toUpperCase();
+  return hay.includes(needle) ? "ok" : "no";
+}
+
+export function orderFlag(payment: Payment, orders: OrderLine[] | undefined, accountNumber: string): Flag | null {
+  if (!orders || orders.length === 0) return null;
+  const po = (payment.po ?? "").trim();
+  if (!po) {
+    return {
+      code: "order",
+      severity: "hard",
+      title: "This bill has no order number",
+      detail: "An order list is on this book. A bill with no order number is not on it.",
+    };
+  }
+  const found = orders.filter((order) => order.po.toLowerCase() === po.toLowerCase());
+  if (found.length === 0) {
+    return {
+      code: "order",
+      severity: "hard",
+      title: "This order is not on the list",
+      detail: `${po} is not on the order list that was brought in. A similar number is not a match.`,
+    };
+  }
+  if (found.length > 1) {
+    return {
+      code: "order",
+      severity: "hard",
+      title: "This order number is on the list twice",
+      detail: `${po} is on the order list more than once. It was not treated as a match.`,
+    };
+  }
+  const order = found[0];
+  if (order.amount !== payment.amount) {
+    return {
+      code: "order",
+      severity: "hard",
+      title: "The bill is not the order amount",
+      detail: `${po} is ${order.amount} naira on the order list. This bill is ${payment.amount} naira. A different amount is not a match.`,
+    };
+  }
+  const orderAccount = ten(order.account);
+  const billAccount = ten(accountNumber);
+  if (orderAccount && billAccount && orderAccount !== billAccount) {
+    return {
+      code: "order",
+      severity: "hard",
+      title: "The order account is not this vendor",
+      detail: "The order list names a different 10-digit account. It was not treated as the same order.",
+    };
+  }
+  if (orderAccount && !billAccount) {
+    return {
+      code: "order",
+      severity: "hard",
+      title: "The vendor account is not 10 digits",
+      detail: "The order names an account. This vendor's account is not a 10-digit account, so it was not treated as a match.",
+    };
+  }
+  return null;
+}
+
+export function payFileCsv(rows: { id: string; account: string; accountName: string; amount: number; purpose: string }[]): string {
+  const escape = (value: string) => `"${value.replace(/"/g, '""')}"`;
+  const lines = ["reference,account_number,account_name,amount_naira,narration"];
+  for (const row of rows) {
+    lines.push([row.id, row.account, escape(row.accountName), String(row.amount), escape(row.purpose)].join(","));
+  }
+  return lines.join("\n");
+}

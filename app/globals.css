@@ -464,6 +464,18 @@ textarea { min-height: 96px; resize: vertical; margin: 8px 0; }
 .path strong { display: block; color: var(--ink); font-size: 16px; margin-bottom: 2px; }
 .fine-print { margin: 14px 0 0; color: var(--faint); font-size: 13px; line-height: 1.45; }
 
+.open-company { margin-top: 4px; }
+.open-company .field { margin: 8px 0 0; }
+.open-company .field input,
+.open-company .field select { text-transform: none; letter-spacing: 0; font-size: 16px; color: var(--ink); }
+.open-company .fine-print { margin: 4px 2px 0; }
+.open-company .chips { margin-top: 12px; flex-wrap: wrap; }
+.open-company .chips button { flex: 1; text-align: center; }
+.open-company .check { margin-top: 14px; }
+.open-company .check span { font-size: 15px; line-height: 1.4; }
+.open-company button.primary,
+.open-company button[type="button"] { width: 100%; margin-top: 10px; }
+
 .check { display: grid; grid-template-columns: 24px 1fr; gap: 12px; align-items: center; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--field); color: var(--ink); }
 .check input { width: 22px; height: 22px; margin: 0; accent-color: var(--accent); }
 .locks .actions > * + .notice, .locks .notice { margin-top: 14px; }

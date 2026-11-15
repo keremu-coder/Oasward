@@ -1,4 +1,5 @@
 import { trailBroken } from "./chain";
+import { reflect, type CashPicture } from "./bank";
 import {
   OFFICERS,
   chainFor,
@@ -46,6 +47,10 @@ export function moneyBoard(ledger: Ledger): { atRisk: number; stopped: number; h
   return { atRisk, stopped, held, hard };
 }
 
+export function cashPicture(ledger: Ledger): CashPicture {
+  return reflect(ledger.bankLines, listedPayments(), listedVendors(), ledger);
+}
+
 export function threatLevel(ledger: Ledger): { level: Level; title: string; sentence: string } {
   if (ledger.frozen) {
     return {
@@ -55,18 +60,33 @@ export function threatLevel(ledger: Ledger): { level: Level; title: string; sent
     };
   }
   const board = moneyBoard(ledger);
-  if (board.hard > 0 && (board.hard >= 3 || board.atRisk >= ledger.line)) {
+  const cash = cashPicture(ledger);
+  const cashHigh = cash.brought && (cash.leftAfterNoNaira > 0 || cash.leftWithoutBookNaira >= ledger.line);
+  const cashWatch = cash.brought && cash.leftWithoutBookNaira > 0;
+  const cashSentence = cash.brought
+    ? `${nairaFull(cash.leftWithoutBookNaira)} left an account and matches no bill. ${nairaFull(cash.leftAfterNoNaira)} left although this book had not released it. This is the pasted statement, not a live bank feed.`
+    : "";
+  if (cashHigh || (board.hard > 0 && (board.hard >= 3 || board.atRisk >= ledger.line))) {
     return {
       level: "high",
       title: "High",
-      sentence: `${board.hard} hard stop${board.hard === 1 ? "" : "s"}. ${nairaFull(board.atRisk)} is still in the queue on a red bill or an officer’s bill.`,
+      sentence: cash.brought
+        ? `${cashSentence} ${board.hard} hard stop${board.hard === 1 ? "" : "s"} still in the queue.`
+        : `${board.hard} hard stop${board.hard === 1 ? "" : "s"}. ${nairaFull(board.atRisk)} is still in the queue on a red bill or an officer’s bill.`,
     };
   }
-  if (board.hard > 0 || board.atRisk > 0) {
+  if (cashWatch || board.hard > 0 || board.atRisk > 0) {
     return {
       level: "watch",
       title: "Watch",
-      sentence: "Something in the queue still needs you. It is not clear.",
+      sentence: cash.brought ? cashSentence : "Something in the queue still needs you. It is not clear.",
+    };
+  }
+  if (cash.brought) {
+    return {
+      level: "quiet",
+      title: "Quiet",
+      sentence: "No open bill is on a hard stop. The pasted statement has no debit that sits outside this book. This is still not a live bank feed.",
     };
   }
   return {
@@ -182,7 +202,7 @@ export function insiderRows(ledger: Ledger): InsiderRow[] {
 export type AlertRow = { id: string; title: string; detail: string; amount: number };
 
 export function ceoAlerts(ledger: Ledger): AlertRow[] {
-  return listedPayments()
+  const bills = listedPayments()
     .filter((payment) => {
       const status = statusOf(payment, ledger);
       return status !== "released" && status !== "rejected" && (status === "hard" || payment.amount >= ledger.line);
@@ -196,8 +216,48 @@ export function ceoAlerts(ledger: Ledger): AlertRow[] {
         title: `${payment.id} · ${naira(payment.amount)} · ${vendor}`,
         detail: flag?.title ?? `Over the chairman line of ${nairaFull(ledger.line)}.`,
       };
-    })
-    .sort((a, b) => b.amount - a.amount || a.id.localeCompare(b.id));
+    });
+  const called = ledger.watch ? accountHistory(ledger).filter((row) => row.tone === "alert") : [];
+  return [...called.map((row) => ({ id: row.id, amount: row.amount, title: row.title, detail: row.detail })), ...bills].sort(
+    (a, b) => b.amount - a.amount || a.id.localeCompare(b.id),
+  );
+}
+
+export type HistoryRow = { id: string; date: string; amount: number; title: string; detail: string; tone: "alert" | "ok" | "mute" };
+
+/** The account, newest first. Same shape as a donor looking back at their own gifts. */
+export function accountHistory(ledger: Ledger): HistoryRow[] {
+  const lines = ledger.bankLines ?? [];
+  if (lines.length === 0) return [];
+  const cash = cashPicture(ledger);
+  const unseen = new Set(cash.unseen.map((line) => line.id));
+  const after = new Set(cash.afterNo.map((match) => match.lineId));
+  const matched = new Map(cash.matches.map((match) => [match.lineId, match.billId]));
+  const untied = new Set(cash.untied.map((line) => line.id));
+  return [...lines]
+    .sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id))
+    .map((line) => {
+      const name = line.narration || line.account || "No narration";
+      if (line.direction === "in") {
+        return { id: line.id, date: line.date, amount: line.amount, title: "Money in", detail: name, tone: "mute" as const };
+      }
+      if (unseen.has(line.id)) {
+        return { id: line.id, date: line.date, amount: line.amount, title: "Call the bank", detail: `${name}. This debit matches no bill. Ask the bank to stop it or recall it.`, tone: "alert" as const };
+      }
+      if (after.has(line.id)) {
+        return { id: line.id, date: line.date, amount: line.amount, title: "Call the bank", detail: `${name}. This matches ${matched.get(line.id)}, which this book had not released. Ask the bank to stop it or recall it.`, tone: "alert" as const };
+      }
+      if (matched.has(line.id)) {
+        return { id: line.id, date: line.date, amount: line.amount, title: matched.get(line.id) ?? "Matched", detail: `${name}. On a released bill.`, tone: "ok" as const };
+      }
+      if (untied.has(line.id)) {
+        return { id: line.id, date: line.date, amount: line.amount, title: "Not tied", detail: `${name}. No account this book knows. Not called a loss.`, tone: "mute" as const };
+      }
+      if (line.direction === "open") {
+        return { id: line.id, date: line.date, amount: line.amount, title: "Not a debit", detail: `${name}. The statement did not say whether this left.`, tone: "mute" as const };
+      }
+      return { id: line.id, date: line.date, amount: line.amount, title: "Not decided", detail: `${name}. More than one bill fits, or the date is too far.`, tone: "mute" as const };
+    });
 }
 
 export type MatchRow = { id: string; vendor: string; order: string; gate: string; invoice: string; agrees: boolean };
@@ -275,11 +335,27 @@ export function weeklyLines(ledger: Ledger, company: string): string[] {
     `Threat: ${level.title}. ${level.sentence}`,
     `Money still at risk on a red bill or an officer’s bill: ${nairaFull(board.atRisk)}.`,
     `Money refused in this book: ${nairaFull(board.stopped)}. A refusal is not a bank reversal. The bank still pays only what a person sends.`,
+    ...cashLines(ledger),
     `Confirmed extra against a proven unit price: ${nairaFull(above)}. A larger total with no quantity is not included.`,
     threats.length === 0 ? "No open hard stop." : `Top threats: ${threats.map((row) => `${row.id} ${row.title}`).join("; ")}.`,
     ledger.frozen ? "Lockdown is on." : "Lockdown is off.",
     "This page is the book on this device. It works with no signal. It does not move money.",
   ];
+}
+
+function cashLines(ledger: Ledger): string[] {
+  const cash = cashPicture(ledger);
+  if (!cash.brought) {
+    return ["No bank statement has been brought in. Refused money above is not cash that stayed in the account. Centre can write the file you hand the bank."];
+  }
+  return [
+    `Left the account with no bill of that amount and account: ${nairaFull(cash.leftWithoutBookNaira)}.`,
+    `Left although this book had not released it: ${nairaFull(cash.leftAfterNoNaira)}.`,
+    `Released here and seen on the statement: ${nairaFull(cash.seenNaira)}.`,
+    `Released here and not on the statement yet: ${nairaFull(cash.releasedNotSeenNaira)}. This is not a loss.`,
+    cash.untiedCount > 0 ? `${cash.untiedCount} debit${cash.untiedCount === 1 ? "" : "s"} had no account this book knows. They were not called a loss.` : "",
+    cash.unresolvedCount > 0 ? `${cash.unresolvedCount} debit${cash.unresolvedCount === 1 ? "" : "s"} fit more than one bill, or the date was too far. They were not called a loss.` : "",
+  ].filter((line) => line.length > 0);
 }
 
 export function freshVendor(input: { name: string; tin: string; tinValid: boolean; accountName: string; accountNumber: string; directors: string; shelf: boolean }): Vendor {

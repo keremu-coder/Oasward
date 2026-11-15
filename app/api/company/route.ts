@@ -49,6 +49,7 @@ export const POST = serial(async (request: Request) => {
     live?: boolean;
     industry?: string;
     line?: number;
+    watch?: boolean;
   } | null;
   if (!body) return Response.json({ error: "Nothing was sent." }, { status: 400 });
   const checked = body.bill?.vendorName ? await lookupLegalEntity(body.bill.vendorName) : null;
@@ -77,6 +78,7 @@ export const POST = serial(async (request: Request) => {
         if (!book.name || book.name === "Bonny Reach Energy") return { error: "Write your company's name. The practice name is not a company." };
         book.live = true;
         const opened = companyLedger(book.name, Number(body.line), String(body.industry ?? ""));
+        if (body.watch === true) opened.watch = true;
         opened.audit = sealTrail(opened.audit);
         await writeLedger(opened);
         ledger = opened;

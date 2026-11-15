@@ -998,16 +998,46 @@ export default function Desk() {
   }
 
   if (!person || !ledger || !figures) {
+    const doorDown = people.length === 0 && !needsOwnerCode;
+    const dot = step === "factor" || step === "setup" ? 1 : step === "face" || step === "face-setup" ? 2 : 0;
+    const title =
+      step === "code" ? (needsOwnerCode ? "Set up your company" : "Sign in") :
+      step === "factor" || step === "setup" ? "Confirm it is you" :
+      step === "recover" ? "Get back in" : "Confirm this device";
     return (
-      <main className="shell">
-        <p className="mark">{BRAND}</p>
+      <main className="shell welcome">
+        <header className="welcome-head">
+          <p className="mark">{BRAND}</p>
+          <p className="tagline">Payment protection for companies that cannot afford a quiet loss.</p>
+        </header>
+        {doorDown ? (
+          <section className="locks">
+            <h1 className="step-title">Cannot reach the company book</h1>
+            <p className="seat-copy">
+              The connection is poor or the service is starting up. Nothing is lost. Try again in a moment.
+            </p>
+            <div className="actions">
+              <button type="button" className="primary" onClick={() => { setNotice(null); setReady(false); void openDesk(); }}>
+                Try again
+              </button>
+            </div>
+          </section>
+        ) : (
         <form
           className="locks"
           onSubmit={needsOwnerCode && step === "code" ? claim : step === "code" ? enter : step === "factor" || step === "setup" ? finish : (event) => event.preventDefault()}
         >
-          <p className="seat-copy">
-            Three things for the owner. The code he knows. Six numbers from his phone. His face or fingerprint on the device that stays at the house. An officer stops after the six numbers. The code is not written in this book.
-          </p>
+          {step !== "recover" ? (
+            <div className="dots" aria-hidden="true">
+              {[0, 1, 2].map((n) => (
+                <span key={n} className={n <= dot ? "on" : ""} />
+              ))}
+            </div>
+          ) : null}
+          <h1 className="step-title">{title}</h1>
+          {step === "code" && !needsOwnerCode ? (
+            <p className="seat-copy">Your code, then six numbers from your phone. Owners also confirm with face or fingerprint on the house device.</p>
+          ) : null}
           {step === "code" && needsOwnerCode ? (
             <div className="actions">
               <p>Choose the code only you will know. At least four characters. Then the phone, then the house device.</p>
@@ -1034,13 +1064,16 @@ export default function Desk() {
           ) : null}
           {step === "code" && !needsOwnerCode ? (
             <div className="actions">
-              <select value={who} onChange={(event) => setWho(event.target.value)} aria-label="Person">
-                {people.filter((item) => item.hasCode !== false).map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name}
-                  </option>
-                ))}
-              </select>
+              <label className="field">
+                <span>Who are you?</span>
+                <select value={who} onChange={(event) => setWho(event.target.value)} aria-label="Person">
+                  {people.filter((item) => item.hasCode !== false).map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
               <input
                 className="counter"
                 type="password"
@@ -1117,6 +1150,7 @@ export default function Desk() {
           ) : null}
           {notice ? <p className="notice">{notice}</p> : null}
         </form>
+        )}
         <LegalLinks />
       </main>
     );

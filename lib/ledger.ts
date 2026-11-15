@@ -1,7 +1,7 @@
 export type Role = "chairman" | "finance" | "procurement" | "site" | "witness" | "counter";
 
 import { BRAND } from "./brand";
-import { orderFlag, referenceFits, statementCoversBill, cleanBankLines, cleanOrders, reflect, type BankLine, type OrderLine } from "./bank";
+import { orderFlag, PAY_CURRENCIES, payCurrency, payFilePain, referenceFits, statementCoversBill, cleanBankLines, cleanOrders, reflect, type BankLine, type OrderLine, type PayCurrency, type PayInstruction } from "./bank";
 import { priceCreep, registerNote, sameLegalName, unitLeak, type WorldHit } from "./world";
 export type Severity = "hard" | "proof";
 
@@ -81,12 +81,16 @@ export type Ledger = {
   ceilings?: Ceiling[];
   tickets?: Record<string, Ticket>;
   registry?: Record<string, RegistryMark>;
+  currency?: PayCurrency;
+  issued?: IssuedFile;
+  issue?: boolean;
 };
 
-export type Plant = { id: string; name: string; account: string };
+export type Plant = { id: string; name: string; account: string; bic?: string };
 export type Ceiling = { goods: string; unitNaira: number };
 export type Ticket = { id: string; by: string };
 export type RegistryMark = { rc: string; at: string };
+export type IssuedFile = { at: string; ids: string[]; total: number; currency: PayCurrency };
 
 export const LINES = [20_000_000, 50_000_000, 100_000_000] as const;
 export const SAMPLE_GONE = 10_400_000_000;
@@ -1865,6 +1869,15 @@ function linesKept(before: { id: string }[] | undefined, after: { id: string }[]
   return true;
 }
 
+function plantsKept(before: Plant[] | undefined, after: Plant[] | undefined): boolean {
+  for (const plant of before ?? []) {
+    const next = (after ?? []).find((item) => item.id === plant.id);
+    if (!next || next.name !== plant.name || next.account !== plant.account) return false;
+    if (plant.bic && next.bic !== plant.bic) return false;
+  }
+  return true;
+}
+
 function ceilingsKept(before: Ceiling[] | undefined, after: Ceiling[] | undefined): boolean {
   for (const item of before ?? []) {
     const next = (after ?? []).find((ceiling) => ceiling.goods === item.goods);
@@ -1895,6 +1908,7 @@ export function seatChange(prev: Ledger, next: Ledger, role: Role): string | nul
     if (Boolean(next.frozen) !== Boolean(prev.frozen)) return ownerOnly(role);
     if (Boolean(next.watch) !== Boolean(prev.watch)) return ownerOnly(role);
     if (!sameJson(next.plants, prev.plants) || !sameJson(next.ceilings, prev.ceilings) || !sameJson(next.registry, prev.registry)) return ownerOnly(role);
+    if ((next.currency ?? "NGN") !== (prev.currency ?? "NGN") || !sameJson(next.issued, prev.issued)) return ownerOnly(role);
     if (!sameJson(next.bankList, prev.bankList) || !sameJson(next.vendorOk, prev.vendorOk)) return ownerOnly(role);
     if (!sameJson(next.related, prev.related) || Boolean(next.relatedSet) !== Boolean(prev.relatedSet)) return ownerOnly(role);
     if (!sameJson(next.goods, prev.goods) || !sameJson(next.witness, prev.witness)) return ownerOnly(role);
@@ -1907,9 +1921,11 @@ export function seatChange(prev: Ledger, next: Ledger, role: Role): string | nul
   if (!keptKeys(prev.counts, next.counts) || !keptKeys(prev.witness, next.witness) || !keptKeys(prev.paid, next.paid) || !keptKeys(prev.tickets, next.tickets) || !keptKeys(prev.registry, next.registry)) {
     return "A count, a note, a bank reference, a gate ticket, or a register check already filed cannot be wiped.";
   }
-  if (!linesKept(prev.bankLines, next.bankLines) || !linesKept(prev.orders, next.orders) || !linesKept(prev.plants, next.plants)) {
+  if (!linesKept(prev.bankLines, next.bankLines) || !linesKept(prev.orders, next.orders) || !plantsKept(prev.plants, next.plants)) {
     return "A bank line, an order, or a plant already brought in cannot be wiped.";
   }
+  if (prev.issued && !next.issued) return "A sealed file cannot be wiped.";
+  if (prev.issued && next.issued && next.issued.currency !== prev.issued.currency) return "The currency of a sealed file cannot change.";
   if (!ceilingsKept(prev.ceilings, next.ceilings)) return "A price ceiling cannot be raised or removed.";
   const kept = (label: string, before: Record<string, unknown>, after: Record<string, unknown>) => {
     for (const id of Object.keys(before)) {
@@ -2009,13 +2025,24 @@ function applyOwnerGates(
     const plants = [...(next.plants ?? [])];
     for (const item of sent.plants) {
       const name = cleanText(item?.name, 60);
-      const account = String(item?.account ?? "").replace(/\D/g, "");
-      if (name.length < 2 || account.length !== 10) return { error: "Name the plant and its 10-digit account." };
+      const account = String(item?.account ?? "").replace(/\s+/g, "").toUpperCase();
+      const bic = cleanText(item?.bic, 11).toUpperCase().replace(/\s+/g, "");
+      const accountOk = /^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(account) || /^\d{8,34}$/.test(account);
+      if (name.length < 2 || !accountOk) return { error: "Name the plant and the account the money leaves from. An account that does not fit is not shortened." };
+      if (bic && !/^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/.test(bic)) return { error: "The bank code is 8 or 11 characters. It was not guessed." };
       const id = `plt-${account}`;
-      if (plants.some((plant) => plant.id === id)) continue;
+      const existing = plants.findIndex((plant) => plant.id === id);
+      if (existing >= 0) {
+        const prior = plants[existing];
+        if (bic && !prior.bic) {
+          plants[existing] = { ...prior, bic };
+          note("plant", "Chairman", `${prior.name} bank code ${bic}. It was typed, not looked up.`, "ok");
+        } else if (bic && prior.bic && bic !== prior.bic) return { error: "That plant's bank code is already set." };
+        continue;
+      }
       if (plants.length >= 40) return { error: "This book holds at most 40 plants." };
-      plants.push({ id, name, account });
-      note("plant", "Chairman", `${name} pays from ${account}. A bill has to name this plant.`, "ok");
+      plants.push({ id, name, account, ...(bic ? { bic } : {}) });
+      note("plant", "Chairman", `${name} pays from ${account}${bic ? `, bank code ${bic}` : ""}. A bill has to name this plant.`, "ok");
     }
     next = { ...next, plants };
   }
@@ -2126,13 +2153,33 @@ function tiePaid(out: Ledger, who: string, note: (kind: string, who: string, tex
   return changed ? { ...out, paid } : out;
 }
 
+function fileInstructions(ledger: Ledger): PayInstruction[] {
+  return listedPayments()
+    .filter((payment) => ledger.released[payment.id] && !ledger.rejected[payment.id] && !ledger.paid?.[payment.id])
+    .map((payment) => {
+      const vendor = vendorById(payment.vendorId);
+      const plant = (ledger.plants ?? []).find((item) => item.name.toLowerCase() === payment.site.trim().toLowerCase());
+      return {
+        id: payment.id,
+        debtorAccount: plant?.account ?? "",
+        debtorName: plant?.name || liveCompanyName || "Company",
+        debtorBic: plant?.bic,
+        creditorAccount: vendor.accountNumber,
+        creditorName: vendor.accountName,
+        amount: payment.amount,
+        purpose: payment.purpose,
+      };
+    });
+}
+
 /**
  * Builds the next ledger from what the browser asked for. The browser says what it wants.
  * The server writes the record: the date, who did it, the override mark, the receipt and the audit
  * trail all come from here, never from what was sent. Anything not asked for is kept as it was.
  */
 export function authorChange(prev: Ledger, next: Ledger, role: Role, today: string, who = ""): { ok: Ledger } | { error: string } {
-  let sent: Ledger = { ...next, role };
+  const wantIssue = next.issue === true;
+  let sent: Ledger = { ...next, role, issue: undefined };
   if (next.bankLines != null) {
     const cleaned = cleanBankLines(next.bankLines);
     if ("error" in cleaned) return cleaned;
@@ -2193,6 +2240,13 @@ export function authorChange(prev: Ledger, next: Ledger, role: Role, today: stri
       "ok",
     );
   }
+  if (typeof sent.currency === "string" && sent.currency.toUpperCase() !== (prev.currency ?? "NGN")) {
+    const code = sent.currency.toUpperCase();
+    if (!(PAY_CURRENCIES as readonly string[]).includes(code)) return { error: "That currency is not on the list. Nothing was converted." };
+    if (prev.issued) return { error: "The currency cannot change after a file is sealed." };
+    out = { ...out, currency: payCurrency(code) };
+    note("currency", "Chairman", `This book is ${code}. A figure is not converted into another currency.`, "ok");
+  }
   if (role === "chairman") {
     const gated = applyOwnerGates(out, sent, today, note);
     if ("error" in gated) return gated;
@@ -2204,6 +2258,17 @@ export function authorChange(prev: Ledger, next: Ledger, role: Role, today: stri
   const paid = applyPaid(out, sent, role, who, note);
   if ("error" in paid) return paid;
   out = paid.ok;
+  if (wantIssue) {
+    if (role !== "chairman") return { error: "Only the owner seals the payment file." };
+    const currency = out.currency ?? "NGN";
+    const made = payFilePain(liveCompanyName || "Company", today, fileInstructions(out), currency);
+    if (made.leftOut.length > 0) return { error: `Not sealed. ${made.leftOut[0]}` };
+    if (made.count === 0) return { error: "Nothing fit the payment file. A released bill needs the plant account before it can be sealed." };
+    const waiting = (prev.issued?.ids ?? []).filter((id) => out.released[id] && !out.rejected[id] && !out.paid?.[id]);
+    if (waiting.some((id) => !made.ids.includes(id))) return { error: "A bill already sealed is missing from this file." };
+    out = { ...out, issued: { at: today, ids: made.ids, total: made.total, currency } };
+    note("seal", "Chairman", `Payment file sealed. ${made.count} payments, ${made.total} ${currency}. A debit that is not one of these is outside the file.`, "ok");
+  }
   for (const id of Object.keys(prev.kin)) {
     if (sent.kin[id] !== prev.kin[id]) return { error: "A tie already on the family list cannot be rewritten or removed." };
   }
@@ -2294,7 +2359,7 @@ export function authorChange(prev: Ledger, next: Ledger, role: Role, today: stri
     note("wit", `Witness ${receipt}`, "Note filed. No name was stored.", "alert");
   }
 
-  return { ok: { ...out, role, audit: [...trail.reverse(), ...prev.audit] } };
+  return { ok: { ...out, role, issue: undefined, audit: [...trail.reverse(), ...prev.audit] } };
 }
 
 export function addKin(ledger: Ledger, vendorId: string, sentence: string): { ok: Ledger } | { error: string } {
@@ -2368,6 +2433,8 @@ export function loadLedger(raw: string | null): Ledger {
       rollout: typeof parsed.rollout === "number" && parsed.rollout >= 0 && parsed.rollout < ROLLOUT.length ? parsed.rollout : 0,
       frozen: parsed.frozen === true,
       watch: parsed.watch === true,
+      ...(typeof parsed.currency === "string" && (PAY_CURRENCIES as readonly string[]).includes(parsed.currency) ? { currency: parsed.currency as PayCurrency } : {}),
+      ...(parsed.issued && Array.isArray(parsed.issued.ids) && typeof parsed.issued.total === "number" && typeof parsed.issued.at === "string" && (PAY_CURRENCIES as readonly string[]).includes(parsed.issued.currency) ? { issued: { at: parsed.issued.at, ids: parsed.issued.ids.filter((id) => typeof id === "string"), total: parsed.issued.total, currency: parsed.issued.currency } } : {}),
       ...(Array.isArray(parsed.plants) ? { plants: parsed.plants.filter((item) => item && typeof item.id === "string" && typeof item.name === "string" && typeof item.account === "string").slice(0, 40) } : {}),
       ...(Array.isArray(parsed.ceilings) ? { ceilings: parsed.ceilings.filter((item) => item && /^[a-z]{3,24}$/.test(item.goods) && Number.isInteger(item.unitNaira)).slice(0, 40) } : {}),
       ...(isRecord(parsed.tickets) ? { tickets: parsed.tickets } : {}),

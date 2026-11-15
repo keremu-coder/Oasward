@@ -242,13 +242,18 @@ export function accountHistory(ledger: Ledger): HistoryRow[] {
         return { id: line.id, date: line.date, amount: line.amount, title: "Money in", detail: name, tone: "mute" as const };
       }
       if (unseen.has(line.id)) {
-        return { id: line.id, date: line.date, amount: line.amount, title: "Call the bank", detail: `${name}. This debit matches no bill. Ask the bank to stop it or recall it.`, tone: "alert" as const };
+        const sealed = ledger.issued ? " It was not in the sealed file." : "";
+        return { id: line.id, date: line.date, amount: line.amount, title: "Call the bank", detail: `${name}. This debit matches no bill.${sealed} Ask the bank to stop it or recall it.`, tone: "alert" as const };
       }
       if (after.has(line.id)) {
         return { id: line.id, date: line.date, amount: line.amount, title: "Call the bank", detail: `${name}. This matches ${matched.get(line.id)}, which this book had not released. Ask the bank to stop it or recall it.`, tone: "alert" as const };
       }
       if (matched.has(line.id)) {
-        return { id: line.id, date: line.date, amount: line.amount, title: matched.get(line.id) ?? "Matched", detail: `${name}. On a released bill.`, tone: "ok" as const };
+        const billId = matched.get(line.id) ?? "";
+        if (ledger.issued && !ledger.issued.ids.includes(billId)) {
+          return { id: line.id, date: line.date, amount: line.amount, title: "Call the bank", detail: `${name}. This matches ${billId}, and that bill was not in the sealed file. Ask the bank to stop it or recall it.`, tone: "alert" as const };
+        }
+        return { id: line.id, date: line.date, amount: line.amount, title: billId || "Matched", detail: `${name}. On a released bill${ledger.issued ? " that was in the sealed file" : ""}.`, tone: "ok" as const };
       }
       if (untied.has(line.id)) {
         return { id: line.id, date: line.date, amount: line.amount, title: "Not tied", detail: `${name}. No account this book knows. Not called a loss.`, tone: "mute" as const };

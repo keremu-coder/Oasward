@@ -38,7 +38,7 @@ export const PROMISE =
 export const SCALE = [
   "A very large company is not protected by installing this app. Its bank, its own ledger and its auditors stay. This door sits in front of the payment, on the paper those systems do not see.",
   "A. One gate, for two weeks. The owner opens the next gate. An officer cannot.",
-  "B. The payment file contains only a released bill, in the form a bank already uploads. The person who uploads it reads the seal back. Until the bank will take no other file, a transfer typed at the bank can still leave. This build does not plug into the bank.",
+  "B. The payment file contains only a released bill, in the currency of that book, in the form a bank already uploads. The owner seals it. A debit that was not in the seal is outside the file. Until the bank will take no other file, a transfer typed at the bank can still leave. This build does not plug into the bank.",
   "C. Each plant is named with the account it pays from, and the owner sees one list. A second legal company is still its own book.",
   "A gate ticket is a number a person typed. It is not the yard. A price ceiling is the number the owner set. It is not the market. A CAC line is the owner saying he checked. It is not the registry. A false count, a price he himself approves, or the house device together with the code and the phone, can still move money.",
 ];

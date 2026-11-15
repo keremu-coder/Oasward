@@ -1,0 +1,7 @@
+{
+  "appId": "com.oasward.app",
+  "appName": "Oasward",
+  "webDir": "www",
+  "server": { "url": "https://REPLACE_WITH_THE_PUBLIC_HOST", "cleartext": false },
+  "ios": { "contentInset": "always" }
+}

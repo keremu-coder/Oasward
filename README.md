@@ -95,6 +95,12 @@ The database stores the same sealed text the file store stores. It does not stor
 
 Without `MAVREN_STORE=supabase`, the app keeps using files. That is correct on your own machine. It is not correct on Vercel.
 
+## Apple and Samsung
+
+The pages a store review opens are in the app: `/privacy`, `/terms`, `/support`, and `/delete-account`. The same support address as AmaNaija is used. A signed-in person can delete their own seat from the header. The payment record is not wiped.
+
+What to file, and what the stores will reject, is in [docs/store/README.md](docs/store/README.md). This build does not include a signed App Store or Galaxy Store binary. Those need your Apple and Samsung seller accounts, the same way AmaNaija does.
+
 ## Run
 
 ```bash

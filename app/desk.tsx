@@ -132,6 +132,10 @@ export default function Desk() {
   const [seatNames, setSeatNames] = useState<Record<string, string>>({});
 
   useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [view]);
+
+  useEffect(() => {
     setNotice(null);
     if (step === "face-setup" || step === "face") {
       // Learn up front whether this install lets a phone without a working face or fingerprint continue.
@@ -357,7 +361,7 @@ export default function Desk() {
         setPerson(saved.person);
         setLedger(saved.ledger);
         setOffline(true);
-        setNotice("No internet. This yard is using the book saved on this device. It will sync when the signal is back.");
+        setNotice("No internet. This yard is using the copy saved on this device. It will sync when the signal is back.");
         setView(saved.person.role === "chairman" ? "today" : saved.person.role === "witness" ? "record" : "holds");
       } else {
         setNotice(`Open ${BRAND} once while you have signal. After that this yard works with no internet.`);
@@ -727,7 +731,7 @@ export default function Desk() {
     setSeatCode("");
     const door = await fetch("/api/enter").then((response) => response.json());
     setPeople(door.people ?? []);
-    setNotice("The code is set. It is not written in this book.");
+    setNotice("The code is set. It is not stored anywhere in the system.");
   }
 
   async function enter(event: FormEvent) {
@@ -976,7 +980,7 @@ export default function Desk() {
       }
       rememberCompany(data.company);
       applyNames(body);
-      setNotice(body.bill ? "Saved. The new bill is on the list. It is not quiet until the papers are real." : "The company is on the book.");
+      setNotice(body.bill ? "Saved. The new bill is on the list. It is not quiet until the papers are real." : "The company is saved.");
       setSeatNames({});
       setBillVendor("");
       setBillAmount("");
@@ -1021,7 +1025,7 @@ export default function Desk() {
       <main className="shell">
         <p className="mark">{BRAND}</p>
         <form className="locks" onSubmit={unlockDevice}>
-          <p className="seat-copy">This device keeps a copy of the book so it works with no signal. Enter the PIN for this device to open it.</p>
+          <p className="seat-copy">This device keeps a protected copy of your data so it works with no signal. Enter the PIN for this device to open it.</p>
           <div className="actions">
             <PasswordInput
               className="counter"
@@ -1051,7 +1055,7 @@ export default function Desk() {
       <main className="shell">
         <p className="mark">{BRAND}</p>
         <form className="locks" onSubmit={choosePin}>
-          <p className="seat-copy">Choose a PIN for this device. It seals the copy of the book kept here, so a lost or borrowed phone shows nothing. It is never sent to the server. Six to twelve digits.</p>
+          <p className="seat-copy">Choose a PIN for this device. It seals the copy of your data kept here, so a lost or borrowed phone shows nothing. It is never sent to the server. Six to twelve digits.</p>
           <div className="actions">
             <PasswordInput
               className="counter"
@@ -1098,7 +1102,7 @@ export default function Desk() {
         </header>
         {doorDown ? (
           <section className="locks">
-            <h1 className="step-title">Cannot reach the company book</h1>
+            <h1 className="step-title">Cannot reach the server</h1>
             <p className="seat-copy">
               The connection is poor or the service is starting up. Nothing is lost. Try again in a moment.
             </p>
@@ -1113,7 +1117,7 @@ export default function Desk() {
             <h1 className="step-title">Welcome. Let us protect your company.</h1>
             <p className="seat-copy">Setting up takes about three minutes. You do it once, on this phone.</p>
             <ol className="path">
-              <li><b>1</b><span><strong>Your private code</strong>Only you know it. It is never written down in the book.</span></li>
+              <li><b>1</b><span><strong>Your private code</strong>Only you know it. It is never stored in readable form.</span></li>
               <li><b>2</b><span><strong>Your phone</strong>Six numbers from an authenticator app, so a stolen code is not enough.</span></li>
               <li><b>3</b><span><strong>Your house device</strong>The computer or phone that stays at the office. Face or fingerprint.</span></li>
             </ol>
@@ -1301,7 +1305,7 @@ export default function Desk() {
             Leave
           </button>
         </div>
-        <p className="fine">This book does not move money. The bank still pays. {BRAND} has no outside security certificate yet.</p>
+        {view !== "centre" ? <p className="fine">{BRAND} approves and records. It does not move money. Your bank still pays.</p> : null}
       </header>
 
       {ledger.frozen ? (
@@ -1310,6 +1314,7 @@ export default function Desk() {
         </p>
       ) : null}
 
+      {ledger.role === "chairman" && view === "centre" ? null : (
       <section className="hero">
         <p className="kicker">{ledger.role === "chairman" ? "Money that has not left" : ledger.role === "counter" ? "Your gate" : "Held until a second key"}</p>
         <h2>{ledger.role === "counter" ? "Count what arrives" : nairaFull(figures.held)}</h2>
@@ -1326,13 +1331,14 @@ export default function Desk() {
           </button>
         ) : null}
       </section>
+      )}
 
       <nav className="nav" aria-label="Sections">
         {(ledger.role === "chairman"
           ? ([
               ["centre", "Centre"],
               ["today", "Today"],
-              ["departments", "Departments"],
+              ["departments", "Teams"],
               ["holds", "Bills"],
               ["record", "Notes"],
               ["yard", "Your company"],
@@ -1355,7 +1361,7 @@ export default function Desk() {
 
       {view === "yard" && ledger.role === "chairman" ? (
         <form className="actions" onSubmit={(event) => void saveCompany(event)}>
-          <p>This is how a company takes the book. Write your company name and the real names of the people in each chair. The practice bills stay, so a new team can see the rules. Add your own vendor when you are ready. Open {BRAND} once while you have signal. After that the yard works with no internet, including a new bill, and the book syncs when the signal comes back. The face check proves the device, not a person. There is no outside certificate, and this does not connect to a bank.</p>
+          <p>This is how a company starts using {BRAND}. Write your company name and the real names of the people in each chair. The practice bills stay, so a new team can see the rules. Add your own vendor when you are ready. Open {BRAND} once while you have signal. After that the yard works with no internet, including a new bill, and the book syncs when the signal comes back. The face check proves the device, not a person. There is no outside certificate, and this does not connect to a bank.</p>
           <input className="counter" value={yardName} onChange={(event) => setYardName(event.target.value)} placeholder="Company name" aria-label="Company name" />
           {people.map((item) => (
             <input
@@ -2168,7 +2174,7 @@ function RecordView({
       </div>
       {canRead ? (
         <div className="actions">
-          <p>Give each person a code. It is not written in this book. An officer cannot set one.</p>
+          <p>Give each person a code. It is not stored anywhere in the system. An officer cannot set one.</p>
           <select value={seatWho} onChange={(event) => onSeatWho(event.target.value)} aria-label="Person receiving a code">
             {people.map((item) => (
               <option key={item.id} value={item.id}>

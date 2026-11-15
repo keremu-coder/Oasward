@@ -11,6 +11,7 @@ import {
   naira,
   nairaFull,
   priceJump,
+  provenPrice,
   statusOf,
   supplierChecks,
   vendorById,
@@ -103,50 +104,40 @@ export type PriceRow = {
   sentence: string;
 };
 
-function median(values: number[]): number {
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  if (sorted.length % 2 === 1) return sorted[mid];
-  return Math.round((sorted[mid - 1] + sorted[mid]) / 2);
-}
-
 export function priceRows(ledger: Ledger): PriceRow[] {
   const payments = listedPayments().filter((payment) => !ledger.rejected[payment.id]);
   return payments
     .map((payment) => {
       const goods = goodsOf(payment);
-      const peers = payments.filter((other) => other.id !== payment.id && goodsOf(other) === goods);
-      const jump = priceJump(payment);
-      if (goods === "other" || peers.length === 0) {
+      const jump = provenPrice(payment, ledger);
+      const vendor = vendorById(payment.vendorId).name;
+      if (!jump) {
         return {
           id: payment.id,
           goods,
-          vendor: vendorById(payment.vendorId).name,
+          vendor,
           amount: payment.amount,
           normal: null,
           above: 0,
           sentence:
             goods === "other"
-              ? "These goods are not on the named list, so there is no normal price."
-              : jump
-                ? `No other ${goods} bill to set a normal total. The unit price is more than double the last unit price on file.`
-                : `No other ${goods} bill yet. There is no normal price to beat.`,
+              ? "These goods are not on the named list, so no price is compared."
+              : "Not enough earlier quantities for this thing. A bigger total is not called a higher price.",
         };
       }
-      const normal = median(peers.map((other) => other.amount));
-      const above = Math.max(0, payment.amount - normal);
-      const base =
-        above === 0
-          ? `At or under the middle of the other ${goods} bills (${nairaFull(normal)}). This compares bill totals, not a unit price.`
-          : `${nairaFull(above)} above the middle of the other ${goods} bills (${nairaFull(normal)}). This compares bill totals, not a unit price.`;
+      const sample = priceJump(payment) !== null;
+      const qty = sample ? payment.amount / jump.now : payment.qty ?? 0;
+      const above = Math.max(0, Math.round((jump.now - jump.last) * qty));
       return {
         id: payment.id,
         goods,
-        vendor: vendorById(payment.vendorId).name,
+        vendor,
         amount: payment.amount,
-        normal,
+        normal: jump.last,
         above,
-        sentence: jump ? `${base} The unit price is also more than double the last unit price on file.` : base,
+        sentence: sample
+          ? `No other ${goods} bill with a quantity. The unit price is more than double the last unit price on file.`
+          : `The unit price is more than double the highest of at least two earlier ${goods} prices. Totals were not compared.`,
       };
     })
     .sort((a, b) => b.above - a.above || b.amount - a.amount || a.id.localeCompare(b.id));
@@ -283,7 +274,7 @@ export function weeklyLines(ledger: Ledger, company: string): string[] {
     `Threat: ${level.title}. ${level.sentence}`,
     `Money still at risk on a red bill or an officer’s bill: ${nairaFull(board.atRisk)}.`,
     `Money refused in this book: ${nairaFull(board.stopped)}. A refusal is not a bank reversal. The bank still pays only what a person sends.`,
-    `Bill totals sitting above the middle price of the same goods: ${nairaFull(above)}. That is not a unit-price audit, except where a unit price is already on the bill.`,
+    `Confirmed extra against a proven unit price: ${nairaFull(above)}. A larger total with no quantity is not included.`,
     threats.length === 0 ? "No open hard stop." : `Top threats: ${threats.map((row) => `${row.id} ${row.title}`).join("; ")}.`,
     ledger.frozen ? "Lockdown is on." : "Lockdown is off.",
     "This page is the book on this device. It works with no signal. It does not move money.",

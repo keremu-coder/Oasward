@@ -547,6 +547,7 @@ textarea { min-height: 96px; resize: vertical; margin: 8px 0; }
 .checks b { display: inline-block; min-width: 64px; font-size: 12px; letter-spacing: 0.04em; text-transform: uppercase; }
 .checks .pass b { color: var(--ok); }
 .checks .fail b { color: var(--alert); }
+.checks .open b { color: var(--ink-soft); }
 .report-sheet h3 { font-weight: 650; font-size: 28px; margin: 0 0 12px; }
 .report-sheet p { margin: 0 0 10px; }
 @media print {

@@ -23,6 +23,7 @@ export type CompanyDraft = {
     invoice: string;
     site: string;
     needsField: boolean;
+    qty?: number;
   };
 };
 

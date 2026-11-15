@@ -95,7 +95,8 @@
 
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; touch-action: manipulation; }
-html, body { margin: 0; padding: 0; max-width: 100%; overflow-x: hidden; }
+html { background: var(--bg); }
+html, body { margin: 0; padding: 0; }
 img, svg, video { max-width: 100%; }
 h1, h2, h3, p, li, td, th, label, span, strong, small { overflow-wrap: anywhere; }
 input, select, textarea, button { max-width: 100%; font-size: 16px; }
@@ -490,3 +491,9 @@ textarea { min-height: 96px; resize: vertical; margin: 8px 0; }
 @media (max-width: 799px) {
   .shell { padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); padding-bottom: max(96px, calc(80px + env(safe-area-inset-bottom))); }
 }
+
+.setup-box .keybox { width: 100%; text-align: left; display: grid; gap: 6px; cursor: pointer; }
+.setup-box .keybox em { font-style: normal; font-family: var(--sans, system-ui); font-size: 12px; letter-spacing: 0.02em; word-spacing: 0; color: var(--accent); font-weight: 600; }
+.setup-box .copyall { width: 100%; padding: 11px 14px; border-radius: 12px; border: 1px solid var(--line); background: transparent; font-size: 14px; }
+.setup-box .keybox { border-radius: 14px; user-select: none; -webkit-user-select: none; background: var(--field); padding: 14px; }
+.setup-box .keybox span { user-select: none; -webkit-user-select: none; }

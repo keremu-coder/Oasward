@@ -23,7 +23,7 @@ export default function ThemeToggle() {
   function flip() {
     const next: Mode = mode === "dark" ? "light" : "dark";
     document.documentElement.dataset.theme = next;
-    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", next === "dark" ? "#05080f" : "#f1e9da");
+    document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => meta.setAttribute("content", next === "dark" ? "#05080f" : "#f1e9da"));
     try {
       localStorage.setItem("oasward-theme", next);
     } catch {

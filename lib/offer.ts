@@ -34,6 +34,15 @@ export const NOT_A_CUT = "The fee is not a cut of money stopped. Stopping more d
 export const PROMISE =
   `${BRAND} does not claim fraud is gone. It holds a payment until someone who did not request it has seen the work, and the vendor is not tied to staff.`;
 
+// What is true for a large group. It does not say a balance sheet is safe.
+export const SCALE = [
+  "A very large company is not protected by installing this app. Its bank, its own ledger and its auditors stay. This door sits in front of the payment, on the paper those systems do not see.",
+  "A. One gate, for two weeks. The owner opens the next gate. An officer cannot.",
+  "B. The bank pays a bill only when this door has released it. Today that is a rule for the person who sends the payment. This build does not plug into the bank.",
+  "C. Every site uses the same door, and the owner sees one list in the morning. A second company is its own book. Joining books is work, not a switch.",
+  "The owner does not lose a kobo on a bill this door released without a sentence he can read. A kobo paid outside this door is outside this promise. A false count, a price he himself approves, or the house device together with the code and the phone, can still move money.",
+];
+
 export function offerLine(customer: Customer, sites: number, companies: number, volume: Volume, billing: Billing = "year"): string {
   const plan = BILLING.find((item) => item.id === billing) ?? BILLING[0];
   const kind = CUSTOMERS.find((item) => item.id === customer) ?? CUSTOMERS[0];

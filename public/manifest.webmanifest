@@ -1,8 +1,12 @@
 {
   "name": "Oasward",
   "short_name": "Oasward",
+  "description": "Hold a company payment until a second person has seen the work. This app does not move money.",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#f4f1ea",
-  "theme_color": "#f4f1ea"
+  "theme_color": "#f4f1ea",
+  "categories": ["business"],
+  "lang": "en"
 }

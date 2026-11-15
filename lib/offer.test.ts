@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CUSTOMERS, NOT_A_CUT, PROMISE, offerLine } from "./offer";
+import { CUSTOMERS, NOT_A_CUT, PROMISE, SCALE, offerLine } from "./offer";
 
 test("the fee is never a cut of money stopped", () => {
   const line = offerLine("oil", 2, 1, "over");
@@ -17,6 +17,10 @@ test("four buyers, and the promise does not say fraud is gone for good", () => {
   );
   assert.equal(PROMISE.includes("eliminat"), false);
   assert.match(PROMISE, /does not claim fraud is gone/);
+  assert.equal(SCALE.some((line) => /fraud is gone|balance sheet is safe|plug into the bank/.test(line) && /does not|not plug|not protected/.test(line)), true);
+  assert.equal(SCALE.some((line) => line.startsWith("A.")), true);
+  assert.equal(SCALE.some((line) => line.startsWith("B.")), true);
+  assert.equal(SCALE.some((line) => line.startsWith("C.")), true);
 });
 
 test("the offer can be paid every month or every year, and neither is a cut", () => {

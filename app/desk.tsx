@@ -1129,10 +1129,9 @@ export default function Desk() {
     <main className="shell">
       <HideMoney on={ledger.role === "counter"} />
       <header className="top">
-        <div>
+        <div className="brand">
           <h1 className="mark">{BRAND}</h1>
           <p className="eyebrow">{offline ? `On this device · no signal · ${companyName}` : ownBills > 0 ? companyName : `Practice bills · ${companyName}`}</p>
-          <p className="seat-copy">This book does not move money. The bank still pays. {BRAND} has no outside security certificate yet.</p>
         </div>
         <div className="seat">
           <p className="eyebrow">{person.name}</p>
@@ -1140,6 +1139,7 @@ export default function Desk() {
             Leave
           </button>
         </div>
+        <p className="fine">This book does not move money. The bank still pays. {BRAND} has no outside security certificate yet.</p>
       </header>
 
       <section className="hero">

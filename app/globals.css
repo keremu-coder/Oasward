@@ -39,6 +39,7 @@ a { color: inherit; }
 
 .top {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   gap: 16px;
   align-items: flex-end;
@@ -59,7 +60,8 @@ a { color: inherit; }
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
-.seat { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.seat { display: flex; flex-direction: column; gap: 6px; flex: 0 0 auto; }
+.top > div:first-child { flex: 1 1 13rem; min-width: 0; }
 .seat label { font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-soft); }
 .seat select {
   background: white;
@@ -98,6 +100,8 @@ a { color: inherit; }
   padding: 8px 14px;
   white-space: nowrap;
 }
+/* Buttons with a sentence on them wrap inside the screen. Only the scrolling rows keep one line. */
+.actions button, .ghost { white-space: normal; max-width: 100%; text-align: center; line-height: 1.3; }
 .nav button[aria-current="page"], .chips button[aria-pressed="true"], .line-row button[aria-pressed="true"] {
   background: var(--ink);
   color: var(--paper);

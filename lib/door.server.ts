@@ -10,7 +10,7 @@ import {
   verifyRegistrationResponse,
 } from "@simplewebauthn/server";
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simplewebauthn/server";
-import { authorChange, initialLedger, todayStamp, useCompanyBooks, type Ledger, type Payment, type Role, type Vendor } from "./ledger";
+import { authorChange, bindCompany, initialLedger, todayStamp, type Ledger, type Payment, type Role, type Vendor } from "./ledger";
 import { sealTrail, trailBroken } from "./chain";
 import { codeOk, codeProblem, hashSecretCode, isHashed } from "./codehash";
 import { exclusive } from "./exclusive";
@@ -217,10 +217,11 @@ export type CompanyBook = {
   seats: Record<string, string>;
   vendors: Vendor[];
   payments: Payment[];
+  live: boolean;
 };
 
 export function emptyCompany(): CompanyBook {
-  return { name: "Bonny Reach Energy", seats: {}, vendors: [], payments: [] };
+  return { name: "Bonny Reach Energy", seats: {}, vendors: [], payments: [], live: false };
 }
 
 function asCompany(value: unknown): CompanyBook {
@@ -239,22 +240,28 @@ function asCompany(value: unknown): CompanyBook {
     seats,
     vendors: Array.isArray(raw.vendors) ? raw.vendors : [],
     payments: Array.isArray(raw.payments) ? raw.payments : [],
+    live: raw.live === true,
   };
 }
 
 export async function readCompany(): Promise<CompanyBook> {
   const raw = await store().get(COMPANY);
-  if (raw === null) return emptyCompany();
+  if (raw === null) return opened(emptyCompany());
   assertSealed(raw);
-  if (!raw.startsWith("v1.")) return asCompany(JSON.parse(raw));
+  if (!raw.startsWith("v1.")) return opened(asCompany(JSON.parse(raw)));
   const plain = openBox(raw, await dataKey());
   if (!plain) throw new Error("The record key does not open this file. Nothing was replaced.");
-  return asCompany(JSON.parse(plain));
+  return opened(asCompany(JSON.parse(plain)));
+}
+
+function opened(book: CompanyBook): CompanyBook {
+  bindCompany(book);
+  return book;
 }
 
 export async function writeCompany(book: CompanyBook): Promise<void> {
   await writeSealed(COMPANY, book);
-  useCompanyBooks(book.vendors, book.payments);
+  bindCompany(book);
 }
 
 /** Strict (default): the device must check a face or fingerprint. Set MAVREN_DEVICE_CHECK=relaxed for older phones that cannot. */
@@ -265,11 +272,10 @@ function strictDevice(): boolean {
 export async function doorState() {
   const codes = await readCodes();
   const company = await readCompany();
-  useCompanyBooks(company.vendors, company.payments);
   return {
     people: DOOR.map((person) => ({ id: person.id, name: company.seats[person.id] || person.name, hasCode: Boolean(codes[person.id]), role: person.role })),
     needsOwnerCode: !codes.owner,
-    company: { name: company.name, seats: company.seats, ownBills: company.payments.length },
+    company: { name: company.name, seats: company.seats, ownBills: company.payments.length, live: company.live },
   };
 }
 

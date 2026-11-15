@@ -46,7 +46,7 @@ import {
   statusOf,
   todayStamp,
   totals,
-  useCompanyBooks,
+  bindCompany,
   vendorById,
   vendorSignals,
   departmentOf,
@@ -119,8 +119,12 @@ export default function Desk() {
   const [volume, setVolume] = useState<Volume>("over");
   const [billing, setBilling] = useState<Billing>("year");
   const [offline, setOffline] = useState(false);
-  const [companyName, setCompanyName] = useState("Bonny Reach Energy");
+  const [companyName, setCompanyName] = useState("");
   const [ownBills, setOwnBills] = useState(0);
+  const [live, setLive] = useState(false);
+  const [tour, setTour] = useState(false);
+  const [trade, setTrade] = useState("trade");
+  const [startLine, setStartLine] = useState(50_000_000);
   const [booksTick, setBooksTick] = useState(0);
   const [yardName, setYardName] = useState("");
   const [billVendor, setBillVendor] = useState("");
@@ -212,9 +216,12 @@ export default function Desk() {
 
   function rememberCompany(company: YardCompany | null | undefined) {
     if (!company) return;
-    useCompanyBooks(company.vendors || [], company.payments || []);
-    if (company.name) setCompanyName(company.name);
+    bindCompany(company);
+    if (company.name && company.name !== "Bonny Reach Energy") setCompanyName(company.name);
+    else if (company.live) setCompanyName(company.name || "");
     setOwnBills(company.payments?.length || company.ownBills || 0);
+    setLive(company.live === true);
+    if (company.live) setTour(false);
     setBooksTick((n) => n + 1);
   }
 
@@ -224,6 +231,7 @@ export default function Desk() {
       seats: { ...(company?.seats || {}), ...(body.seats || {}) },
       vendors: [...(company?.vendors || [])],
       payments: [...(company?.payments || [])],
+      live: company?.live === true || body.live === true,
     };
     if (body.bill) {
       const id = (globalThis.crypto?.randomUUID?.() || String(Date.now())).replace(/-/g, "").slice(0, 8);
@@ -919,6 +927,48 @@ export default function Desk() {
     }
   }
 
+  async function startCompany(event: FormEvent) {
+    event.preventDefault();
+    const name = yardName.trim();
+    const finance = (seatNames.amaka || "").trim();
+    const procurement = (seatNames.chinedu || "").trim();
+    const counter = (seatNames.ibrahim || seatNames.fatima || "").trim();
+    if (name.length < 2 || name === "Bonny Reach Energy") {
+      setNotice("Write your company's name. Not the practice name.");
+      return;
+    }
+    if (finance.length < 2 || procurement.length < 2 || counter.length < 2) {
+      setNotice("Name finance, procurement, and at least one person who counts at the gate.");
+      return;
+    }
+    const seats: Record<string, string> = {};
+    for (const item of people) {
+      const typed = (seatNames[item.id] || "").trim();
+      if (typed) seats[item.id] = typed.slice(0, 60);
+    }
+    const body = { name, seats, live: true, industry: trade, line: startLine };
+    try {
+      const res = await fetch("/api/company", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+        signal: within(8000),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setNotice(data.error ?? "The company was not opened.");
+        return;
+      }
+      rememberCompany(data.company);
+      applyNames({ seats });
+      if (data.ledger) setLedger(data.ledger);
+      setNotice(`${name} is open. File the next bill here before anyone tells the bank to pay. A bill that never enters this door is not watched.`);
+      setView("centre");
+    } catch {
+      setNotice("No signal. Open the company when this phone is online. The practice book is not a company.");
+    }
+  }
+
   async function saveCompany(event: FormEvent) {
     event.preventDefault();
     const amount = Number(billAmount.replace(/[^\d]/g, ""));
@@ -1126,7 +1176,7 @@ export default function Desk() {
                 Begin setup
               </button>
             </div>
-            <p className="fine-print">Staff are added after this. They do not need smartphones or internet to be protected.</p>
+            <p className="fine-print">After this, you open your own company. The practice bills are a tour. They are not a business, and they stop the moment your company starts. Staff are added after this.</p>
           </section>
         ) : (
         <form
@@ -1297,7 +1347,7 @@ export default function Desk() {
       <header className="top">
         <div className="brand">
           <h1 className="mark">{BRAND}</h1>
-          <p className="eyebrow">{offline ? `On this device · no signal · ${companyName}` : ownBills > 0 ? companyName : `Practice bills · ${companyName}`}</p>
+          <p className="eyebrow">{offline ? `On this device · no signal · ${companyName || "this yard"}` : live ? companyName : tour ? "Practice company · not yours" : "Your company is not open yet"}</p>
         </div>
         <div className="seat">
           <p className="eyebrow">{person.name}</p>
@@ -1333,6 +1383,57 @@ export default function Desk() {
       </section>
       )}
 
+      {ledger.role === "chairman" && !live && !tour ? (
+        <form className="locks" onSubmit={(event) => void startCompany(event)}>
+          <h2 className="step-title">Open your company</h2>
+          <p>What you have been looking at is a practice company. It is not a business, and it does not protect anyone. Opening yours takes the practice bills off the book. From then on, Oasward watches only what your people file here.</p>
+          <ol className="path">
+            <li><b>1</b><span><strong>Name the company and the chairs.</strong>Finance can release a junior bill. Procurement can ask. A gate counter counts what arrived. The owner is the only one who can pay an officer’s bill.</span></li>
+            <li><b>2</b><span><strong>Every request is typed here first.</strong>Before anyone tells the bank to pay. A payment that never enters this door is not watched, and can still leave.</span></li>
+            <li><b>3</b><span><strong>The rules hold the bill.</strong>One person cannot ask and pay. Goods that were not counted do not get paid. A vendor tied to staff stays frozen. A split or a jumped price waits for you.</span></li>
+            <li><b>4</b><span><strong>You open Centre.</strong>You press Pay or No. The bank still sends the money. Oasward does not.</span></li>
+          </ol>
+          <input className="counter" value={yardName} onChange={(event) => setYardName(event.target.value)} placeholder="Company name" aria-label="Company name" />
+          <label className="field">
+            What the company does
+            <select value={trade} onChange={(event) => setTrade(event.target.value)} aria-label="Industry">
+              {INDUSTRIES.map((item) => (
+                <option key={item.id} value={item.id}>{item.name}</option>
+              ))}
+            </select>
+          </label>
+          <div className="chips">
+            {LINES.map((line) => (
+              <button key={line} type="button" aria-pressed={startLine === line} onClick={() => setStartLine(line)}>
+                Owner line {naira(line)}
+              </button>
+            ))}
+          </div>
+          {([
+            ["amaka", "Finance, the person who may release a junior bill"],
+            ["chinedu", "Procurement, the person who asks"],
+            ["tunde", "Site, optional"],
+            ["ibrahim", "Gate counter"],
+            ["fatima", "Second gate counter, optional"],
+          ] as const).map(([id, label]) => (
+            <input key={id} className="counter" value={seatNames[id] ?? ""} onChange={(event) => setSeatNames((current) => ({ ...current, [id]: event.target.value }))} placeholder={label} aria-label={label} />
+          ))}
+          <button type="submit" className="primary">Start this company</button>
+          <button type="button" onClick={() => setTour(true)}>Look at a practice company first</button>
+          <p className="muted">One Oasward install is one company. A second company is a separate install, with its own key. This door does not connect to a bank.</p>
+        </form>
+      ) : (
+      <>
+      {!live ? (
+        <p className="notice">
+          Practice. These bills belong to nobody. Nothing here is your company.
+          {ledger.role === "chairman" ? (
+            <button type="button" onClick={() => setTour(false)}>Open my company</button>
+          ) : (
+            " The owner has not started the company yet."
+          )}
+        </p>
+      ) : null}
       <nav className="nav" aria-label="Sections">
         {(ledger.role === "chairman"
           ? ([
@@ -1361,7 +1462,7 @@ export default function Desk() {
 
       {view === "yard" && ledger.role === "chairman" ? (
         <form className="actions" onSubmit={(event) => void saveCompany(event)}>
-          <p>This is how a company starts using {BRAND}. Write your company name and the real names of the people in each chair. The practice bills stay, so a new team can see the rules. Add your own vendor when you are ready. Open {BRAND} once while you have signal. After that the yard works with no internet, including a new bill, and the book syncs when the signal comes back. The face check proves the device, not a person. There is no outside certificate, and this does not connect to a bank.</p>
+          <p>{live ? "File the next bill before anyone tells the bank to pay. Write who asked, the vendor, and the invoice. A gate counter still has to count what arrived. With no signal the bill stays on this phone and syncs later. Do not release it until it has synced. This does not connect to a bank." : "This is the practice book. A bill you add here is not your company. Start the company first if this is the real one."}</p>
           <input className="counter" value={yardName} onChange={(event) => setYardName(event.target.value)} placeholder="Company name" aria-label="Company name" />
           {people.map((item) => (
             <input
@@ -1503,6 +1604,8 @@ export default function Desk() {
       {view === "offer" && ledger.role === "chairman" ? (
         <OfferView buyer={buyer} sites={sites} companies={companies} volume={volume} billing={billing} onBilling={setBilling} onBuyer={setBuyer} onSites={setSites} onCompanies={setCompanies} onVolume={setVolume} />
       ) : null}
+      </>
+      )}
       <LegalLinks />
     </main>
   );

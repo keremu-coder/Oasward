@@ -1,7 +1,8 @@
 import { randomBytes } from "crypto";
-import { DOOR, openSeal, readCompany, readCookie, refuseCrossSite, writeCompany, type CompanyBook } from "@/lib/door.server";
+import { DOOR, openSeal, readCompany, readCookie, refuseCrossSite, writeCompany, writeLedger, type CompanyBook } from "@/lib/door.server";
 import { exclusive } from "@/lib/exclusive";
-import { todayStamp, type Payment, type Vendor } from "@/lib/ledger";
+import { companyLedger, todayStamp, type Payment, type Vendor } from "@/lib/ledger";
+import { sealTrail } from "@/lib/chain";
 import { serial } from "@/lib/store";
 
 function clean(value: unknown, max: number): string {
@@ -40,6 +41,9 @@ export const POST = serial(async (request: Request) => {
       invoice?: string;
       needsField?: boolean;
     };
+    live?: boolean;
+    industry?: string;
+    line?: number;
   } | null;
   if (!body) return Response.json({ error: "Nothing was sent." }, { status: 400 });
 
@@ -59,11 +63,20 @@ export const POST = serial(async (request: Request) => {
         book.vendors = added.ok.vendors;
         book.payments = added.ok.payments;
       }
+      let ledger = null;
+      if (body.live === true && !book.live) {
+        if (!book.name || book.name === "Bonny Reach Energy") return { error: "Write your company's name. The practice name is not a company." };
+        book.live = true;
+        const opened = companyLedger(book.name, Number(body.line), String(body.industry ?? ""));
+        opened.audit = sealTrail(opened.audit);
+        await writeLedger(opened);
+        ledger = opened;
+      }
       await writeCompany(book);
-      return book;
+      return { book, ledger };
     });
     if ("error" in company) return Response.json({ error: company.error }, { status: 400 });
-    return Response.json({ company });
+    return Response.json({ company: company.book, ledger: company.ledger });
   } catch (error) {
     const message = error instanceof Error ? error.message : "The record did not open.";
     if (message.startsWith("The record")) return Response.json({ error: message }, { status: 503 });

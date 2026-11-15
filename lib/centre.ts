@@ -5,6 +5,7 @@ import {
   flagsFor,
   goodsOf,
   hasRealCount,
+  isLiveBook,
   listedPayments,
   listedVendors,
   naira,
@@ -166,7 +167,8 @@ export type InsiderRow = {
 };
 
 export function insiderRows(ledger: Ledger): InsiderRow[] {
-  const names = new Set<string>([...OFFICERS.map((officer) => officer.name), ...listedPayments().map((payment) => payment.requestedBy)]);
+  const seeded = isLiveBook() ? [] : OFFICERS.map((officer) => officer.name);
+  const names = new Set<string>([...seeded, ...listedPayments().map((payment) => payment.requestedBy)]);
   return [...names]
     .map((name) => {
       const seat = OFFICERS.find((officer) => officer.name === name)?.seat ?? "Staff";

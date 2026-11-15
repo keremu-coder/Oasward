@@ -126,6 +126,7 @@ export const OFFICERS: { name: string; seat: string }[] = [
 ];
 
 export function isOfficer(name: string): boolean {
+  if (liveBook) return liveOfficerNames.includes(name);
   return OFFICERS.some((officer) => officer.name === name);
 }
 
@@ -135,6 +136,7 @@ export const COUNTERS: { name: string; seat: string }[] = [
 ];
 
 export function isCounter(name: string): boolean {
+  if (liveBook) return liveCounterNames.includes(name);
   return COUNTERS.some((counter) => counter.name === name);
 }
 
@@ -957,6 +959,34 @@ export function initialLedger(): Ledger {
   };
 }
 
+/** A company that has just started. No practice bills, no practice history. */
+export function companyLedger(name: string, line: number, industry: string): Ledger {
+  const at = todayStamp();
+  const trade = INDUSTRIES.some((item) => item.id === industry) ? industry : "trade";
+  const ceiling = LINES.includes(line as (typeof LINES)[number]) ? line : LINES[1];
+  return {
+    role: "chairman",
+    line: ceiling,
+    released: {},
+    rejected: {},
+    proofs: {},
+    reports: [],
+    audit: [
+      {
+        id: `open-${at}`,
+        at,
+        actor: "Chairman",
+        text: `${name} started. The practice bills are not this company. A bill is watched only after someone files it here. The bank still pays.`,
+        tone: "ok",
+      },
+    ],
+    kin: {},
+    industry: trade,
+    rollout: 0,
+    frozen: false,
+  };
+}
+
 export function nairaFull(n: number): string {
   const sign = n < 0 ? "-" : "";
   const body = Math.round(Math.abs(n))
@@ -983,18 +1013,49 @@ function trim(x: number): string {
 
 const addedVendors: Vendor[] = [];
 const addedPayments: Payment[] = [];
+let liveBook = false;
+const liveOfficerNames: string[] = [];
+const liveCounterNames: string[] = [];
 
-/** Company bills sit beside the practice bills. An empty list leaves the practice book unchanged. */
-export function useCompanyBooks(vendors: Vendor[], payments: Payment[]) {
+export function isLiveBook(): boolean {
+  return liveBook;
+}
+
+/** Practice bills stay in the tour. A company that has started sees only its own bills, even when there are none yet. */
+export function useCompanyBooks(vendors: Vendor[], payments: Payment[], live = false) {
+  liveBook = live;
   addedVendors.splice(0, addedVendors.length, ...vendors);
   addedPayments.splice(0, addedPayments.length, ...payments);
+  if (!live) {
+    liveOfficerNames.splice(0, liveOfficerNames.length);
+    liveCounterNames.splice(0, liveCounterNames.length);
+  }
+}
+
+export function useLiveNames(officers: string[], counters: string[]) {
+  liveOfficerNames.splice(0, liveOfficerNames.length, ...officers.filter(Boolean));
+  liveCounterNames.splice(0, liveCounterNames.length, ...counters.filter(Boolean));
+}
+
+/** Loads one company into the rules. Seat ids match the door: finance, procurement, site, two counters. */
+export function bindCompany(book: { vendors?: Vendor[]; payments?: Payment[]; live?: boolean; seats?: Record<string, string> }) {
+  const live = book.live === true;
+  useCompanyBooks(book.vendors ?? [], book.payments ?? [], live);
+  if (!live) return;
+  const seats = book.seats ?? {};
+  useLiveNames(
+    [seats.amaka, seats.chinedu, seats.tunde].filter((name): name is string => Boolean(name)),
+    [seats.ibrahim, seats.fatima].filter((name): name is string => Boolean(name)),
+  );
 }
 
 export function listedVendors(): Vendor[] {
+  if (liveBook) return [...addedVendors];
   return addedVendors.length ? [...VENDORS, ...addedVendors] : VENDORS;
 }
 
 export function listedPayments(): Payment[] {
+  if (liveBook) return [...addedPayments];
   return addedPayments.length ? [...PAYMENTS, ...addedPayments] : PAYMENTS;
 }
 
@@ -1022,11 +1083,15 @@ function namesMatch(legal: string, account: string): boolean {
 
 export type Band = "blocked" | "watch" | "cleared";
 
+function kinOf(id: string, ledger?: Ledger): string | undefined {
+  return ledger?.kin?.[id] || (liveBook ? undefined : KIN[id]);
+}
+
 export function vendorSignals(v: Vendor, ledger?: Ledger): { band: Band; lines: string[] } {
   const lines: string[] = [];
   let blocked = false;
   let watch = false;
-  const kin = ledger?.kin?.[v.id] || KIN[v.id];
+  const kin = kinOf(v.id, ledger);
   if (kin) {
     lines.push(kin);
     blocked = true;
@@ -1389,7 +1454,7 @@ export type SupplierCheck = { name: string; passed: boolean; detail: string };
 
 /** The same facts as the vendor band, listed one check at a time. */
 export function supplierChecks(v: Vendor, ledger?: Ledger): { band: Band; checks: SupplierCheck[] } {
-  const kin = ledger?.kin?.[v.id] || KIN[v.id];
+  const kin = kinOf(v.id, ledger);
   const twins = listedVendors().filter((o) => o.id !== v.id && o.accountNumber === v.accountNumber);
   const named = namesMatch(v.name, v.accountName);
   const checks: SupplierCheck[] = [
@@ -1637,17 +1702,19 @@ export function addKin(ledger: Ledger, vendorId: string, sentence: string): { ok
   const text = sentence.trim();
   if (text.length < 12) return { error: "Write who this company belongs to. A short note is not a record." };
   if (!listedVendors().some((vendor) => vendor.id === vendorId)) return { error: "That company is not on the list." };
-  if (KIN[vendorId] || ledger.kin[vendorId]) return { error: "This company is already on the family list." };
+  if ((!liveBook && KIN[vendorId]) || ledger.kin[vendorId]) return { error: "This company is already on the family list." };
   return { ok: { ...ledger, kin: { ...ledger.kin, [vendorId]: text } } };
 }
 
 export function familyLines(ledger: Ledger): { id: string; name: string; line: string }[] {
-  const ids = new Set([...Object.keys(KIN), ...Object.keys(ledger.kin)]);
-  return [...ids].map((id) => ({
-    id,
-    name: vendorById(id).name,
-    line: ledger.kin[id] || KIN[id],
-  }));
+  const ids = new Set<string>([...Object.keys(ledger.kin), ...(liveBook ? [] : Object.keys(KIN))]);
+  const rows: { id: string; name: string; line: string }[] = [];
+  for (const id of ids) {
+    const vendor = listedVendors().find((item) => item.id === id);
+    if (!vendor) continue;
+    rows.push({ id, name: vendor.name, line: ledger.kin[id] || KIN[id] || "" });
+  }
+  return rows;
 }
 
 export function roleById(id: Role) {

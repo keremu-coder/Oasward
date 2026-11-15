@@ -443,3 +443,14 @@ textarea { min-height: 96px; resize: vertical; margin: 8px 0; }
   transition: transform 120ms ease, background-color 160ms ease;
 }
 .theme:active { transform: scale(0.96); }
+
+/* Onboarding */
+.rise { animation: rise 0.45s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+@keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .rise { animation: none; } }
+.path { list-style: none; margin: 4px 0 20px; padding: 0; display: grid; gap: 14px; }
+.path li { display: grid; grid-template-columns: 34px 1fr; gap: 12px; align-items: start; }
+.path b { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-size: 15px; }
+.path span { color: var(--soft); line-height: 1.45; font-size: 14px; }
+.path strong { display: block; color: var(--ink); font-size: 16px; margin-bottom: 2px; }
+.fine-print { margin: 14px 0 0; color: var(--faint); font-size: 13px; line-height: 1.45; }

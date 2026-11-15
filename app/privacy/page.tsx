@@ -1,0 +1,28 @@
+import Link from "next/link";
+import { BRAND, SUPPORT_EMAIL } from "@/lib/brand";
+import { LegalLinks } from "../legal";
+
+export const metadata = {
+  title: `Privacy | ${BRAND}`,
+  description: "What Oasward collects, who sees it, and how a seat is deleted.",
+};
+
+export default function Privacy() {
+  return (
+    <main className="paper-page">
+      <p className="mark">{BRAND}</p>
+      <Link href="/" className="back">Back to the book</Link>
+      <h1>Privacy</h1>
+      <p className="muted">Last updated: 15 November 2026. The operator is the same operator as AmaNaija.</p>
+      <p><strong>What this is.</strong> {BRAND} is a payment-control book for a company. It does not hold money, it does not take a card, and it does not pay a vendor. The company's bank still pays.</p>
+      <p><strong>What we collect.</strong> The name a company types for a chair. A sign-in code, stored only as a salted hash. The authenticator secret that makes the six numbers, and the spare codes, stored sealed. The public key of a device the owner registers. {BRAND} does not keep a face image and does not match a face to an identity card. Bills the company types: vendor, amount, purpose, who asked, site, invoice. A sign-in cookie. The host may keep a basic technical log, such as an IP address, to run the service.</p>
+      <p><strong>What we do not collect.</strong> Card numbers, bank passwords, a precise location, contacts, photos, or a copy of an identity card. The app does not ask the phone for location, camera, microphone, or payment.</p>
+      <p><strong>Why.</strong> To know which chair is signed in, to stop one person raising a bill and paying it, and to keep a record that cannot be quietly rewritten.</p>
+      <p><strong>Who we share it with.</strong> We do not sell personal data. The sealed book is stored with our database provider (Supabase) and the app is hosted by Vercel, the same kinds of providers AmaNaija uses. People at the company see only the chair they hold. A witness note stores no name, and only the owner can read it. We share data if the law requires it.</p>
+      <p><strong>How long.</strong> The code, the phone key, the device key and the name on that chair are deleted when that person deletes the seat. The payment decisions stay in the sealed record, because a decision cannot be wiped from this door. The owner can also erase the company names and bills they typed. Closing a whole book is asked for through support.</p>
+      <p><strong>Children.</strong> {BRAND} is a business tool. It is not for anyone under 18, and it is not designed for children.</p>
+      <p><strong>Your rights.</strong> Under the Nigeria Data Protection Act you can ask to see, correct or delete your personal data. Delete the seat in the app, or email <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>. We reply within 2 working days. Some of the payment record may remain, as this page says.</p>
+      <LegalLinks />
+    </main>
+  );
+}

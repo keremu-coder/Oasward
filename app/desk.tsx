@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { BRAND } from "@/lib/brand";
+import { LegalLinks } from "./legal";
 import { startAuthentication, startRegistration } from "@simplewebauthn/browser";
 import {
   DEPARTMENTS,
@@ -52,7 +53,7 @@ import {
   type Payment,
   type Vendor,
 } from "@/lib/ledger";
-import { BILLING, CUSTOMERS, MOVES, NOT_A_CUT, PROMISE, VOLUME, offerLine, type Billing, type Customer, type Volume } from "@/lib/offer";
+import { BILLING, CUSTOMERS, MOVES, NOT_A_CUT, PROMISE, SCALE, VOLUME, offerLine, type Billing, type Customer, type Volume } from "@/lib/offer";
 import { clearYard, loadYard, saveYard, type CompanyDraft, type YardCompany } from "@/lib/yard";
 
 type View = "today" | "departments" | "desk" | "channel" | "holds" | "vendors" | "record" | "offer" | "yard";
@@ -964,6 +965,7 @@ export default function Desk() {
           ) : null}
           {notice ? <p className="notice">{notice}</p> : null}
         </form>
+        <LegalLinks />
       </main>
     );
   }
@@ -984,6 +986,7 @@ export default function Desk() {
           <button type="button" onClick={() => void leave()}>
             Leave
           </button>
+          <a href="/delete-account">Delete this seat</a>
         </div>
       </header>
 
@@ -1160,6 +1163,7 @@ export default function Desk() {
       {view === "offer" && ledger.role === "chairman" ? (
         <OfferView buyer={buyer} sites={sites} companies={companies} volume={volume} billing={billing} onBilling={setBilling} onBuyer={setBuyer} onSites={setSites} onCompanies={setCompanies} onVolume={setVolume} />
       ) : null}
+      <LegalLinks />
     </main>
   );
 }
@@ -1735,6 +1739,13 @@ function OfferView({
         ))}
       </ol>
       <p className="muted">{NOT_A_CUT} Workers are not charged. The record of payments is not for sale.</p>
+      <p className="seat-copy">The price on this screen is a guide for a contract. This app does not take a card, and it does not sell a subscription inside Apple or Samsung.</p>
+      <div className="section-title">
+        <h3>A company with many sites</h3>
+      </div>
+      {SCALE.map((line) => (
+        <p key={line} className="seat-copy">{line}</p>
+      ))}
     </>
   );
 }

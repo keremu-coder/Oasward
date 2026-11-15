@@ -377,6 +377,72 @@ export async function giveCode(request: Request, id: string, code: string): Prom
   return { ok: true };
 }
 
+/**
+ * Removes the signed-in person's own sign-in. The code, the phone key, the house device
+ * and the name on that chair go. The payment record stays, so a decision cannot disappear.
+ * Only the owner can also clear the company names and bills they typed.
+ */
+export async function eraseAccount(
+  request: Request,
+  word: string,
+  book: boolean,
+): Promise<{ error: string; status: number } | { ok: true; kept: string; cookies: string[] }> {
+  const person = openSeal(readCookie(request));
+  if (!person) return { error: "Sign in on this device, then delete the seat.", status: 401 };
+  if (word.trim().toUpperCase() !== "DELETE") return { error: "Type DELETE to confirm.", status: 400 };
+  if (book && person.role !== "chairman") return { error: "Only the owner can erase the company copy.", status: 403 };
+  await exclusive(`erase:${person.id}`, async () => {
+    const codes = await readCodes();
+    if (codes[person.id]) {
+      delete codes[person.id];
+      await writeCodes(codes);
+    }
+    const factors = await readFactors();
+    if (factors[person.id]) {
+      delete factors[person.id];
+      await writeFactors(factors);
+    }
+    const keys = await readKeys();
+    const left = keys.filter((key) => key.person !== person.id);
+    if (left.length !== keys.length) await writeKeys(left);
+    const strikes = await readSealed<StrikeBook>(STRIKES, {});
+    let changed = false;
+    for (const key of Object.keys(strikes)) {
+      if (key.endsWith(`:${person.id}`)) {
+        delete strikes[key];
+        changed = true;
+      }
+    }
+    if (changed) await writeSealed(STRIKES, strikes);
+    const company = await readCompany();
+    if (book) {
+      await writeCompany(emptyCompany());
+    } else if (company.seats[person.id]) {
+      const seats = { ...company.seats };
+      delete seats[person.id];
+      await writeCompany({ ...company, seats });
+    }
+  });
+  try {
+    await exclusive("ledger", async () => {
+      const ledger = await readLedger();
+      const at = todayStamp();
+      const text = book
+        ? "The owner deleted the owner seat and the company copy. Sign-in for that seat is gone. The record of decisions stays."
+        : "A person deleted their own seat. The code, the phone key and the device for that seat are gone. The company's payment record stays.";
+      const entry = { id: `door-${at}-${ledger.audit.length}`, at, actor: BRAND, text, tone: "alert" as const };
+      await writeLedger({ ...ledger, audit: sealTrail([entry, ...ledger.audit]) });
+    });
+  } catch {
+    // The seat is already gone. A book that will not open is not a reason to keep the code.
+  }
+  return {
+    ok: true,
+    kept: "Sign-in for this seat is gone. The payment record stays, because a decision cannot be wiped from this door.",
+    cookies: clearedCookies(),
+  };
+}
+
 /** Stores a code as a salted hash. Two saves at once cannot undo each other. */
 async function saveCode(id: string, code: string): Promise<void> {
   const hashed = hashSecretCode(code);

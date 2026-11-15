@@ -1385,6 +1385,43 @@ export function maskAccount(n: string, role: Role): string {
   return `•••• ${n.slice(-4)}`;
 }
 
+export type SupplierCheck = { name: string; passed: boolean; detail: string };
+
+/** The same facts as the vendor band, listed one check at a time. */
+export function supplierChecks(v: Vendor, ledger?: Ledger): { band: Band; checks: SupplierCheck[] } {
+  const kin = ledger?.kin?.[v.id] || KIN[v.id];
+  const twins = listedVendors().filter((o) => o.id !== v.id && o.accountNumber === v.accountNumber);
+  const named = namesMatch(v.name, v.accountName);
+  const checks: SupplierCheck[] = [
+    {
+      name: "Not tied to staff",
+      passed: !kin,
+      detail: kin || "No director on this company matches a staff family.",
+    },
+    {
+      name: "Its own bank account",
+      passed: twins.length === 0,
+      detail: twins.length ? `Same ${v.bank} account as ${twins.map((t) => t.name).join(", ")}.` : "No other vendor is paid into this account.",
+    },
+    {
+      name: "Not a shelf company",
+      passed: !v.shelf,
+      detail: v.shelf ? `Incorporated ${v.incorporated}. First invoice ${v.firstPaid}.` : "The company was not opened and invoiced in the same short window.",
+    },
+    {
+      name: "The account is the company",
+      passed: named,
+      detail: named ? "The bank account name matches the company." : `The bank account is in the name of ${v.accountName}, not the company.`,
+    },
+    {
+      name: "TIN matches",
+      passed: v.tinValid,
+      detail: v.tinValid ? "The TIN matches a tax record." : "The TIN does not match a tax record.",
+    },
+  ];
+  return { band: vendorSignals(v, ledger).band, checks };
+}
+
 export function bandLabel(band: Band): string {
   if (band === "blocked") return "Frozen";
   if (band === "watch") return "Will not clear";

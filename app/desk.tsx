@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, 
 import { BRAND } from "@/lib/brand";
 import { within } from "@/lib/within";
 import { LegalLinks } from "./legal";
+import { Centre } from "./centre";
 import { startAuthentication, startRegistration } from "@simplewebauthn/browser";
 import {
   DEPARTMENTS,
@@ -58,7 +59,7 @@ import { BILLING, CUSTOMERS, MOVES, NOT_A_CUT, PROMISE, SCALE, VOLUME, offerLine
 import { validPin } from "@/lib/devicelock";
 import { clearYard, deviceState, hasUnsent, isUnlocked, loadYard, lockYard, saveYard, setPin, syncOutbox, unlock, type CompanyDraft, type SyncOutcome, type YardCompany } from "@/lib/yard";
 
-type View = "today" | "departments" | "desk" | "channel" | "holds" | "vendors" | "record" | "offer" | "yard";
+type View = "centre" | "today" | "departments" | "desk" | "channel" | "holds" | "vendors" | "record" | "offer" | "yard";
 type Filter = "open" | "hard" | "proof" | "owner" | "ready" | "decided";
 
 function PasswordInput(props: InputHTMLAttributes<HTMLInputElement>) {
@@ -336,7 +337,7 @@ export default function Desk() {
       setLedger(book.ledger);
       rememberCompany(book.company);
       setOffline(false);
-      setView(door.person.role === "chairman" ? "today" : door.person.role === "witness" ? "record" : "holds");
+      setView(door.person.role === "chairman" ? "centre" : door.person.role === "witness" ? "record" : "holds");
       const kept = await loadYard();
       const pending = kept?.pendingCompany ?? [];
       await saveYard({
@@ -674,7 +675,7 @@ export default function Desk() {
     setLedger(data.ledger);
     setNotice("Sample ledger restored.");
     setOpenId(null);
-    setView("today");
+    setView("centre");
   }
 
   async function claim(event: FormEvent) {
@@ -786,7 +787,7 @@ export default function Desk() {
     setSetup(null);
     setStep("code");
     setNotice(null);
-    setView(data.person.role === "chairman" ? "today" : data.person.role === "witness" ? "record" : "holds");
+    setView(data.person.role === "chairman" ? "centre" : data.person.role === "witness" ? "record" : "holds");
   }
 
   async function useFace() {
@@ -814,7 +815,7 @@ export default function Desk() {
       setLedger(book.ledger);
       setNotice(null);
       setStep("code");
-      setView("today");
+      setView(data.person.role === "chairman" ? "centre" : "holds");
     } catch (caught) {
       const why = caught instanceof Error ? `${caught.name}: ${caught.message}`.slice(0, 140) : "unknown";
       setNotice(`This phone could not confirm a face or fingerprint (${why}). ${opt.canSkip ? "You can continue without it for this demo." : "Use the office computer, or ask the installer to allow older phones."}`);
@@ -837,7 +838,7 @@ export default function Desk() {
     setLedger(book.ledger);
     setNotice(null);
     setStep("code");
-    setView("today");
+    setView(data.person.role === "chairman" ? "centre" : "holds");
   }
 
   async function copyText(text: string, label: string) {
@@ -1303,6 +1304,12 @@ export default function Desk() {
         <p className="fine">This book does not move money. The bank still pays. {BRAND} has no outside security certificate yet.</p>
       </header>
 
+      {ledger.frozen ? (
+        <p className="lock-banner" role="status">
+          Lockdown. Every payment is frozen. Nothing leaves until you lift it.
+        </p>
+      ) : null}
+
       <section className="hero">
         <p className="kicker">{ledger.role === "chairman" ? "Money that has not left" : ledger.role === "counter" ? "Your gate" : "Held until a second key"}</p>
         <h2>{ledger.role === "counter" ? "Count what arrives" : nairaFull(figures.held)}</h2>
@@ -1323,6 +1330,7 @@ export default function Desk() {
       <nav className="nav" aria-label="Sections">
         {(ledger.role === "chairman"
           ? ([
+              ["centre", "Centre"],
               ["today", "Today"],
               ["departments", "Departments"],
               ["holds", "Bills"],
@@ -1367,6 +1375,19 @@ export default function Desk() {
           <input className="counter" value={billSite} onChange={(event) => setBillSite(event.target.value)} placeholder="Site" aria-label="Site" />
           <button type="submit" className="primary">Save this company</button>
         </form>
+      ) : null}
+
+      {view === "centre" && ledger.role === "chairman" ? (
+        <Centre
+          ledger={ledger}
+          offline={offline}
+          company={companyName}
+          onOpen={(id) => {
+            setOpenId(id);
+            setView("holds");
+          }}
+          onFreeze={freeze}
+        />
       ) : null}
 
       {view === "today" ? (

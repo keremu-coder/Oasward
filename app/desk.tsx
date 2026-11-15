@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, 
 import { BRAND } from "@/lib/brand";
 import { within } from "@/lib/within";
 import { LegalLinks } from "./legal";
-import { Centre } from "./centre";
+import { Centre, BankPanel } from "./centre";
 import { startAuthentication, startRegistration } from "@simplewebauthn/browser";
 import {
   DEPARTMENTS,
@@ -59,7 +59,7 @@ import { BILLING, CUSTOMERS, MOVES, NOT_A_CUT, PROMISE, SCALE, VOLUME, offerLine
 import { validPin } from "@/lib/devicelock";
 import { clearYard, deviceState, hasUnsent, isUnlocked, loadYard, lockYard, saveYard, setPin, syncOutbox, unlock, type CompanyDraft, type SyncOutcome, type YardCompany } from "@/lib/yard";
 
-type View = "centre" | "today" | "departments" | "desk" | "channel" | "holds" | "vendors" | "record" | "offer" | "yard";
+type View = "centre" | "today" | "departments" | "desk" | "channel" | "holds" | "vendors" | "record" | "offer" | "yard" | "bank";
 type Filter = "open" | "hard" | "proof" | "owner" | "ready" | "decided";
 
 function PasswordInput(props: InputHTMLAttributes<HTMLInputElement>) {
@@ -125,6 +125,7 @@ export default function Desk() {
   const [tour, setTour] = useState(false);
   const [trade, setTrade] = useState("trade");
   const [startLine, setStartLine] = useState(50_000_000);
+  const [watchOn, setWatchOn] = useState(true);
   const [booksTick, setBooksTick] = useState(0);
   const [yardName, setYardName] = useState("");
   const [billVendor, setBillVendor] = useState("");
@@ -953,7 +954,7 @@ export default function Desk() {
       const typed = (seatNames[item.id] || "").trim();
       if (typed) seats[item.id] = typed.slice(0, 60);
     }
-    const body = { name, seats, live: true, industry: trade, line: startLine };
+    const body = { name, seats, live: true, industry: trade, line: startLine, watch: watchOn };
     try {
       const res = await fetch("/api/company", {
         method: "POST",
@@ -969,7 +970,7 @@ export default function Desk() {
       rememberCompany(data.company);
       applyNames({ seats });
       if (data.ledger) setLedger(data.ledger);
-      setNotice(`${name} is open. File the next bill here before anyone tells the bank to pay. A bill that never enters this door is not watched.`);
+      setNotice(watchOn ? `${name} is open. Account watch is on. A line that does not belong is flagged, and you call the bank.` : `${name} is open.`);
       setView("centre");
     } catch {
       setNotice("No signal. Open the company when this phone is online. The practice book is not a company.");
@@ -1398,7 +1399,7 @@ export default function Desk() {
         </p>
       ) : null}
 
-      {ledger.role === "chairman" && view === "centre" ? null : (
+      {ledger.role === "chairman" && (view === "centre" || (!live && !tour)) ? null : (
       <section className="hero">
         <p className="kicker">{ledger.role === "chairman" ? "Money that has not left" : ledger.role === "counter" ? "Your gate" : "Held until a second key"}</p>
         <h2>{ledger.role === "counter" ? "Count what arrives" : nairaFull(figures.held)}</h2>
@@ -1418,49 +1419,64 @@ export default function Desk() {
       )}
 
       {ledger.role === "chairman" && !live && !tour ? (
-        <form className="locks" onSubmit={(event) => void startCompany(event)}>
+        <form className="locks open-company" onSubmit={(event) => void startCompany(event)}>
           <h2 className="step-title">Open your company</h2>
-          <p>What you have been looking at is a practice company. It is not a business, and it does not protect anyone. Opening yours takes the practice bills off the book. From then on, Oasward watches only what your people file here.</p>
-          <ol className="path">
-            <li><b>1</b><span><strong>Name the company and the chairs.</strong>Finance can release a junior bill. Procurement can ask. A gate counter counts what arrived. The owner is the only one who can pay an officer’s bill.</span></li>
-            <li><b>2</b><span><strong>Every request is typed here first.</strong>Before anyone tells the bank to pay. A payment that never enters this door is not watched, and can still leave.</span></li>
-            <li><b>3</b><span><strong>The rules hold the bill.</strong>One person cannot ask and pay. Goods that were not counted do not get paid. A vendor tied to staff stays frozen. A split or a jumped price waits for you.</span></li>
-            <li><b>4</b><span><strong>You open Centre.</strong>You press Pay or No. The bank still sends the money. Oasward does not.</span></li>
-          </ol>
-          <input className="counter" value={yardName} onChange={(event) => setYardName(event.target.value)} placeholder="Company name" aria-label="Company name" />
+          <p className="seat-copy">One book for the payments. You see what left.</p>
           <label className="field">
-            What the company does
+            <span>Company</span>
+            <input className="counter" value={yardName} onChange={(event) => setYardName(event.target.value)} placeholder="Company name" aria-label="Company name" />
+          </label>
+          <label className="field">
+            <span>What it does</span>
             <select value={trade} onChange={(event) => setTrade(event.target.value)} aria-label="Industry">
               {INDUSTRIES.map((item) => (
                 <option key={item.id} value={item.id}>{item.name}</option>
               ))}
             </select>
           </label>
-          <div className="chips">
+          <div className="chips" aria-label="Owner line">
             {LINES.map((line) => (
               <button key={line} type="button" aria-pressed={startLine === line} onClick={() => setStartLine(line)}>
-                Owner line {naira(line)}
+                {naira(line)}
               </button>
             ))}
           </div>
-          {([
-            ["amaka", "Finance, the person who may release a junior bill"],
-            ["chinedu", "Procurement, the person who asks"],
-            ["tunde", "Site, optional"],
-            ["ibrahim", "Gate counter"],
-            ["fatima", "Second gate counter, optional"],
-          ] as const).map(([id, label]) => (
-            <input key={id} className="counter" value={seatNames[id] ?? ""} onChange={(event) => setSeatNames((current) => ({ ...current, [id]: event.target.value }))} placeholder={label} aria-label={label} />
-          ))}
+          <p className="fine-print">Above this line, only you release.</p>
+          <label className="field">
+            <span>Finance</span>
+            <input className="counter" value={seatNames.amaka ?? ""} onChange={(event) => setSeatNames((current) => ({ ...current, amaka: event.target.value }))} placeholder="Full name" aria-label="Finance" />
+          </label>
+          <p className="fine-print">Releases a junior bill. Cannot release their own.</p>
+          <label className="field">
+            <span>Procurement</span>
+            <input className="counter" value={seatNames.chinedu ?? ""} onChange={(event) => setSeatNames((current) => ({ ...current, chinedu: event.target.value }))} placeholder="Full name" aria-label="Procurement" />
+          </label>
+          <p className="fine-print">Asks for the bill. Does not pay it.</p>
+          <label className="field">
+            <span>Site</span>
+            <input className="counter" value={seatNames.tunde ?? ""} onChange={(event) => setSeatNames((current) => ({ ...current, tunde: event.target.value }))} placeholder="Optional" aria-label="Site" />
+          </label>
+          <label className="field">
+            <span>Gate counter</span>
+            <input className="counter" value={seatNames.ibrahim ?? ""} onChange={(event) => setSeatNames((current) => ({ ...current, ibrahim: event.target.value }))} placeholder="Full name" aria-label="Gate counter" />
+          </label>
+          <p className="fine-print">Counts what arrived. Does not pay.</p>
+          <label className="field">
+            <span>Second counter</span>
+            <input className="counter" value={seatNames.fatima ?? ""} onChange={(event) => setSeatNames((current) => ({ ...current, fatima: event.target.value }))} placeholder="Optional" aria-label="Second gate counter" />
+          </label>
+          <label className="check">
+            <input type="checkbox" checked={watchOn} onChange={(event) => setWatchOn(event.target.checked)} />
+            <span>Watch the account. Every line that comes back stays on your history. A line that does not belong is flagged, and you call the bank to stop it or recall it.</span>
+          </label>
           <button type="submit" className="primary">Start this company</button>
-          <button type="button" onClick={() => setTour(true)}>Look at a practice company first</button>
-          <p className="muted">One Oasward install is one company. A second company is a separate install, with its own key. This door does not connect to a bank.</p>
+          <button type="button" onClick={() => setTour(true)}>Practice first</button>
         </form>
       ) : (
       <>
       {!live ? (
         <p className="notice">
-          Practice. These bills belong to nobody. Nothing here is your company.
+          Practice company. The sample bills are not yours.
           {ledger.role === "chairman" ? (
             <button type="button" onClick={() => setTour(false)}>Open my company</button>
           ) : (
@@ -1479,12 +1495,20 @@ export default function Desk() {
               ["yard", "Your company"],
               ["offer", "Offer"],
             ] as const)
-          : ([
-              ["holds", "Bills"],
-              ["channel", "Channel"],
-              ["vendors", "Vendors"],
-              ["record", "Record"],
-            ] as const)
+          : ledger.role === "finance"
+            ? ([
+                ["holds", "Bills"],
+                ["bank", "Bank"],
+                ["channel", "Channel"],
+                ["vendors", "Vendors"],
+                ["record", "Record"],
+              ] as const)
+            : ([
+                ["holds", "Bills"],
+                ["channel", "Channel"],
+                ["vendors", "Vendors"],
+                ["record", "Record"],
+              ] as const)
         ).map(([id, label]) => (
           <button key={id} type="button" aria-current={view === id ? "page" : undefined} onClick={() => setView(id)}>
             {label}
@@ -1522,6 +1546,15 @@ export default function Desk() {
           <input className="counter" value={billSite} onChange={(event) => setBillSite(event.target.value)} placeholder="Site" aria-label="Site" />
           <button type="submit" className="primary">Save this company</button>
         </form>
+      ) : null}
+
+      {view === "bank" && (ledger.role === "finance" || ledger.role === "chairman") ? (
+        <BankPanel
+          ledger={ledger}
+          onChange={(next, message) => {
+            void update(next, message);
+          }}
+        />
       ) : null}
 
       {view === "centre" && ledger.role === "chairman" ? (

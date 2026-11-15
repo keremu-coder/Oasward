@@ -1,6 +1,7 @@
 export type Role = "chairman" | "finance" | "procurement" | "site" | "witness" | "counter";
 
 import { BRAND } from "./brand";
+import { orderFlag, referenceFits, statementCoversBill, cleanBankLines, cleanOrders, reflect, type BankLine, type OrderLine } from "./bank";
 import { priceCreep, registerNote, sameLegalName, unitLeak, type WorldHit } from "./world";
 export type Severity = "hard" | "proof";
 
@@ -73,6 +74,9 @@ export type Ledger = {
   relatedSet?: boolean;
   goods?: string[];
   counts?: Record<string, string[]>;
+  bankLines?: BankLine[];
+  orders?: OrderLine[];
+  watch?: boolean;
 };
 
 export const LINES = [20_000_000, 50_000_000, 100_000_000] as const;
@@ -1029,7 +1033,7 @@ export function companyLedger(name: string, line: number, industry: string): Led
         id: `open-${at}`,
         at,
         actor: "Chairman",
-        text: `${name} started. The practice bills are not this company. A bill is watched only after someone files it here. The bank still pays.`,
+        text: `${name} started. The practice bills are not this company. A bill is watched only after someone files it here. The bank still pays until it agrees to pay only the file from this book.`,
         tone: "ok",
       },
     ],
@@ -1385,26 +1389,31 @@ export function liveFlags(p: Payment, ledger: Ledger): Flag[] {
       });
     }
   }
-  const covered = ledger.bankList && daysBetween(p.date, ledger.bankList.week) !== null && (daysBetween(p.date, ledger.bankList.week) as number) <= 6;
-  if (!covered) {
-    flags.push({
-      code: "outside",
-      severity: "hard",
-      title: "No bank list covers this bill",
-      detail: "The owner types how many payments left the bank, and the total. A payment that was never typed here is not watched, so nothing in an unlisted week leaves. This program still does not pay the bank.",
-    });
-  } else if (ledger.bankList) {
-    const rows = bankWindow(ledger);
-    const sum = rows.reduce((total, item) => total + item.amount, 0);
-    if (rows.length > ledger.bankList.count || sum > ledger.bankList.total) {
+  const onStatement = statementCoversBill(p, ledger.bankLines, listedPayments(), listedVendors());
+  if (!onStatement) {
+    const covered = ledger.bankList && daysBetween(p.date, ledger.bankList.week) !== null && (daysBetween(p.date, ledger.bankList.week) as number) <= 6;
+    if (!covered) {
       flags.push({
         code: "outside",
         severity: "hard",
-        title: "The book is larger than the bank list",
-        detail: "More has been typed here than the owner said left the bank. Find the one that does not belong, or correct the list.",
+        title: "No bank list covers this bill",
+        detail: "The owner types how many payments left the bank, and the total. A payment that was never typed here is not watched, so nothing in an unlisted week leaves. A pasted statement covers only the bill it matches. This program still does not pay the bank.",
       });
+    } else if (ledger.bankList) {
+      const rows = bankWindow(ledger);
+      const sum = rows.reduce((total, item) => total + item.amount, 0);
+      if (rows.length > ledger.bankList.count || sum > ledger.bankList.total) {
+        flags.push({
+          code: "outside",
+          severity: "hard",
+          title: "The book is larger than the bank list",
+          detail: "More has been typed here than the owner said left the bank. Find the one that does not belong, or correct the list.",
+        });
+      }
     }
   }
+  const order = orderFlag(p, ledger.orders, vendor.accountNumber);
+  if (order) flags.push(order);
   const signed = ledger.vendorOk?.[vendor.id];
   if (!signed?.family || !signed.papers || !signed.invoice || !signed.account) {
     flags.push({
@@ -1785,6 +1794,15 @@ function keptKeys(before: Record<string, unknown> | undefined, after: Record<str
   return true;
 }
 
+function linesKept(before: { id: string }[] | undefined, after: { id: string }[] | undefined): boolean {
+  if (!before?.length) return true;
+  for (const line of before) {
+    const found = (after ?? []).find((item) => item.id === line.id);
+    if (!found || JSON.stringify(found) !== JSON.stringify(line)) return false;
+  }
+  return true;
+}
+
 export function seatChange(prev: Ledger, next: Ledger, role: Role): string | null {
   if (next.role !== role) return "That seat is not yours.";
   if (role === "counter") {
@@ -1805,14 +1823,20 @@ export function seatChange(prev: Ledger, next: Ledger, role: Role): string | nul
     if (next.line !== prev.line || next.industry !== prev.industry || next.rollout !== prev.rollout) return ownerOnly(role);
     if (JSON.stringify(next.kin) !== JSON.stringify(prev.kin)) return ownerOnly(role);
     if (Boolean(next.frozen) !== Boolean(prev.frozen)) return ownerOnly(role);
+    if (Boolean(next.watch) !== Boolean(prev.watch)) return ownerOnly(role);
     if (!sameJson(next.bankList, prev.bankList) || !sameJson(next.vendorOk, prev.vendorOk)) return ownerOnly(role);
     if (!sameJson(next.related, prev.related) || Boolean(next.relatedSet) !== Boolean(prev.relatedSet)) return ownerOnly(role);
     if (!sameJson(next.goods, prev.goods) || !sameJson(next.witness, prev.witness)) return ownerOnly(role);
   }
-  if (role !== "chairman" && role !== "finance" && !sameJson(next.paid, prev.paid)) return "Only finance or the owner can file a bank reference.";
+  if (role !== "chairman" && role !== "finance" && (!sameJson(next.paid, prev.paid) || !sameJson(next.bankLines, prev.bankLines) || !sameJson(next.orders, prev.orders))) {
+    return "Only finance or the owner can file a bank reference or bring in a statement.";
+  }
   if (!sameJson(next.counts, prev.counts) && role !== "counter") return "Only a gate counter adds a count.";
   if (!keptKeys(prev.counts, next.counts) || !keptKeys(prev.witness, next.witness) || !keptKeys(prev.paid, next.paid)) {
     return "A count, a note, or a bank reference already filed cannot be wiped.";
+  }
+  if (!linesKept(prev.bankLines, next.bankLines) || !linesKept(prev.orders, next.orders)) {
+    return "A bank line or an order already brought in cannot be wiped.";
   }
   const kept = (label: string, before: Record<string, unknown>, after: Record<string, unknown>) => {
     for (const id of Object.keys(before)) {
@@ -1926,10 +1950,62 @@ function applyPaid(
     const payment = paymentById(id);
     if (who.trim() && payment.requestedBy === who.trim()) return { error: "The person who asked for this cannot file the bank reference." };
     if (role !== "chairman" && role !== "finance") return { error: "Only finance or the owner can file a bank reference." };
+    const fit = referenceFits(ref, id, next.bankLines, listedPayments(), listedVendors());
+    if (fit === "no") return { error: "That reference is not on the statement line for this bill. A typed reference does not clear it." };
     next = { ...next, paid: { ...next.paid, [id]: ref } };
     note("paid", roleById(role).label, `Bank reference ${ref} filed on ${id}. This program did not send it.`, "ok");
   }
   return { ok: next };
+}
+
+function applyBrought(
+  out: Ledger,
+  sent: Ledger,
+  role: Role,
+  note: (kind: string, who: string, text: string, tone: Audit["tone"]) => void,
+): { ok: Ledger } | { error: string } {
+  let next = out;
+  if (sent.bankLines && !sameJson(sent.bankLines, out.bankLines)) {
+    if (role !== "chairman" && role !== "finance") return { error: "Only finance or the owner can bring in a statement." };
+    const prevLines = out.bankLines ?? [];
+    const added = sent.bankLines.filter((line) => !prevLines.some((item) => item.id === line.id));
+    if (prevLines.length + added.length > 5000) return { error: "This book holds at most 5,000 bank lines." };
+    next = { ...next, bankLines: [...prevLines, ...added] };
+    if (added.length > 0) {
+      note("bank", roleById(role).label, `Statement brought in: ${added.length} new line${added.length === 1 ? "" : "s"}. This is the file that was pasted, not a live bank connection.`, "ok");
+    }
+  }
+  if (sent.orders && !sameJson(sent.orders, out.orders)) {
+    if (role !== "chairman" && role !== "finance") return { error: "Only finance or the owner can bring in an order list." };
+    const prevOrders = out.orders ?? [];
+    const added = sent.orders.filter((line) => !prevOrders.some((item) => item.id === line.id));
+    if (prevOrders.length + added.length > 5000) return { error: "This book holds at most 5,000 orders." };
+    next = { ...next, orders: [...prevOrders, ...added] };
+    if (added.length > 0) {
+      note("order", roleById(role).label, `Order list brought in: ${added.length} new order${added.length === 1 ? "" : "s"}. A live bill has to match one of them exactly.`, "ok");
+    }
+  }
+  return { ok: next };
+}
+
+function tiePaid(out: Ledger, who: string, note: (kind: string, who: string, text: string, tone: Audit["tone"]) => void): Ledger {
+  const lines = out.bankLines;
+  if (!lines?.length) return out;
+  const picture = reflect(lines, listedPayments(), listedVendors(), out);
+  let paid = { ...(out.paid ?? {}) };
+  let changed = false;
+  for (const match of picture.matches) {
+    if (!out.released[match.billId] || out.rejected[match.billId] || paid[match.billId]) continue;
+    const payment = paymentById(match.billId);
+    if (who.trim() && payment.requestedBy === who.trim()) continue;
+    const line = lines.find((item) => item.id === match.lineId);
+    if (!line) continue;
+    const ref = (line.reference.trim().length >= 4 ? line.reference.trim() : line.id).slice(0, 40);
+    paid = { ...paid, [match.billId]: ref };
+    changed = true;
+    note("paid", "Statement", `Bank reference ${ref} filed on ${match.billId} because that statement line matches it. This program did not send it.`, "ok");
+  }
+  return changed ? { ...out, paid } : out;
 }
 
 /**
@@ -1938,7 +2014,17 @@ function applyPaid(
  * trail all come from here, never from what was sent. Anything not asked for is kept as it was.
  */
 export function authorChange(prev: Ledger, next: Ledger, role: Role, today: string, who = ""): { ok: Ledger } | { error: string } {
-  const sent: Ledger = { ...next, role };
+  let sent: Ledger = { ...next, role };
+  if (next.bankLines != null) {
+    const cleaned = cleanBankLines(next.bankLines);
+    if ("error" in cleaned) return cleaned;
+    sent = { ...sent, bankLines: cleaned.ok };
+  }
+  if (next.orders != null) {
+    const cleaned = cleanOrders(next.orders);
+    if ("error" in cleaned) return cleaned;
+    sent = { ...sent, orders: cleaned.ok };
+  }
   const base: Ledger = { ...prev, role };
   const refused = seatChange(base, sent, role);
   if (refused) return { error: refused };
@@ -1977,11 +2063,26 @@ export function authorChange(prev: Ledger, next: Ledger, role: Role, today: stri
       "alert",
     );
   }
+  const wantWatch = typeof sent.watch === "boolean" ? sent.watch : Boolean(prev.watch);
+  if (wantWatch !== Boolean(prev.watch)) {
+    out = { ...out, watch: wantWatch };
+    note(
+      "watch",
+      "Chairman",
+      wantWatch
+        ? "Account watch is on. A line that does not belong is flagged so the owner can call the bank."
+        : "Account watch is off.",
+      "ok",
+    );
+  }
   if (role === "chairman") {
     const gated = applyOwnerGates(out, sent, note);
     if ("error" in gated) return gated;
     out = gated.ok;
   }
+  const brought = applyBrought(out, sent, role, note);
+  if ("error" in brought) return brought;
+  out = brought.ok;
   const paid = applyPaid(out, sent, role, who, note);
   if ("error" in paid) return paid;
   out = paid.ok;
@@ -2020,6 +2121,7 @@ export function authorChange(prev: Ledger, next: Ledger, role: Role, today: stri
     out = { ...out, rejected: { ...out.rejected, [id]: { at: today, by: role, override: false, reason } } };
     note("ref", actor, `${actor} refused ${id} · ${payment.purpose}. ${reason || "No reason written."}`, "alert");
   }
+  out = tiePaid(out, who, note);
 
   for (const id of Object.keys(sent.proofs)) {
     if (JSON.stringify(sent.proofs[id]) === JSON.stringify(prev.proofs[id])) continue;
@@ -2095,6 +2197,10 @@ export function loadLedger(raw: string | null): Ledger {
     const base = initialLedger();
     const role = ROLES_SET.has(parsed.role as Role) ? (parsed.role as Role) : base.role;
     const line = LINES.includes(parsed.line as (typeof LINES)[number]) ? (parsed.line as number) : base.line;
+    const banks = Array.isArray(parsed.bankLines) ? cleanBankLines(parsed.bankLines) : null;
+    const orders = Array.isArray(parsed.orders) ? cleanOrders(parsed.orders) : null;
+    const bankKept = banks && "ok" in banks && banks.ok.length > 0 ? { bankLines: banks.ok } : {};
+    const orderKept = orders && "ok" in orders && orders.ok.length > 0 ? { orders: orders.ok } : {};
     return {
       role,
       line,
@@ -2107,6 +2213,9 @@ export function loadLedger(raw: string | null): Ledger {
       industry: INDUSTRIES.some((item) => item.id === parsed.industry) ? (parsed.industry as string) : "oil",
       rollout: typeof parsed.rollout === "number" && parsed.rollout >= 0 && parsed.rollout < ROLLOUT.length ? parsed.rollout : 0,
       frozen: parsed.frozen === true,
+      watch: parsed.watch === true,
+      ...bankKept,
+      ...orderKept,
     };
   } catch {
     return initialLedger();

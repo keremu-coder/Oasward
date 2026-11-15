@@ -18,8 +18,11 @@ import {
   threeWay,
   topThreats,
   weeklyLines,
+  cashPicture,
+  accountHistory,
 } from "@/lib/centre";
-import { DEPARTMENTS, departmentOf, naira, nairaFull, supplierChecks, todayStamp, type Ledger, type Vendor } from "@/lib/ledger";
+import { parseOrders, parseStatement, payFileCsv } from "@/lib/bank";
+import { DEPARTMENTS, departmentOf, listedPayments, naira, nairaFull, supplierChecks, todayStamp, vendorById, type Ledger, type Vendor } from "@/lib/ledger";
 
 const PANELS = [
   ["command", "Command"],
@@ -32,6 +35,7 @@ const PANELS = [
   ["record", "Tamper"],
   ["week", "Week"],
   ["gates", "Gates"],
+  ["bank", "Bank"],
   ["lock", "Lockdown"],
 ] as const;
 
@@ -60,6 +64,7 @@ export function Centre({
   const [note, setNote] = useState<string | null>(null);
   const level = threatLevel(ledger);
   const board = moneyBoard(ledger);
+  const cash = useMemo(() => cashPicture(ledger), [ledger]);
   const alerts = useMemo(() => ceoAlerts(ledger), [ledger]);
 
   useEffect(() => {
@@ -148,8 +153,24 @@ export function Centre({
       </div>
       <details className="explain">
         <summary>What these numbers mean</summary>
-        <p className="muted">At risk is a red bill or an officer’s bill still open. Refused is what the system blocked. Held is everything not yet released. None of them is a bank balance.</p>
+        <p className="muted">At risk is a red bill or an officer’s bill still open. Refused is what this book said no to. It is not cash that stayed in the account. Held is everything not yet released.</p>
       </details>
+      {cash.brought ? (
+        <div className="grid stats three">
+          <article className="card">
+            <span>Left without this book</span>
+            <strong className="alert-text">{naira(cash.leftWithoutBookNaira)}</strong>
+          </article>
+          <article className="card">
+            <span>Left after a no</span>
+            <strong>{naira(cash.leftAfterNoNaira)}</strong>
+          </article>
+          <article className="card">
+            <span>Seen on the statement</span>
+            <strong>{naira(cash.seenNaira)}</strong>
+          </article>
+        </div>
+      ) : null}
 
       <div className="chips" aria-label="Centre">
         {PANELS.map(([id, label]) => (
@@ -173,6 +194,7 @@ export function Centre({
       {panel === "record" ? <Tamper ledger={ledger} /> : null}
       {panel === "week" ? <Week ledger={ledger} company={company} /> : null}
       {panel === "gates" ? <Gates ledger={ledger} onChange={onChange} /> : null}
+      {panel === "bank" ? <BankPanel ledger={ledger} onChange={onChange} /> : null}
       {panel === "lock" ? <Lock ledger={ledger} onFreeze={onFreeze} /> : null}
     </section>
   );
@@ -186,8 +208,24 @@ function Command({ ledger, onOpen }: { ledger: Ledger; onOpen: (id: string) => v
     .filter((row) => row.total > 0)
     .sort((x, y) => y.total - x.total);
   const biggest = byDept[0]?.total ?? 1;
+  const history = ledger.watch ? accountHistory(ledger).slice(0, 5) : [];
   return (
     <>
+      {history.length > 0 ? (
+        <>
+          <div className="section-title">
+            <h3>Account history</h3>
+            <p>Newest first</p>
+          </div>
+          {history.map((row) => (
+            <article key={row.id} className="card">
+              <span>{row.date}</span>
+              <strong className={row.tone === "alert" ? "alert-text" : undefined}>{nairaFull(row.amount)} · {row.title}</strong>
+              <p className="muted">{row.detail}</p>
+            </article>
+          ))}
+        </>
+      ) : null}
       {byDept.length > 0 ? (
         <>
           <div className="section-title">
@@ -486,7 +524,7 @@ function Gates({ ledger, onChange }: { ledger: Ledger; onChange: (next: Ledger, 
   const owner = ledger.role === "chairman";
   return (
     <>
-      <p className="muted">A live bill stays shut until these are filled. This program still does not see the bank, and it still does not see the yard.</p>
+      <p className="muted">A live bill stays shut until these are filled. The bank list is still what you type. A pasted statement does not raise it, and it does not connect to a bank.</p>
       {owner ? (
         <form
           className="card"
@@ -592,6 +630,166 @@ function Gates({ ledger, onChange }: { ledger: Ledger; onChange: (next: Ledger, 
         </form>
       ) : null}
       <p className="muted">A red bill also needs a witness note that contains the bill id. Two different gate counters have to count it. The person who asked cannot do either.</p>
+    </>
+  );
+}
+
+export function BankPanel({ ledger, onChange }: { ledger: Ledger; onChange: (next: Ledger, message: string) => void }) {
+  const [statement, setStatement] = useState("");
+  const [orders, setOrders] = useState("");
+  const [note, setNote] = useState<string | null>(null);
+  const cash = cashPicture(ledger);
+  const canBring = ledger.role === "chairman" || ledger.role === "finance";
+  const known = new Map(listedPayments().map((payment) => [payment.id, payment]));
+  const seen = new Set(cash.matches.filter((match) => ledger.released[match.billId] && !ledger.rejected[match.billId]).map((match) => match.billId));
+  const waitingIds = cash.brought ? cash.notSeen.map((row) => row.id) : Object.keys(ledger.released).filter((id) => !ledger.rejected[id]);
+  const waiting = waitingIds.map((id) => known.get(id)).filter((payment): payment is NonNullable<typeof payment> => Boolean(payment));
+  const file = payFileCsv(
+    waiting.map((payment) => {
+      const vendor = vendorById(payment.vendorId);
+      return {
+        id: payment.id,
+        account: vendor.accountNumber.replace(/\D/g, ""),
+        accountName: vendor.accountName,
+        amount: payment.amount,
+        purpose: payment.purpose,
+      };
+    }),
+  );
+  async function copyFile() {
+    try {
+      await navigator.clipboard.writeText(file);
+      setNote("The file is copied. Give it to the bank. This program cannot make the bank use it.");
+    } catch {
+      setNote("The copy failed. Select the file and copy it yourself.");
+    }
+  }
+  return (
+    <>
+      <p className="muted">
+        This book writes the file you hand the bank. Paste the statement when it comes back. A debit is flagged only when its naira and its account match no bill. With account watch on, that flag tells you to call the bank.
+      </p>
+      {ledger.role === "chairman" ? (
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={Boolean(ledger.watch)}
+            onChange={(event) =>
+              onChange(
+                { ...ledger, watch: event.target.checked },
+                event.target.checked ? "Account watch is on. A line that does not belong is flagged." : "Account watch is off.",
+              )
+            }
+          />
+          <span>Watch the account. Keep every line, newest first, and be told when to call the bank.</span>
+        </label>
+      ) : null}
+      {ledger.watch ? (
+        accountHistory(ledger).length === 0 ? (
+          <p className="muted">Nothing on the history yet. When a statement is pasted, the lines stay here.</p>
+        ) : (
+          accountHistory(ledger).slice(0, 20).map((row) => (
+            <article key={row.id} className="card">
+              <span>{row.date}</span>
+              <strong className={row.tone === "alert" ? "alert-text" : undefined}>{nairaFull(row.amount)} · {row.title}</strong>
+              <p className="muted">{row.detail}</p>
+            </article>
+          ))
+        )
+      ) : (
+        <p className="muted">Account watch is off.</p>
+      )}
+      {note ? <p className="notice">{note}</p> : null}
+      {cash.brought ? (
+        <>
+          <div className="grid stats three">
+            <article className="card">
+              <span>Left without this book</span>
+              <strong className="alert-text">{nairaFull(cash.leftWithoutBookNaira)}</strong>
+            </article>
+            <article className="card">
+              <span>Left after a no</span>
+              <strong>{nairaFull(cash.leftAfterNoNaira)}</strong>
+            </article>
+            <article className="card">
+              <span>Not on the statement yet</span>
+              <strong>{nairaFull(cash.releasedNotSeenNaira)}</strong>
+            </article>
+          </div>
+          {cash.byAccount.map((row) => (
+            <p key={row.account} className="muted">
+              Account {row.account}: {nairaFull(row.outNaira)} went out, {nairaFull(row.unseenNaira)} of it matches no bill.
+            </p>
+          ))}
+          {cash.unseen.slice(0, 8).map((line) => (
+            <article key={line.id} className="card">
+              <strong>{nairaFull(line.amount)}</strong>
+              <p>{line.date} · {line.account || "no account"} · {line.narration || "No narration"}</p>
+              <p className="muted">No bill has this amount and this account.</p>
+            </article>
+          ))}
+          {cash.afterNo.slice(0, 8).map((match) => (
+            <article key={match.lineId} className="card">
+              <strong>{match.billId}</strong>
+              <p className="muted">This line matches a bill this book had not released.</p>
+            </article>
+          ))}
+          {cash.untiedCount > 0 ? <p className="muted">{cash.untiedCount} debit{cash.untiedCount === 1 ? "" : "s"} had no account this book knows. They were not called a loss.</p> : null}
+          {cash.unresolvedCount > 0 ? <p className="muted">{cash.unresolvedCount} debit{cash.unresolvedCount === 1 ? "" : "s"} fit more than one bill, or the date was too far. They were not called a loss.</p> : null}
+        </>
+      ) : (
+        <p className="muted">No statement yet. Nothing on this screen is a bank balance.</p>
+      )}
+      {canBring ? (
+        <form
+          className="card"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const parsed = parseStatement(statement);
+            if ("error" in parsed) {
+              setNote(parsed.error);
+              return;
+            }
+            onChange({ ...ledger, bankLines: [...(ledger.bankLines ?? []), ...parsed.ok] }, "The statement is on the book. It is what was pasted, not a live connection.");
+            setStatement("");
+            setNote(null);
+          }}
+        >
+          <span>Paste the statement</span>
+          <textarea className="counter" value={statement} onChange={(event) => setStatement(event.target.value)} placeholder={"Date, Debit, Credit, Account, Narration\n15/11/2026, 1500000, , 0123456789, Diesel"} aria-label="Bank statement" />
+          <button type="submit" className="primary">Bring in the statement</button>
+        </form>
+      ) : (
+        <p className="muted">Only finance or the owner can bring a statement in.</p>
+      )}
+      {canBring ? (
+        <form
+          className="card"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const parsed = parseOrders(orders);
+            if ("error" in parsed) {
+              setNote(parsed.error);
+              return;
+            }
+            onChange({ ...ledger, orders: [...(ledger.orders ?? []), ...parsed.ok] }, "The order list is on the book. A live bill has to match an order exactly.");
+            setOrders("");
+            setNote(null);
+          }}
+        >
+          <span>Paste the order list</span>
+          <textarea className="counter" value={orders} onChange={(event) => setOrders(event.target.value)} placeholder={"PO, Amount, Account\nPO-100, 1500000, 0123456789"} aria-label="Order list" />
+          <p className="muted">This is the list from the system that already holds the orders. A live bill then has to carry that order number and that naira. A close amount is not a match.</p>
+          <button type="submit" className="primary">Bring in the orders</button>
+        </form>
+      ) : null}
+      <article className="card">
+        <h3>File for the bank</h3>
+        <p className="muted">{waiting.length === 0 ? "No released bill is waiting on a statement." : `${waiting.length} released ${waiting.length === 1 ? "bill is" : "bills are"} not on the statement yet. A row without 10 digits cannot be paid from this file.`}</p>
+        <textarea className="counter" readOnly value={file} aria-label="File for the bank" />
+        <button type="button" className="primary" onClick={() => void copyFile()}>Copy the file</button>
+      </article>
+      <p className="muted">Seen uses the matched bills. {seen.size} released {seen.size === 1 ? "bill is" : "bills are"} already on the statement.</p>
     </>
   );
 }

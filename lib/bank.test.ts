@@ -1,0 +1,174 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { ceoAlerts } from "./centre";
+import { orderFlag, parseOrders, parseStatement, reflect } from "./bank";
+import { authorChange, bindCompany, initialLedger, liveFlags, useCompanyBooks, type Ledger, type Payment, type Vendor } from "./ledger";
+
+const vendor: Vendor = {
+  id: "harborlight",
+  name: "Harborlight Technical Services",
+  cac: "RC 992110",
+  tin: "00912-INVALID",
+  tinValid: false,
+  incorporated: "1 Jun 2022",
+  firstPaid: "14 Jun 2022",
+  shelf: false,
+  bank: "Access",
+  accountName: "Harborlight Technical Services",
+  accountNumber: "2041198834",
+  directors: "Peter Grant",
+  historicalPaid: 1,
+};
+
+const bill: Payment = {
+  id: "HK-4418",
+  vendorId: "harborlight",
+  amount: 49_750_000,
+  purpose: "Pipeline inspection",
+  requestedBy: "Chinedu Okoro",
+  site: "Bonny",
+  po: "PO-9",
+  poAmount: 49_750_000,
+  invoice: "HL-8841",
+  needsField: true,
+  splitGroup: null,
+  date: "2026-11-02",
+};
+
+const statement = `Date,Debit,Credit,Account,Narration,Reference
+05/11/2026,49750000,,2041198834,Pipeline inspection,HK-4418
+`;
+
+test("a pasted statement matches one bill and does not call a credit or a near miss a loss", () => {
+  const parsed = parseStatement(statement);
+  assert.ok("ok" in parsed);
+  const lines = parsed.ok;
+  const released = { "HK-4418": { at: "2026-11-11", by: "chairman" } };
+  const picture = reflect(lines, [bill], [vendor], { released, rejected: {} });
+  assert.equal(picture.seenCount, 1);
+  assert.equal(picture.leftWithoutBookNaira, 0);
+  assert.equal(picture.matches[0].billId, "HK-4418");
+
+  const credit = parseStatement("Date,Debit,Credit,Account\n05/11/2026,,1000,2041198834\n");
+  assert.ok("ok" in credit);
+  assert.equal(reflect(credit.ok, [bill], [vendor], { released, rejected: {} }).leftWithoutBookNaira, 0);
+  assert.equal(reflect(credit.ok, [bill], [vendor], { released, rejected: {} }).inNaira, 1000);
+
+  const untied = parseStatement("Date,Debit,Credit,Narration\n05/11/2026,5000,,TRF 0803123456\n");
+  assert.ok("ok" in untied);
+  const loose = reflect(untied.ok, [bill], [vendor], { released, rejected: {} });
+  assert.equal(loose.leftWithoutBookNaira, 0);
+  assert.equal(loose.untiedCount, 1);
+
+  const kobo = parseStatement("Date,Debit,Credit,Account\n05/11/2026,100.50,,2041198834\n");
+  assert.ok("error" in kobo);
+
+  const bare = parseStatement("Date,Amount\n05/11/2026,49750000\n");
+  assert.ok("ok" in bare);
+  assert.equal(reflect(bare.ok, [bill], [vendor], { released, rejected: {} }).leftWithoutBookNaira, 0);
+  assert.equal(bare.ok[0].direction, "open");
+});
+
+test("two bills that both fit are not matched, and a date that is too far is not a loss", () => {
+  const twin: Payment = { ...bill, id: "HK-4419" };
+  const parsed = parseStatement("2026-11-05, 49750000, out, 2041198834, Pipeline, HK-4418");
+  assert.ok("ok" in parsed);
+  const both = reflect(parsed.ok, [bill, twin], [vendor], { released: {}, rejected: {} });
+  assert.equal(both.matches.length, 0);
+  assert.equal(both.leftWithoutBookNaira, 0);
+  assert.equal(both.unresolvedCount, 1);
+
+  const late = parseStatement("2026-12-31, 49750000, out, 2041198834, Pipeline, HK-4418");
+  assert.ok("ok" in late);
+  const far = reflect(late.ok, [bill], [vendor], { released: { "HK-4418": {} }, rejected: {} });
+  assert.equal(far.matches.length, 0);
+  assert.equal(far.leftWithoutBookNaira, 0);
+  assert.equal(far.unresolvedCount, 1);
+
+  const other = parseStatement("2026-11-05, 1000, out, 2041198834, Something else, X1");
+  assert.ok("ok" in other);
+  assert.equal(reflect(other.ok, [bill], [vendor], { released: {}, rejected: {} }).leftWithoutBookNaira, 1000);
+});
+
+test("a narration account matches only when it is already the vendor account", () => {
+  const parsed = parseStatement("Date,Debit,Credit,Narration\n05/11/2026,49750000,,TRF 2041198834 PIPELINE\n");
+  assert.ok("ok" in parsed);
+  const picture = reflect(parsed.ok, [bill], [vendor], { released: { "HK-4418": {} }, rejected: {} });
+  assert.equal(picture.seenCount, 1);
+  assert.equal(picture.leftWithoutBookNaira, 0);
+});
+
+test("finance can bring a statement in, cannot wipe it, and a typed reference cannot clear a bill the statement does not show", () => {
+  const prev: Ledger = {
+    ...initialLedger(),
+    role: "finance",
+    released: {
+      "HK-4418": { at: "2026-11-11", by: "chairman", override: true, reason: "Seen." },
+      "HK-4419": { at: "2026-11-11", by: "chairman", override: true, reason: "Seen." },
+    },
+  };
+  const parsed = parseStatement(statement);
+  assert.ok("ok" in parsed);
+  const brought = authorChange(prev, { ...prev, bankLines: parsed.ok }, "finance", "2026-11-15", "Amaka Briggs");
+  assert.ok("ok" in brought);
+  assert.equal(brought.ok.paid?.["HK-4418"], "HK-4418");
+  assert.match(brought.ok.audit[0].text, /not a live bank connection|statement line matches/);
+  const wiped = authorChange(brought.ok, { ...brought.ok, bankLines: [] }, "finance", "2026-11-15", "Amaka Briggs");
+  assert.ok("error" in wiped);
+  const refused = authorChange(prev, { ...prev, bankLines: parsed.ok }, "procurement", "2026-11-15", "Chinedu Okoro");
+  assert.ok("error" in refused);
+  const asker = authorChange(prev, { ...prev, bankLines: parsed.ok }, "finance", "2026-11-15", "Chinedu Okoro");
+  assert.ok("ok" in asker);
+  assert.equal(asker.ok.paid?.["HK-4418"], undefined);
+  const fake = authorChange(brought.ok, { ...brought.ok, paid: { ...brought.ok.paid, "HK-4419": "FAKE-REF" } }, "finance", "2026-11-15", "Amaka Briggs");
+  assert.ok("error" in fake);
+});
+
+test("an order list blocks only a live bill that is not the same order, and a matched statement line covers that bill", () => {
+  const orders = parseOrders("PO, Amount, Account\nPO-9, 100000, 0123456789\n");
+  assert.ok("ok" in orders);
+  const liveVendor: Vendor = { ...vendor, id: "co-1", accountNumber: "0123456789", directors: "Ada Okon", tin: "12345678-0001", incorporated: "2010" };
+  const liveBill: Payment = {
+    ...bill,
+    id: "c",
+    vendorId: "co-1",
+    amount: 100_000,
+    po: "PO-9",
+    poAmount: 100_000,
+    qty: 10,
+    date: "2026-11-15",
+    requestedBy: "Junior Staff",
+    purpose: "Diesel for the pump house",
+  };
+  const open: Ledger = { ...initialLedger(), kin: {}, released: {}, rejected: {}, proofs: {}, counts: {} };
+  try {
+    bindCompany({ name: "Harbour and Sons", live: true, vendors: [liveVendor], payments: [liveBill], seats: {} });
+    assert.equal(orderFlag(liveBill, [], liveVendor.accountNumber), null);
+    assert.equal(liveFlags(liveBill, { ...open, orders: orders.ok }).some((flag) => flag.code === "order"), false);
+    const wrong: Payment = { ...liveBill, amount: 100_001 };
+    assert.ok(liveFlags(wrong, { ...open, orders: orders.ok }).some((flag) => flag.code === "order"));
+    const line = parseStatement("2026-11-15, 100000, out, 0123456789, Diesel, c");
+    assert.ok("ok" in line);
+    const covered = liveFlags(liveBill, { ...open, bankLines: line.ok });
+    assert.equal(covered.some((flag) => flag.code === "outside"), false);
+    assert.ok(covered.some((flag) => flag.code === "signed"));
+  } finally {
+    useCompanyBooks([], [], false);
+  }
+});
+
+test("account watch flags a debit that matches no bill, and stays quiet when it is off", () => {
+  const parsed = parseStatement("2026-11-05, 1000, out, 2041198834, Unknown transfer, X9");
+  assert.ok("ok" in parsed);
+  const quiet = { ...initialLedger(), bankLines: parsed.ok };
+  assert.equal(ceoAlerts(quiet).some((alert) => alert.title.includes("Call the bank")), false);
+  const watching = { ...quiet, watch: true };
+  const alert = ceoAlerts(watching).find((row) => row.title.includes("Call the bank"));
+  assert.ok(alert);
+  assert.match(alert.detail, /stop it or recall it/);
+  const turned = authorChange({ ...initialLedger(), role: "chairman" }, { ...initialLedger(), watch: true }, "chairman", "2026-11-15", "Owner");
+  assert.ok("ok" in turned);
+  assert.equal(turned.ok.watch, true);
+  const blocked = authorChange(turned.ok, { ...turned.ok, watch: false }, "finance", "2026-11-15", "Amaka Briggs");
+  assert.ok("error" in blocked);
+});

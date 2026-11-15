@@ -38,7 +38,7 @@ export const PROMISE =
 export const SCALE = [
   "A very large company is not protected by installing this app. Its bank, its own ledger and its auditors stay. This door sits in front of the payment, on the paper those systems do not see.",
   "A. One gate, for two weeks. The owner opens the next gate. An officer cannot.",
-  "B. The bank pays a bill only when this door has released it. Today that is a rule for the person who sends the payment. This build does not plug into the bank.",
+  "B. Hand the bank the pay file from this door, and paste the statement when it comes back. A debit that matches no bill is shown. A refusal here is not cash that stayed. This build does not plug into the bank.",
   "C. Every site uses the same door, and the owner sees one list in the morning. A second company is its own book. Joining books is work, not a switch.",
   "The owner does not lose a kobo on a bill this door released without a sentence he can read. A kobo paid outside this door is outside this promise. A false count, a price he himself approves, or the house device together with the code and the phone, can still move money.",
 ];

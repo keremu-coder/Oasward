@@ -38,9 +38,9 @@ export const PROMISE =
 export const SCALE = [
   "A very large company is not protected by installing this app. Its bank, its own ledger and its auditors stay. This door sits in front of the payment, on the paper those systems do not see.",
   "A. One gate, for two weeks. The owner opens the next gate. An officer cannot.",
-  "B. Hand the bank the pay file from this door, and paste the statement when it comes back. A debit that matches no bill is shown. A refusal here is not cash that stayed. This build does not plug into the bank.",
-  "C. Every site uses the same door, and the owner sees one list in the morning. A second company is its own book. Joining books is work, not a switch.",
-  "The owner does not lose a kobo on a bill this door released without a sentence he can read. A kobo paid outside this door is outside this promise. A false count, a price he himself approves, or the house device together with the code and the phone, can still move money.",
+  "B. Hand the bank the mandate from this door: pay only the references on the file, and refuse every other debit. Paste the statement the same day. Until the bank accepts the mandate, a payment can still leave. This build does not plug into the bank.",
+  "C. Each plant is named with the account it pays from, and the owner sees one list. A second legal company is still its own book.",
+  "A gate ticket is a number a person typed. It is not the yard. A price ceiling is the number the owner set. It is not the market. A CAC line is the owner saying he checked. It is not the registry. A false count, a price he himself approves, or the house device together with the code and the phone, can still move money.",
 ];
 
 export function offerLine(customer: Customer, sites: number, companies: number, volume: Volume, billing: Billing = "year"): string {

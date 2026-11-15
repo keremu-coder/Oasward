@@ -55,7 +55,7 @@ test("a live bill is shut on every open hole, and it opens when each fact is fil
   try {
     bindCompany({ name: "Harbour and Sons", live: true, vendors: [vendor], payments: [bill("a", "2026-11-01"), bill("b", "2026-11-08"), bare], seats: { chinedu: "Tari John", ibrahim: "Sani Bello", fatima: "Bola Ade" } });
     const codes = new Set(liveFlags(bare, open).map((flag) => flag.code));
-    for (const code of ["outside", "signed", "books", "two-count"]) assert.equal(codes.has(code), true);
+    for (const code of ["outside", "signed", "books", "two-count", "registry", "yard"]) assert.equal(codes.has(code), true);
     assert.equal(codes.has("baseline"), false);
     const blank: Payment = { ...bare, id: "blank", qty: undefined, purpose: "Something unnamed for the yard" };
     bindCompany({ name: "Harbour and Sons", live: true, vendors: [vendor], payments: [blank], seats: { ibrahim: "Sani Bello", fatima: "Bola Ade" } });
@@ -74,6 +74,8 @@ test("a live bill is shut on every open hole, and it opens when each fact is fil
       counts: { c: ["Sani Bello", "Bola Ade"] },
       proofs: { c: { at: "2026-11-15", by: "Bola Ade" } },
       witness: { c: "WR-1000" },
+      tickets: { c: { id: "WB-100", by: "Bola Ade" } },
+      registry: { "co-1": { rc: "RC100200", at: "2026-11-15" } },
     };
     bindCompany({
       name: "Harbour and Sons",
@@ -98,6 +100,29 @@ test("a live bill is shut on every open hole, and it opens when each fact is fil
     const asked: Payment = { ...bare, requestedBy: "Sani Bello" };
     assert.ok(flagsFor(asked, closedLedger).some((flag) => flag.code === "shared" || flag.code === "first"));
     assert.equal(shared.length, 0);
+    const group = liveFlags(bare, {
+      ...closedLedger,
+      watch: true,
+      plants: [{ id: "plt-0123456789", name: "Obajana", account: "0123456789" }],
+      ceilings: [{ goods: "diesel", unitNaira: 1000 }],
+    });
+    assert.ok(group.some((flag) => flag.code === "plant"));
+    assert.ok(group.some((flag) => flag.code === "market"));
+    assert.ok(group.some((flag) => flag.code === "dark"));
+    bindCompany({
+      name: "Harbour and Sons",
+      live: true,
+      vendors: [vendor],
+      payments: [bill("a", "2026-11-01"), bill("b", "2026-11-08"), { ...bare, site: "Obajana" }],
+      seats: { chinedu: "Tari John", ibrahim: "Sani Bello", fatima: "Bola Ade" },
+    });
+    const named = liveFlags({ ...bare, site: "Obajana" }, {
+      ...closedLedger,
+      plants: [{ id: "plt-0123456789", name: "Obajana", account: "0123456789" }],
+      ceilings: [{ goods: "diesel", unitNaira: 20_000 }],
+      bankLines: [{ id: "bnk-1", seq: 0, date: "2026-11-15", amount: 1, direction: "in", account: "0123456789", narration: "", reference: "" }],
+    });
+    assert.equal(named.length, 0);
   } finally {
     useCompanyBooks([], [], false);
   }

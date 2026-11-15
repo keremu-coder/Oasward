@@ -77,7 +77,16 @@ export type Ledger = {
   bankLines?: BankLine[];
   orders?: OrderLine[];
   watch?: boolean;
+  plants?: Plant[];
+  ceilings?: Ceiling[];
+  tickets?: Record<string, Ticket>;
+  registry?: Record<string, RegistryMark>;
 };
+
+export type Plant = { id: string; name: string; account: string };
+export type Ceiling = { goods: string; unitNaira: number };
+export type Ticket = { id: string; by: string };
+export type RegistryMark = { rc: string; at: string };
 
 export const LINES = [20_000_000, 50_000_000, 100_000_000] as const;
 export const SAMPLE_GONE = 10_400_000_000;
@@ -1473,6 +1482,59 @@ export function liveFlags(p: Payment, ledger: Ledger): Flag[] {
       detail: "Two different people on the owner's list have to count this. One person can be wrong, or in on it.",
     });
   }
+  const plants = ledger.plants ?? [];
+  if (plants.length > 0 && !plants.some((plant) => plant.name.toLowerCase() === p.site.trim().toLowerCase())) {
+    flags.push({
+      code: "plant",
+      severity: "hard",
+      title: "This bill names no plant",
+      detail: "The owner has named the plants and the account each one pays from. This bill's site is not one of them.",
+    });
+  }
+  const ceiling = (ledger.ceilings ?? []).find((item) => item.goods === goods);
+  if (ceiling && p.qty && p.qty > 0 && goods !== "other" && p.amount / p.qty > ceiling.unitNaira) {
+    flags.push({
+      code: "market",
+      severity: "hard",
+      title: "Over the price ceiling",
+      detail: `The unit price is ${nairaFull(Math.round(p.amount / p.qty))}. The ceiling the owner set for ${goods} is ${nairaFull(ceiling.unitNaira)}. This is the owner's number, not a live market.`,
+    });
+  }
+  if (vendor.world?.state !== "active" && !ledger.registry?.[vendor.id]) {
+    flags.push({
+      code: "registry",
+      severity: "hard",
+      title: "Not on a register you have checked",
+      detail: "There is no active global number, and the owner has not recorded a CAC check. This program does not call CAC.",
+    });
+  }
+  if (p.needsField) {
+    const ticket = ledger.tickets?.[p.id];
+    const reused = ticket ? Object.entries(ledger.tickets ?? {}).some(([id, item]) => id !== p.id && item.id === ticket.id) : false;
+    if (!ticket || ticket.by === p.requestedBy || reused) {
+      flags.push({
+        code: "yard",
+        severity: "hard",
+        title: "No gate ticket",
+        detail: reused
+          ? "This gate ticket is already on another bill."
+          : "Two people can count and still agree on goods that are not there. File the weighbridge or gate ticket. This program does not see the yard.",
+      });
+    }
+  }
+  if (ledger.watch) {
+    const newest = (ledger.bankLines ?? []).reduce((max, line) => (line.date > max ? line.date : max), "");
+    if (!newest || p.date > newest) {
+      flags.push({
+        code: "dark",
+        severity: "hard",
+        title: "The account is dark",
+        detail: newest
+          ? `The statement only runs to ${newest}. This bill is later. What leaves after that date is not on this screen.`
+          : "Account watch is on and no statement is in. A debit that leaves today is not on this screen.",
+      });
+    }
+  }
   return flags;
 }
 
@@ -1803,6 +1865,14 @@ function linesKept(before: { id: string }[] | undefined, after: { id: string }[]
   return true;
 }
 
+function ceilingsKept(before: Ceiling[] | undefined, after: Ceiling[] | undefined): boolean {
+  for (const item of before ?? []) {
+    const next = (after ?? []).find((ceiling) => ceiling.goods === item.goods);
+    if (!next || next.unitNaira > item.unitNaira) return false;
+  }
+  return true;
+}
+
 export function seatChange(prev: Ledger, next: Ledger, role: Role): string | null {
   if (next.role !== role) return "That seat is not yours.";
   if (role === "counter") {
@@ -1824,6 +1894,7 @@ export function seatChange(prev: Ledger, next: Ledger, role: Role): string | nul
     if (JSON.stringify(next.kin) !== JSON.stringify(prev.kin)) return ownerOnly(role);
     if (Boolean(next.frozen) !== Boolean(prev.frozen)) return ownerOnly(role);
     if (Boolean(next.watch) !== Boolean(prev.watch)) return ownerOnly(role);
+    if (!sameJson(next.plants, prev.plants) || !sameJson(next.ceilings, prev.ceilings) || !sameJson(next.registry, prev.registry)) return ownerOnly(role);
     if (!sameJson(next.bankList, prev.bankList) || !sameJson(next.vendorOk, prev.vendorOk)) return ownerOnly(role);
     if (!sameJson(next.related, prev.related) || Boolean(next.relatedSet) !== Boolean(prev.relatedSet)) return ownerOnly(role);
     if (!sameJson(next.goods, prev.goods) || !sameJson(next.witness, prev.witness)) return ownerOnly(role);
@@ -1832,12 +1903,14 @@ export function seatChange(prev: Ledger, next: Ledger, role: Role): string | nul
     return "Only finance or the owner can file a bank reference or bring in a statement.";
   }
   if (!sameJson(next.counts, prev.counts) && role !== "counter") return "Only a gate counter adds a count.";
-  if (!keptKeys(prev.counts, next.counts) || !keptKeys(prev.witness, next.witness) || !keptKeys(prev.paid, next.paid)) {
-    return "A count, a note, or a bank reference already filed cannot be wiped.";
+  if (!sameJson(next.tickets, prev.tickets) && role !== "counter") return "Only a gate counter files a gate ticket.";
+  if (!keptKeys(prev.counts, next.counts) || !keptKeys(prev.witness, next.witness) || !keptKeys(prev.paid, next.paid) || !keptKeys(prev.tickets, next.tickets) || !keptKeys(prev.registry, next.registry)) {
+    return "A count, a note, a bank reference, a gate ticket, or a register check already filed cannot be wiped.";
   }
-  if (!linesKept(prev.bankLines, next.bankLines) || !linesKept(prev.orders, next.orders)) {
-    return "A bank line or an order already brought in cannot be wiped.";
+  if (!linesKept(prev.bankLines, next.bankLines) || !linesKept(prev.orders, next.orders) || !linesKept(prev.plants, next.plants)) {
+    return "A bank line, an order, or a plant already brought in cannot be wiped.";
   }
+  if (!ceilingsKept(prev.ceilings, next.ceilings)) return "A price ceiling cannot be raised or removed.";
   const kept = (label: string, before: Record<string, unknown>, after: Record<string, unknown>) => {
     for (const id of Object.keys(before)) {
       if (!after[id] || JSON.stringify(before[id]) !== JSON.stringify(after[id])) return `${label} already made cannot be wiped.`;
@@ -1884,6 +1957,7 @@ function cleanText(value: unknown, max: number): string {
 function applyOwnerGates(
   out: Ledger,
   sent: Ledger,
+  today: string,
   note: (kind: string, who: string, text: string, tone: Audit["tone"]) => void,
 ): { ok: Ledger } | { error: string } {
   let next = out;
@@ -1930,6 +2004,50 @@ function applyOwnerGates(
   if (goods.length !== (next.goods ?? []).length) {
     next = { ...next, goods };
     note("goods", "Chairman", `Named goods: ${goods.join(", ")}.`, "ok");
+  }
+  if (sent.plants && !sameJson(sent.plants, next.plants)) {
+    const plants = [...(next.plants ?? [])];
+    for (const item of sent.plants) {
+      const name = cleanText(item?.name, 60);
+      const account = String(item?.account ?? "").replace(/\D/g, "");
+      if (name.length < 2 || account.length !== 10) return { error: "Name the plant and its 10-digit account." };
+      const id = `plt-${account}`;
+      if (plants.some((plant) => plant.id === id)) continue;
+      if (plants.length >= 40) return { error: "This book holds at most 40 plants." };
+      plants.push({ id, name, account });
+      note("plant", "Chairman", `${name} pays from ${account}. A bill has to name this plant.`, "ok");
+    }
+    next = { ...next, plants };
+  }
+  if (sent.ceilings && !sameJson(sent.ceilings, next.ceilings)) {
+    const ceilings = [...(next.ceilings ?? [])];
+    for (const item of sent.ceilings) {
+      const goodsName = cleanText(item?.goods, 24).toLowerCase();
+      const unitNaira = Number(item?.unitNaira);
+      if (!/^[a-z]{3,24}$/.test(goodsName) || !Number.isInteger(unitNaira) || unitNaira < 1 || unitNaira > 1_000_000_000) {
+        return { error: "A price ceiling is a goods word and a whole-naira unit price." };
+      }
+      const prior = ceilings.find((ceiling) => ceiling.goods === goodsName);
+      if (prior && unitNaira > prior.unitNaira) return { error: "A price ceiling cannot be raised." };
+      if (prior && unitNaira === prior.unitNaira) continue;
+      const rest = ceilings.filter((ceiling) => ceiling.goods !== goodsName);
+      ceilings.length = 0;
+      ceilings.push(...rest, { goods: goodsName, unitNaira });
+      note("ceiling", "Chairman", `Ceiling for ${goodsName} is ${nairaFull(unitNaira)} a unit. This is the owner's number, not the market.`, "ok");
+    }
+    next = { ...next, ceilings };
+  }
+  if (sent.registry && !sameJson(sent.registry, next.registry)) {
+    const registry = { ...(next.registry ?? {}) };
+    for (const id of Object.keys(sent.registry)) {
+      if (registry[id]) continue;
+      if (!listedVendors().some((vendor) => vendor.id === id)) return { error: "That vendor is not on this company." };
+      const rc = cleanText(sent.registry[id]?.rc, 20).toUpperCase();
+      if (!/^RC[0-9A-Z]{3,16}$/.test(rc.replace(/\s+/g, ""))) return { error: "Write the CAC number as RC followed by the digits." };
+      registry[id] = { rc: rc.replace(/\s+/g, ""), at: today };
+      note("registry", "Chairman", `CAC ${registry[id].rc} recorded for ${vendorById(id).name}. This program did not call CAC.`, "ok");
+    }
+    next = { ...next, registry };
   }
   return { ok: next };
 }
@@ -2076,7 +2194,7 @@ export function authorChange(prev: Ledger, next: Ledger, role: Role, today: stri
     );
   }
   if (role === "chairman") {
-    const gated = applyOwnerGates(out, sent, note);
+    const gated = applyOwnerGates(out, sent, today, note);
     if ("error" in gated) return gated;
     out = gated.ok;
   }
@@ -2143,6 +2261,24 @@ export function authorChange(prev: Ledger, next: Ledger, role: Role, today: stri
     );
   }
 
+  if (sent.tickets && !sameJson(sent.tickets, prev.tickets)) {
+    if (role !== "counter") return { error: "Only a gate counter files a gate ticket." };
+    let tickets = { ...(out.tickets ?? {}) };
+    for (const id of Object.keys(sent.tickets)) {
+      if (tickets[id]) continue;
+      const payment = paymentById(id);
+      const ticketId = cleanText(sent.tickets[id]?.id, 40).toUpperCase().replace(/\s+/g, "");
+      if (!/^[A-Z0-9-]{4,40}$/.test(ticketId)) return { error: "Write the gate ticket. Four characters at least." };
+      if (Object.values(tickets).some((item) => item.id === ticketId)) return { error: "That gate ticket is already on another bill." };
+      const by = who.trim();
+      if (!by || by === payment.requestedBy) return { error: "The person who asked cannot file the gate ticket." };
+      if (!isCounter(by)) return { error: "Only a person on the owner's gate list files a ticket." };
+      tickets = { ...tickets, [id]: { id: ticketId, by } };
+      note("ticket", actor, `${by} filed gate ticket ${ticketId} on ${id}. This program does not see the yard.`, "ok");
+    }
+    out = { ...out, tickets };
+  }
+
   const filed = sent.reports.filter((report) => !prev.reports.some((item) => item.id === report.id));
   if (filed.length > 1) return { error: "File one note at a time." };
   if (filed.length === 1) {
@@ -2182,6 +2318,24 @@ export function familyLines(ledger: Ledger): { id: string; name: string; line: s
   return rows;
 }
 
+export function mandateText(ledger: Ledger, company: string): string {
+  const plants = ledger.plants ?? [];
+  const accounts = plants.length
+    ? plants.map((plant) => `${plant.name} · ${plant.account}`).join("\n")
+    : "Name each plant and its 10-digit account before you hand this to the bank.";
+  const waiting = listedPayments().filter((payment) => ledger.released[payment.id] && !ledger.rejected[payment.id] && !ledger.paid?.[payment.id]);
+  const rows = waiting
+    .map((payment) => `${payment.id}  ${payment.amount}  ${vendorById(payment.vendorId).accountNumber.replace(/\D/g, "")}`)
+    .join("\n");
+  return [
+    `To the bank, for ${company || "this company"}.`,
+    "Pay only a transfer whose reference is on this list. Refuse every other debit on these accounts.",
+    accounts,
+    rows || "No released bill is waiting.",
+    "Until the bank accepts this instruction, a payment can still leave. This program does not sit inside the bank.",
+  ].join("\n");
+}
+
 export function roleById(id: Role) {
   const role = ROLES.find((item) => item.id === id);
   if (!role) throw new Error(`Unknown role ${id}`);
@@ -2214,6 +2368,10 @@ export function loadLedger(raw: string | null): Ledger {
       rollout: typeof parsed.rollout === "number" && parsed.rollout >= 0 && parsed.rollout < ROLLOUT.length ? parsed.rollout : 0,
       frozen: parsed.frozen === true,
       watch: parsed.watch === true,
+      ...(Array.isArray(parsed.plants) ? { plants: parsed.plants.filter((item) => item && typeof item.id === "string" && typeof item.name === "string" && typeof item.account === "string").slice(0, 40) } : {}),
+      ...(Array.isArray(parsed.ceilings) ? { ceilings: parsed.ceilings.filter((item) => item && /^[a-z]{3,24}$/.test(item.goods) && Number.isInteger(item.unitNaira)).slice(0, 40) } : {}),
+      ...(isRecord(parsed.tickets) ? { tickets: parsed.tickets } : {}),
+      ...(isRecord(parsed.registry) ? { registry: parsed.registry } : {}),
       ...bankKept,
       ...orderKept,
     };

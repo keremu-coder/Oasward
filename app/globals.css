@@ -270,7 +270,19 @@ button.danger { background: var(--alert); color: var(--on-alert); border: 0; bor
 .locks .actions { display: grid; gap: 10px; }
 .locks .actions button { width: 100%; padding: 14px 16px; }
 .locks .actions p { margin: 0; color: var(--soft); }
-.seat-copy { margin: 0 0 14px; color: var(--soft); }
+.seat-copy { margin: 0 0 14px; color: var(--soft); line-height: 1.5; }
+.welcome { padding-top: max(28px, env(safe-area-inset-top)); }
+.welcome-head { padding: 10px 2px 6px; }
+.welcome .mark { font-size: 32px; }
+.welcome .mark::before { width: 30px; height: 30px; }
+.tagline { margin: 10px 0 0; color: var(--soft); font-size: 15px; line-height: 1.45; max-width: 30em; }
+.step-title { margin: 0 0 8px; font-size: 24px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; }
+.dots { display: flex; gap: 6px; margin-bottom: 18px; }
+.dots span { height: 4px; width: 28px; border-radius: 4px; background: var(--line); }
+.dots span.on { background: var(--accent); }
+.field { display: grid; gap: 6px; }
+.field > span { font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--soft); }
+.locks select { appearance: none; -webkit-appearance: none; color: var(--ink); font: inherit; min-height: 48px; }
 .steps li { margin: 8px 0; }
 .pile {
   display: block;

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import {
+  openBills,
   activityFeed,
   ceoAlerts,
   freshVendor,
@@ -18,7 +19,7 @@ import {
   topThreats,
   weeklyLines,
 } from "@/lib/centre";
-import { nairaFull, supplierChecks, type Ledger, type Vendor } from "@/lib/ledger";
+import { DEPARTMENTS, departmentOf, naira, nairaFull, supplierChecks, type Ledger, type Vendor } from "@/lib/ledger";
 
 const PANELS = [
   ["command", "Command"],
@@ -128,17 +129,24 @@ export function Centre({
         ) : null}
       </div>
 
-      <div className="grid stats">
+      <div className="grid stats three">
         <article className="card">
-          <span>Money at risk</span>
-          <strong>{nairaFull(board.atRisk)}</strong>
+          <span>At risk</span>
+          <strong className="alert-text">{naira(board.atRisk)}</strong>
         </article>
         <article className="card">
-          <span>Money refused</span>
-          <strong>{nairaFull(board.stopped)}</strong>
+          <span>Refused</span>
+          <strong>{naira(board.stopped)}</strong>
+        </article>
+        <article className="card">
+          <span>Held</span>
+          <strong>{naira(board.held)}</strong>
         </article>
       </div>
-      <p className="muted">At risk means a red bill or an officer’s bill still open. Refused means this book said no. Neither number is a bank balance.</p>
+      <details className="explain">
+        <summary>What these numbers mean</summary>
+        <p className="muted">At risk is a red bill or an officer’s bill still open. Refused is what the system blocked. Held is everything not yet released. None of them is a bank balance.</p>
+      </details>
 
       <div className="chips" aria-label="Centre">
         {PANELS.map(([id, label]) => (
@@ -169,8 +177,30 @@ export function Centre({
 function Command({ ledger, onOpen }: { ledger: Ledger; onOpen: (id: string) => void }) {
   const threats = topThreats(ledger);
   const feed = activityFeed(ledger);
+  const open = openBills(ledger);
+  const byDept = DEPARTMENTS.map((name) => ({ name, total: open.filter((payment) => departmentOf(payment) === name).reduce((sum, payment) => sum + payment.amount, 0) }))
+    .filter((row) => row.total > 0)
+    .sort((x, y) => y.total - x.total);
+  const biggest = byDept[0]?.total ?? 1;
   return (
     <>
+      {byDept.length > 0 ? (
+        <>
+          <div className="section-title">
+            <h3>Open money by department</h3>
+            <p>Still to decide</p>
+          </div>
+          <div className="bars">
+            {byDept.map((row) => (
+              <div key={row.name} className="bar-row">
+                <span>{row.name}</span>
+                <i style={{ width: `${Math.max(6, Math.round((row.total / biggest) * 100))}%` }} />
+                <b>{naira(row.total)}</b>
+              </div>
+            ))}
+          </div>
+        </>
+      ) : null}
       <div className="section-title">
         <h3>Top threats</h3>
         <p>Largest red bills</p>
@@ -209,7 +239,7 @@ function Suppliers({ ledger }: { ledger: Ledger }) {
   const vendor = knownVendors().find((item) => item.id === picked) ?? knownVendors()[0];
   return (
     <>
-      <p className="muted">A deal does not start until these checks are read. This is the book’s own list. It is not a credit bureau.</p>
+      <p className="muted">A deal does not start until these checks are read. This is the system’s own list. It is not a credit bureau.</p>
       <label className="field">
         Supplier on the book
         <select value={vendor?.id ?? ""} onChange={(event) => setPicked(event.target.value)}>
@@ -439,7 +469,7 @@ function Week({ ledger, company }: { ledger: Ledger; company: string }) {
 function Lock({ ledger, onFreeze }: { ledger: Ledger; onFreeze: (on: boolean) => void }) {
   return (
     <>
-      <p className="muted">One tap freezes every payment in this book, on this phone, with or without signal. The bank is not frozen. A payment sent outside this door can still leave.</p>
+      <p className="muted">One tap freezes every payment in the system, on this phone, with or without signal. The bank is not frozen. A payment sent outside this door can still leave.</p>
       <button type="button" className="lockdown" onClick={() => onFreeze(!ledger.frozen)}>
         {ledger.frozen ? "Lift the lockdown" : "Lock down every payment"}
       </button>

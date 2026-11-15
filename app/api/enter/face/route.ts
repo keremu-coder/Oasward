@@ -7,7 +7,7 @@ export async function GET(request: Request) {
   if (foreign) return foreign;
   const result = await faceOptions(request);
   if ("error" in result) return Response.json({ error: result.error }, { status: 401 });
-  return Response.json({ step: result.step, options: result.options }, { headers: { "set-cookie": result.cookie } });
+  return Response.json({ step: result.step, options: result.options, canSkip: result.canSkip }, { headers: { "set-cookie": result.cookie } });
 }
 
 export const POST = serial(async (request: Request) => {
@@ -16,7 +16,15 @@ export const POST = serial(async (request: Request) => {
   const body = (await request.json().catch(() => null)) as {
     response?: RegistrationResponseJSON | AuthenticationResponseJSON;
     home?: boolean;
+    skip?: boolean;
   } | null;
+  if (body?.skip) {
+    const skipped = await faceCheck(request, {} as RegistrationResponseJSON, false, true);
+    if ("error" in skipped) return Response.json({ error: skipped.error }, { status: 401 });
+    const h = new Headers();
+    for (const cookie of skipped.cookies) h.append("set-cookie", cookie);
+    return Response.json({ person: skipped.person }, { headers: h });
+  }
   if (!body?.response) return Response.json({ error: "The device did not answer." }, { status: 400 });
   const result = await faceCheck(request, body.response, Boolean(body.home));
   if ("error" in result) return Response.json({ error: result.error }, { status: 401 });

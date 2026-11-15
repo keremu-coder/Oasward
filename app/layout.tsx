@@ -28,7 +28,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en" suppressHydrationWarning>
       <head>
         {/* Sets the remembered day or night before the first paint, so the page never flashes the wrong one. */}
-        <script dangerouslySetInnerHTML={{ __html: 'try{var t=localStorage.getItem("oasward-theme");if(t==="dark"||t==="light")document.documentElement.setAttribute("data-theme",t)}catch(e){}' }} />
+        <script dangerouslySetInnerHTML={{ __html: 'try{var t=localStorage.getItem("oasward-theme");if(t==="dark"||t==="light"){document.documentElement.setAttribute("data-theme",t);var c=t==="dark"?"#05080f":"#f1e9da";document.querySelectorAll('meta[name=theme-color]').forEach(function(m){m.setAttribute("content",c)})}}catch(e){}' }} />
       </head>
       <body>
         <Boot />

@@ -626,23 +626,32 @@ export function payFileCsv(rows: { id: string; account: string; accountName: str
   return lines.join("\n");
 }
 
+export const PAY_CURRENCIES = ["NGN", "USD", "EUR", "GBP", "CNY", "HKD"] as const;
+export type PayCurrency = (typeof PAY_CURRENCIES)[number];
+
+export function payCurrency(value: string | undefined): PayCurrency {
+  const code = (value ?? "").toUpperCase();
+  return (PAY_CURRENCIES as readonly string[]).includes(code) ? (code as PayCurrency) : "NGN";
+}
+
 export type PayInstruction = {
   id: string;
   debtorAccount: string;
   debtorName: string;
+  debtorBic?: string;
   creditorAccount: string;
   creditorName: string;
   amount: number;
   purpose: string;
 };
 
-export type PayFile = { xml: string; count: number; total: number; leftOut: string[] };
+export type PayFile = { xml: string; count: number; total: number; currency: PayCurrency; ids: string[]; leftOut: string[] };
 
 /**
- * The file a bank already uploads. Only whole naira, only an account that fits unchanged.
- * A bill that does not fit is named in leftOut and is not in the file.
+ * The file a bank already uploads. Whole units only. An account that does not fit is left out, not cut.
+ * Currency is the one the company named. Nothing is converted.
  */
-export function payFilePain(company: string, date: string, rows: PayInstruction[]): PayFile {
+export function payFilePain(company: string, date: string, rows: PayInstruction[], currency: PayCurrency = "NGN"): PayFile {
   const leftOut: string[] = [];
   const ready: PayInstruction[] = [];
   for (const row of rows) {
@@ -654,11 +663,11 @@ export function payFilePain(company: string, date: string, rows: PayInstruction[
   const total = ready.reduce((sum, row) => sum + row.amount, 0);
   const groups = new Map<string, PayInstruction[]>();
   for (const row of ready) {
-    const key = `${row.debtorAccount}|${row.debtorName}`;
+    const key = `${row.debtorAccount}|${row.debtorName}|${bicOf(row.debtorBic) ?? ""}`;
     groups.set(key, [...(groups.get(key) ?? []), row]);
   }
   const stamp = /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : "1970-01-01";
-  const messageId = `OAS${hash(`${company}|${stamp}|${ready.map((row) => row.id).join(",")}`)}`.slice(0, 35);
+  const messageId = `OAS${hash(`${company}|${stamp}|${currency}|${ready.map((row) => row.id).join(",")}`)}`.slice(0, 35);
   const body = [
     `<?xml version="1.0" encoding="UTF-8"?>`,
     `<Document xmlns="urn:iso:std:iso:20022:tech:xsd:pain.001.001.03">`,
@@ -685,14 +694,14 @@ export function payFilePain(company: string, date: string, rows: PayInstruction[
       `<ReqdExctnDt>${stamp}</ReqdExctnDt>`,
       `<Dbtr><Nm>${xmlText(debtor.debtorName.slice(0, 70))}</Nm></Dbtr>`,
       `<DbtrAcct>${accountId(debtor.debtorAccount)}</DbtrAcct>`,
-      `<DbtrAgt><FinInstnId><Othr><Id>NOTPROVIDED</Id></Othr></FinInstnId></DbtrAgt>`,
+      debtorAgent(debtor.debtorBic),
       `<ChrgBr>SLEV</ChrgBr>`,
     );
     for (const row of list) {
       body.push(
         `<CdtTrfTxInf>`,
         `<PmtId><EndToEndId>${xmlText(row.id)}</EndToEndId></PmtId>`,
-        `<Amt><InstdAmt Ccy="NGN">${money(row.amount)}</InstdAmt></Amt>`,
+        `<Amt><InstdAmt Ccy="${currency}">${money(row.amount)}</InstdAmt></Amt>`,
         `<Cdtr><Nm>${xmlText(row.creditorName.slice(0, 70))}</Nm></Cdtr>`,
         `<CdtrAcct>${accountId(row.creditorAccount)}</CdtrAcct>`,
         `<RmtInf><Ustrd>${xmlText(row.purpose)}</Ustrd></RmtInf>`,
@@ -702,17 +711,28 @@ export function payFilePain(company: string, date: string, rows: PayInstruction[
     body.push(`</PmtInf>`);
   }
   body.push(`</CstmrCdtTrfInitn>`, `</Document>`);
-  return { xml: body.join("\n"), count: ready.length, total, leftOut };
+  return { xml: body.join("\n"), count: ready.length, total, currency, ids: ready.map((row) => row.id), leftOut };
 }
 
 function payRowFault(row: PayInstruction): string | null {
   if (!/^[A-Za-z0-9-]{1,35}$/.test(row.id)) return "the reference does not fit a payment file unchanged";
-  if (!Number.isInteger(row.amount) || row.amount <= 0) return "the amount is not whole naira";
+  if (!Number.isInteger(row.amount) || row.amount <= 0) return "the amount is not a whole unit. Cents and kobo are not rounded.";
   if (!accountId(row.debtorAccount)) return "the account the money leaves has no number this file can carry";
   if (!accountId(row.creditorAccount)) return "the vendor account has no number this file can carry";
   if (!row.debtorName.trim() || !row.creditorName.trim()) return "a name is missing";
   if (row.debtorName.length > 70 || row.creditorName.length > 70) return "a name is longer than the file allows, and it was not cut";
   return null;
+}
+
+function bicOf(value: string | undefined): string | null {
+  const code = (value ?? "").replace(/\s+/g, "").toUpperCase();
+  return /^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/.test(code) ? code : null;
+}
+
+function debtorAgent(bic: string | undefined): string {
+  const code = bicOf(bic);
+  if (!code) return `<DbtrAgt><FinInstnId><Othr><Id>NOTPROVIDED</Id></Othr></FinInstnId></DbtrAgt>`;
+  return `<DbtrAgt><FinInstnId><BIC>${code}</BIC></FinInstnId></DbtrAgt>`;
 }
 
 function accountId(account: string): string | null {

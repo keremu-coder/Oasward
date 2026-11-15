@@ -21,7 +21,7 @@ import {
   cashPicture,
   accountHistory,
 } from "@/lib/centre";
-import { parseOrders, parseStatement, payFileCsv, payFilePain, sealText } from "@/lib/bank";
+import { parseOrders, parseStatement, PAY_CURRENCIES, payFileCsv, payFilePain, sealText } from "@/lib/bank";
 import { DEPARTMENTS, departmentOf, listedPayments, mandateText, naira, nairaFull, supplierChecks, todayStamp, vendorById, type Ledger, type Vendor } from "@/lib/ledger";
 
 const PANELS = [
@@ -530,6 +530,7 @@ function Gates({ ledger, onChange }: { ledger: Ledger; onChange: (next: Ledger, 
   const [ref, setRef] = useState("");
   const [plantName, setPlantName] = useState("");
   const [plantAccount, setPlantAccount] = useState("");
+  const [plantBic, setPlantBic] = useState("");
   const [ceilingGoods, setCeilingGoods] = useState("");
   const [ceilingNaira, setCeilingNaira] = useState("");
   const [rc, setRc] = useState("");
@@ -544,19 +545,41 @@ function Gates({ ledger, onChange }: { ledger: Ledger; onChange: (next: Ledger, 
           className="card"
           onSubmit={(event) => {
             event.preventDefault();
-            const account = plantAccount.replace(/\D/g, "");
-            if (plantName.trim().length < 2 || account.length !== 10) return;
+            const picked = (event.currentTarget.elements.namedItem("currency") as HTMLSelectElement).value;
+            onChange({ ...ledger, currency: picked as Ledger["currency"] }, `This book is ${picked}. A figure is not converted.`);
+          }}
+        >
+          <span>Currency of this book</span>
+          <select name="currency" defaultValue={ledger.currency ?? "NGN"} aria-label="Currency" disabled={Boolean(ledger.issued)}>
+            {PAY_CURRENCIES.map((code) => (
+              <option key={code} value={code}>{code}</option>
+            ))}
+          </select>
+          <p className="muted">{ledger.issued ? "A file is sealed. The currency stays." : "Naira, dollar, euro, pound, yuan, or Hong Kong dollar. Nothing is converted."}</p>
+          <button type="submit" className="primary" disabled={Boolean(ledger.issued)}>Set the currency</button>
+        </form>
+      ) : null}
+      {owner ? (
+        <form
+          className="card"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const account = plantAccount.replace(/\s+/g, "").toUpperCase();
+            const bic = plantBic.replace(/\s+/g, "").toUpperCase();
+            if (plantName.trim().length < 2 || account.length < 8) return;
             onChange(
-              { ...ledger, plants: [...(ledger.plants ?? []), { id: `plt-${account}`, name: plantName.trim(), account }] },
+              { ...ledger, plants: [...(ledger.plants ?? []), { id: `plt-${account}`, name: plantName.trim(), account, ...(bic ? { bic } : {}) }] },
               `${plantName.trim()} is on the book. A bill has to name that plant.`,
             );
             setPlantName("");
             setPlantAccount("");
+            setPlantBic("");
           }}
         >
           <span>Plant and the account it pays from</span>
           <input className="counter" value={plantName} onChange={(event) => setPlantName(event.target.value)} placeholder="Plant name" aria-label="Plant name" />
-          <input className="counter" inputMode="numeric" value={plantAccount} onChange={(event) => setPlantAccount(event.target.value)} placeholder="10-digit account" aria-label="Plant account" />
+          <input className="counter" value={plantAccount} onChange={(event) => setPlantAccount(event.target.value)} placeholder="Account or IBAN" aria-label="Plant account" />
+          <input className="counter" value={plantBic} onChange={(event) => setPlantBic(event.target.value)} placeholder="Bank code, if you have it" aria-label="Bank code" />
           <button type="submit" className="primary">Add the plant</button>
         </form>
       ) : null}
@@ -749,12 +772,14 @@ export function BankPanel({ ledger, company, onChange }: { ledger: Ledger; compa
         id: payment.id,
         debtorAccount: plant?.account ?? "",
         debtorName: plant?.name || company || "This company",
+        debtorBic: plant?.bic,
         creditorAccount: vendor.accountNumber,
         creditorName: vendor.accountName,
         amount: payment.amount,
         purpose: payment.purpose,
       };
     }),
+    ledger.currency ?? "NGN",
   );
   const [seal, setSeal] = useState("");
   const [handed, setHanded] = useState("");
@@ -912,10 +937,15 @@ export function BankPanel({ ledger, company, onChange }: { ledger: Ledger; compa
       <article className="card">
         <h3>Payment file</h3>
         <p className="muted">
-          This is the file a bank uploads. It contains only a released bill whose plant and vendor account fit unchanged. It is naira. The seal is {seal ? seal.slice(0, 16) : "…"}. The person who uploads it reads those sixteen back. If they differ, the file was changed.
+          This is the file a bank uploads. It is {ledger.currency ?? "NGN"}. It contains only a released bill whose account fits unchanged. The seal is {seal ? seal.slice(0, 16) : "…"}. The person who uploads it reads those sixteen back. {ledger.issued ? `Sealed ${ledger.issued.at}. A debit that is not in it is outside the file.` : "Seal it before it is uploaded. Until then a typed transfer cannot be called outside the file."}
         </p>
         {pain.leftOut.length > 0 ? <p className="muted">Left out: {pain.leftOut.join(" ")}</p> : null}
         <textarea className="counter" readOnly value={pain.xml} aria-label="Payment file" />
+        {ledger.role === "chairman" ? (
+          <button type="button" className="primary" onClick={() => onChange({ ...ledger, issue: true }, "The payment file is sealed.")}>
+            Seal this file
+          </button>
+        ) : null}
         <button
           type="button"
           className="primary"

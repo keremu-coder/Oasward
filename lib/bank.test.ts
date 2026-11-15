@@ -216,6 +216,55 @@ test("the payment file carries only a bill that fits, and the seal changes when 
   assert.equal((await sealText(made.xml)).length, 64);
 });
 
+test("a dollar file names the currency and the bank code, and it does not convert", () => {
+  const made = payFilePain("Starlink", "2026-11-16", [
+    {
+      id: "SL-1",
+      debtorAccount: "GB29NWBK60161331926819",
+      debtorName: "Starlink",
+      debtorBic: "CHASUS33",
+      creditorAccount: "12345678",
+      creditorName: "A vendor",
+      amount: 50,
+      purpose: "Terminal",
+    },
+  ], "USD");
+  assert.equal(made.currency, "USD");
+  assert.deepEqual(made.ids, ["SL-1"]);
+  assert.match(made.xml, /Ccy="USD"/);
+  assert.match(made.xml, /<BIC>CHASUS33<\/BIC>/);
+  assert.equal(made.xml.includes("NGN"), false);
+});
+
+test("only the owner seals the payment file, and a sealed file cannot be wiped", () => {
+  const liveVendor: Vendor = { ...vendor, id: "co-1", accountNumber: "2041198834" };
+  const liveBill: Payment = { ...bill, id: "c", vendorId: "co-1", site: "Escravos", amount: 1000, needsField: false };
+  const open: Ledger = {
+    ...initialLedger(),
+    role: "chairman",
+    released: { c: { at: "2026-11-16", by: "chairman", override: true, reason: "Seen." } },
+    rejected: {},
+    plants: [{ id: "plt-0123456789", name: "Escravos", account: "0123456789", bic: "CHASUS33" }],
+  };
+  try {
+    bindCompany({ name: "Chevron Escravos", live: true, vendors: [liveVendor], payments: [liveBill], seats: {} });
+    const named = authorChange(open, { ...open, currency: "USD" }, "chairman", "2026-11-16", "Owner");
+    assert.ok("ok" in named);
+    assert.equal(named.ok.currency, "USD");
+    const sealed = authorChange(named.ok, { ...named.ok, issue: true }, "chairman", "2026-11-16", "Owner");
+    assert.ok("ok" in sealed);
+    assert.deepEqual(sealed.ok.issued?.ids, ["c"]);
+    assert.equal(sealed.ok.issued?.currency, "USD");
+    assert.equal(sealed.ok.issue, undefined);
+    const staff = authorChange(sealed.ok, { ...sealed.ok, currency: "NGN" }, "finance", "2026-11-16", "Amaka Briggs");
+    assert.ok("error" in staff);
+    const wiped = authorChange(sealed.ok, { ...sealed.ok, issued: undefined }, "chairman", "2026-11-16", "Owner");
+    assert.ok("error" in wiped);
+  } finally {
+    useCompanyBooks([], [], false);
+  }
+});
+
 test("account watch flags a debit that matches no bill, and stays quiet when it is off", () => {
   const parsed = parseStatement("2026-11-05, 1000, out, 2041198834, Unknown transfer, X9");
   assert.ok("ok" in parsed);

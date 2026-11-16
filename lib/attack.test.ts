@@ -38,7 +38,8 @@ test("the open page does not name the company, a new address does not reset the 
 });
 
 test("two companies judged at the same moment do not swap bills", async () => {
-  const { bindCompany, enterShelf, listedPayments } = await import("./ledger");
+  const { bindCompany, listedPayments } = await import("./ledger");
+  const { enterShelf } = await import("./shelf.server");
   const [left, right] = await Promise.all([
     enterShelf(async () => {
       bindCompany({ name: "Alpha Yard", live: true, vendors: [], payments: [{ id: "bill-alpha" } as never] });

@@ -1,6 +1,5 @@
 export type Role = "chairman" | "finance" | "procurement" | "site" | "witness" | "counter";
 
-import { AsyncLocalStorage } from "node:async_hooks";
 import { BRAND } from "./brand";
 import { accountFits, billMoney, keepAnswer, keepExit, keepPass, makeExit, makePass, orderFlag, outsideLines, PAY_CURRENCIES, payCurrency, payFilePain, referenceFits, sealFor, statementCoversBill, cleanBankLines, cleanOrders, reflect, type BankAnswer, type BankLine, type Exit, type OrderLine, type Pass, type PayCurrency, type PayInstruction } from "./bank";
 import { priceCreep, registerNote, sameLegalName, unitLeak, type WorldHit } from "./world";
@@ -1135,7 +1134,7 @@ function trim(x: number): string {
     .replace(/(\.\d)0$/, "$1");
 }
 
-type Shelf = {
+export type Shelf = {
   live: boolean;
   name: string;
   vendors: Vendor[];
@@ -1144,16 +1143,20 @@ type Shelf = {
   counters: string[];
 };
 
-const shelves = new AsyncLocalStorage<Shelf>();
 const shared: Shelf = { live: false, name: "", vendors: [], payments: [], officers: [], counters: [] };
+let readShelf: () => Shelf = () => shared;
 
-function box(): Shelf {
-  return shelves.getStore() ?? shared;
+/** The server points this at one shelf per request. The phone keeps the single shared shelf. */
+export function setShelfReader(read: () => Shelf): void {
+  readShelf = read;
 }
 
-/** One request, one company. A second request cannot swap the bills this request is judging. */
-export function enterShelf<T>(job: () => Promise<T>): Promise<T> {
-  return shelves.run({ live: false, name: "", vendors: [], payments: [], officers: [], counters: [] }, job);
+export function sharedShelf(): Shelf {
+  return shared;
+}
+
+function box(): Shelf {
+  return readShelf();
 }
 
 export function isLiveBook(): boolean {

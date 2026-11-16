@@ -377,6 +377,8 @@ export type CompanyBook = {
   vendors: Vendor[];
   payments: Payment[];
   live: boolean;
+  /** The company's public key. The private key is not stored. */
+  key?: string;
 };
 
 export function emptyCompany(): CompanyBook {
@@ -400,6 +402,7 @@ function asCompany(value: unknown): CompanyBook {
     vendors: Array.isArray(raw.vendors) ? raw.vendors : [],
     payments: Array.isArray(raw.payments) ? raw.payments : [],
     live: raw.live === true,
+    ...(typeof raw.key === "string" && /^[A-Za-z0-9_-]{40,200}$/.test(raw.key) ? { key: raw.key } : {}),
   };
 }
 

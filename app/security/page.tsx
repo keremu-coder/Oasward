@@ -28,7 +28,7 @@ export default function Security() {
       <p>Match the public key on the certificate with the key below. Then check the signature. If either one fails, the paper was changed, or it was not signed here.</p>
       {key ? <p className="notice" style={{ wordBreak: "break-all" }}>{key}</p> : <p className="notice">{missing}</p>}
       <CheckCertificate />
-      <p className="muted">The padlock on this site is the host's certificate. The certificate above is this server's signature on one book. An outside auditor has not signed this key.</p>
+      <p className="muted">The padlock on this site is the host's certificate. The certificate above is this server's signature on one book. An outside auditor has not signed this key. The book report is a different paper: the company signs that with a key this server does not keep.</p>
       <LegalLinks />
     </main>
   );

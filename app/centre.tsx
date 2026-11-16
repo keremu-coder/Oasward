@@ -34,6 +34,7 @@ const PANELS = [
   ["match", "Match"],
   ["materials", "Materials"],
   ["record", "Tamper"],
+  ["door", "Door"],
   ["week", "Week"],
   ["gates", "Gates"],
   ["bank", "Bank"],
@@ -219,6 +220,7 @@ export function Centre({
       {panel === "match" ? <Match ledger={ledger} onOpen={onOpen} /> : null}
       {panel === "materials" ? <Materials ledger={ledger} /> : null}
       {panel === "record" ? <Tamper ledger={ledger} /> : null}
+      {panel === "door" ? <Door /> : null}
       {panel === "week" ? <Week ledger={ledger} company={company} /> : null}
       {panel === "gates" ? <Gates ledger={ledger} onChange={onChange} onOpened={onOpened} /> : null}
       {panel === "bank" ? <BankPanel ledger={ledger} company={company} onChange={onChange} /> : null}
@@ -611,6 +613,117 @@ function Materials({ ledger }: { ledger: Ledger }) {
         ))}
       </div>
     </>
+  );
+}
+
+function Door() {
+  const [held, setHeld] = useState("");
+  const [once, setOnce] = useState("");
+  const [file, setFile] = useState("");
+  const [report, setReport] = useState("");
+  const [note, setNote] = useState<string | null>(null);
+
+  async function post(body: object) {
+    const res = await fetch("/api/adopt", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setNote(data.error ?? "That was not done.");
+      return null;
+    }
+    return data;
+  }
+
+  return (
+    <div className="list">
+      <p className="muted">Your user list. Your key. A report an auditor can check. A file from the system you already run. This is not a live connection, and it is not an auditor's signature.</p>
+      <div className="actions">
+        <button
+          type="button"
+          className="primary"
+          onClick={() => {
+            void post({ makeKey: true, privateKey: held }).then((data) => {
+              if (!data?.privateKey) return;
+              setOnce(data.privateKey);
+              setHeld(data.privateKey);
+              setNote("Save this key. It is not stored. It will not be shown again.");
+            });
+          }}
+        >
+          Make the company key
+        </button>
+        {once ? (
+          <button type="button" className="keybox" onClick={() => void navigator.clipboard?.writeText(once).then(() => setNote("The key is copied. Keep it off this phone."))}>
+            <span style={{ wordBreak: "break-all" }}>{once}</span>
+            <em>Tap to copy. Then put it somewhere this server cannot see.</em>
+          </button>
+        ) : null}
+        <input className="counter" value={held} onChange={(event) => setHeld(event.target.value)} placeholder="Paste the company key to sign" aria-label="Company key" autoComplete="off" />
+        <button
+          type="button"
+          onClick={() => {
+            void post({ sign: true, privateKey: held }).then((data) => {
+              if (!data?.text) return;
+              setReport(data.text);
+              setNote("The report is signed with the company key. This server did not keep the key.");
+            });
+          }}
+        >
+          Sign the book report
+        </button>
+        <textarea value={report} onChange={(event) => setReport(event.target.value)} placeholder="The book report appears here. Paste one to check it." aria-label="Book report" />
+        <button
+          type="button"
+          onClick={() => {
+            void post({ text: report }).then((data) => {
+              if (!data) return;
+              setNote(data.ok ? `${data.company}. ${data.history}. Issued ${data.issued}. The company signature matches.` : (data.reason ?? "This is not a book report."));
+            });
+          }}
+        >
+          Check this report
+        </button>
+      </div>
+      <div className="actions">
+        <textarea value={file} onChange={(event) => setFile(event.target.value)} placeholder={"name,role\nAda Okonkwo,finance\n\nOr a file with [people], [vendors] and [invoices]."} aria-label="File from the company system" />
+        <button
+          type="button"
+          className="primary"
+          onClick={() => {
+            void post({ file }).then(async (data) => {
+              if (!data) return;
+              let invoices = "";
+              if (data.invoices) {
+                const res = await fetch("/api/company", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ invoices: data.invoices }) });
+                const body = await res.json().catch(() => ({}));
+                invoices = res.ok ? ` ${body.count ?? 0} invoices were filed.` : ` ${body.error ?? "The invoices were not filed."}`;
+              }
+              setNote(`${data.addedPeople ?? 0} people added. ${data.addedVendors ?? 0} vendors added. A vendor from a file is not approved.${data.stopped ? ` ${data.stopped}` : ""}${invoices}`);
+            });
+          }}
+        >
+          Bring this file in
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            void fetch("/api/adopt")
+              .then((res) => res.json().then((data) => ({ ok: res.ok, data })))
+              .then(({ ok, data }) => {
+                if (!ok) {
+                  setNote(data.error ?? "The file was not made.");
+                  return;
+                }
+                setFile(data.file ?? "");
+                setNote(data.hasKey ? "The book file is in the box. It has no private key." : "The book file is in the box. Make the company key before an auditor can check a signature.");
+              })
+              .catch(() => setNote("The file was not made."));
+          }}
+        >
+          Copy this company's file
+        </button>
+      </div>
+      {note ? <p className="notice">{note}</p> : null}
+    </div>
   );
 }
 

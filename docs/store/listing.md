@@ -12,7 +12,7 @@ Oasward is a book a company uses before its bank pays.
 
 One officer cannot raise a contractor and pay that contractor. Someone who did not ask for the payment has to see that the work arrived. A vendor tied to staff stays frozen. Bills split to slip under a limit are one bill. A price more than double the last price is shown in red.
 
-The owner sees one list, in plain sentences. Red means do not pay. He presses Pay or No. The company's bank still pays. This app does not hold money, does not take a card, and does not connect to a bank.
+The owner sees one list, in plain sentences. Red means do not pay. He presses Pay or No. The company's bank still pays. This app does not hold money, does not take a card, and does not connect to a bank. A company can bring in its own user list and its bills as a file. That file is not a live connection.
 
 It works at a yard after one open with signal. It does not claim theft is gone.
 

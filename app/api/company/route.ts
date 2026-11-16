@@ -1,10 +1,11 @@
 import { randomBytes } from "crypto";
-import { DOOR, addCompany, openCompany, openSeal, readCompany, readCookie, readGroup, refuseCrossSite, writeCompany, writeLedger, type CompanyBook } from "@/lib/door.server";
+import { DOOR, addCompany, groupBrief, openCompany, openSeal, readCompany, readCookie, readGroup, refuseCrossSite, writeCompany, writeLedger, type CompanyBook } from "@/lib/door.server";
 import { exclusive } from "@/lib/exclusive";
 import { companyLedger, goodsWords, todayStamp, type Payment, type Vendor } from "@/lib/ledger";
 import { sameLegalName, lookupLegalEntity, type WorldHit } from "@/lib/world";
 import { readLedger } from "@/lib/door.server";
 import { sealTrail } from "@/lib/chain";
+import { parseInvoices, type InvoiceRow } from "@/lib/bank";
 import { serial } from "@/lib/store";
 
 function clean(value: unknown, max: number): string {
@@ -18,7 +19,8 @@ export async function GET(request: Request) {
   if (!person) return Response.json({ error: "Sign in as yourself." }, { status: 401 });
   const company = await readCompany();
   const group = await readGroup();
-  return Response.json({ company, group });
+  const brief = person.role === "chairman" ? await groupBrief() : [];
+  return Response.json({ company, group, brief });
 }
 
 export const POST = serial(async (request: Request) => {
@@ -54,8 +56,29 @@ export const POST = serial(async (request: Request) => {
     watch?: boolean;
     newCompany?: string;
     open?: string;
+    invoices?: string;
   } | null;
   if (!body) return Response.json({ error: "Nothing was sent." }, { status: 400 });
+  if (typeof body.invoices === "string") {
+    const parsed = parseInvoices(body.invoices);
+    if ("error" in parsed) return Response.json({ error: parsed.error }, { status: 400 });
+    try {
+      const saved = await exclusive("company", async () => {
+        const book = await readCompany();
+        const ledger = await readLedger();
+        const added = addInvoiceList(book, parsed.ok, ledger.goods ?? []);
+        if ("error" in added) return added;
+        await writeCompany(added.ok);
+        return { book: added.ok, count: added.count };
+      });
+      if ("error" in saved) return Response.json({ error: saved.error }, { status: 400 });
+      return Response.json({ company: saved.book, count: saved.count });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "The invoices were not brought in.";
+      if (message.startsWith("The record")) return Response.json({ error: message }, { status: 503 });
+      throw error;
+    }
+  }
   if (typeof body.newCompany === "string") {
     const added = await addCompany(clean(body.newCompany, 80));
     if ("error" in added) return Response.json({ error: added.error }, { status: 400 });
@@ -108,6 +131,61 @@ export const POST = serial(async (request: Request) => {
     throw error;
   }
 });
+
+function addInvoiceList(book: CompanyBook, rows: InvoiceRow[], extraGoods: string[]): { ok: CompanyBook; count: number } | { error: string } {
+  const words = [...goodsWords(), ...extraGoods];
+  let next = book;
+  let count = 0;
+  for (const row of rows) {
+    if (next.payments.some((payment) => payment.invoice.toLowerCase() === row.invoice.toLowerCase())) {
+      return { error: `${row.invoice} is already a bill. The list was not brought in.` };
+    }
+    if (sameLegalName(row.vendorName, next.name)) return { error: `${row.vendorName} is your own company. That row stays out.` };
+    if (!words.some((word) => word.length >= 3 && row.purpose.toLowerCase().includes(word.toLowerCase()))) {
+      return { error: `${row.invoice} does not name the goods. Use one of these words: ${words.join(", ")}.` };
+    }
+    const sameAccount = next.vendors.find((vendor) => vendor.accountNumber.replace(/\s+/g, "").toUpperCase() === row.account);
+    if (sameAccount && sameAccount.name.toLowerCase() !== row.vendorName.toLowerCase()) {
+      return { error: `${row.account} is already ${sameAccount.name}. It was not given to ${row.vendorName}.` };
+    }
+    const id = randomBytes(4).toString("hex");
+    const vendor: Vendor = sameAccount ?? {
+      id: `co-${id}`,
+      name: row.vendorName,
+      cac: "Not on file",
+      tin: "",
+      tinValid: false,
+      incorporated: "",
+      firstPaid: todayStamp(),
+      shelf: false,
+      bank: "Not on file",
+      accountName: row.accountName,
+      accountNumber: row.account,
+      directors: "",
+      historicalPaid: 0,
+      world: { state: "unreachable", note: "The global register did not answer. Nothing was assumed." },
+    };
+    const payment: Payment = {
+      id: `bill-${id}`,
+      vendorId: vendor.id,
+      amount: row.amount,
+      purpose: row.purpose,
+      requestedBy: "Invoice list",
+      site: row.site,
+      po: null,
+      poAmount: null,
+      invoice: row.invoice,
+      needsField: true,
+      splitGroup: null,
+      date: todayStamp(),
+      qty: undefined,
+      currency: row.currency,
+    };
+    next = { ...next, vendors: sameAccount ? next.vendors : [...next.vendors, vendor], payments: [...next.payments, payment] };
+    count += 1;
+  }
+  return { ok: next, count };
+}
 
 function addBill(book: CompanyBook, bill: NonNullable<{
   vendorName?: string;

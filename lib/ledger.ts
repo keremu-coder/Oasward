@@ -1,7 +1,7 @@
 export type Role = "chairman" | "finance" | "procurement" | "site" | "witness" | "counter";
 
 import { BRAND } from "./brand";
-import { billMoney, orderFlag, PAY_CURRENCIES, payCurrency, payFilePain, referenceFits, sealFor, statementCoversBill, cleanBankLines, cleanOrders, reflect, type BankLine, type OrderLine, type PayCurrency, type PayInstruction } from "./bank";
+import { accountFits, billMoney, orderFlag, PAY_CURRENCIES, payCurrency, payFilePain, referenceFits, sealFor, statementCoversBill, cleanBankLines, cleanOrders, reflect, type BankLine, type OrderLine, type PayCurrency, type PayInstruction } from "./bank";
 import { priceCreep, registerNote, sameLegalName, unitLeak, type WorldHit } from "./world";
 export type Severity = "hard" | "proof";
 
@@ -87,6 +87,7 @@ export type Ledger = {
   seals?: Partial<Record<PayCurrency, IssuedFile>>;
   issue?: boolean;
   issueCurrency?: PayCurrency;
+  deputySeal?: boolean;
 };
 
 export type Plant = { id: string; name: string; account: string; bic?: string };
@@ -1447,12 +1448,12 @@ export function liveFlags(p: Payment, ledger: Ledger): Flag[] {
       detail: "Write the tax number, the year the company opened, and a director's full name. This program does not call the tax office. A blank is not a pass.",
     });
   }
-  if (vendor.accountNumber.replace(/\D/g, "").length !== 10) {
+  if (!accountFits(vendor.accountNumber)) {
     flags.push({
       code: "account",
       severity: "hard",
-      title: "The account number is not a 10-digit account",
-      detail: "An account that is missing, shared, or opened without a real number does not get paid. The owner still has to sign that they know whose account it is.",
+      title: "The account does not fit a payment file",
+      detail: "The account must be the bank's number, unchanged. A missing account, or one that had to be shortened, does not get paid.",
     });
   }
   if (liveOfficerNames.includes(p.requestedBy) && liveCounterNames.includes(p.requestedBy)) {
@@ -1912,6 +1913,7 @@ export function seatChange(prev: Ledger, next: Ledger, role: Role): string | nul
     if (Boolean(next.watch) !== Boolean(prev.watch)) return ownerOnly(role);
     if (!sameJson(next.plants, prev.plants) || !sameJson(next.ceilings, prev.ceilings) || !sameJson(next.registry, prev.registry)) return ownerOnly(role);
     if ((next.currency ?? "NGN") !== (prev.currency ?? "NGN") || !sameJson(next.issued, prev.issued)) return ownerOnly(role);
+    if (Boolean(next.deputySeal) !== Boolean(prev.deputySeal)) return ownerOnly(role);
     if (!sameJson(next.bankList, prev.bankList) || !sameJson(next.vendorOk, prev.vendorOk)) return ownerOnly(role);
     if (!sameJson(next.related, prev.related) || Boolean(next.relatedSet) !== Boolean(prev.relatedSet)) return ownerOnly(role);
     if (!sameJson(next.goods, prev.goods) || !sameJson(next.witness, prev.witness)) return ownerOnly(role);
@@ -2251,6 +2253,17 @@ export function authorChange(prev: Ledger, next: Ledger, role: Role, today: stri
     out = { ...out, currency: payCurrency(code) };
     note("currency", "Chairman", `This book is ${code}. A figure is not converted into another currency.`, "ok");
   }
+  if (Boolean(sent.deputySeal) !== Boolean(prev.deputySeal)) {
+    out = { ...out, deputySeal: Boolean(sent.deputySeal) };
+    note(
+      "deputy",
+      "Chairman",
+      out.deputySeal
+        ? "Finance may seal a file when every bill in it is at or under the line. A bill over the line stays with the owner."
+        : "Only the owner seals the payment file.",
+      "ok",
+    );
+  }
   if (role === "chairman") {
     const gated = applyOwnerGates(out, sent, today, note);
     if ("error" in gated) return gated;
@@ -2263,11 +2276,15 @@ export function authorChange(prev: Ledger, next: Ledger, role: Role, today: stri
   if ("error" in paid) return paid;
   out = paid.ok;
   if (wantIssue) {
-    if (role !== "chairman") return { error: "Only the owner seals the payment file." };
     const asked = typeof next.issueCurrency === "string" ? next.issueCurrency.toUpperCase() : (out.currency ?? "NGN");
     if (!(PAY_CURRENCIES as readonly string[]).includes(asked)) return { error: "That currency is not on the list. Nothing was converted." };
     const currency = payCurrency(asked);
-    const made = payFilePain(liveCompanyName || "Company", today, fileInstructions(out, currency), currency);
+    const rows = fileInstructions(out, currency);
+    const over = rows.some((row) => row.amount > out.line);
+    if (role !== "chairman" && !(role === "finance" && out.deputySeal && !over)) {
+      return { error: over && out.deputySeal ? "A bill over the line is sealed by the owner." : "Only the owner seals the payment file." };
+    }
+    const made = payFilePain(liveCompanyName || "Company", today, rows, currency);
     if (made.leftOut.length > 0) return { error: `Not sealed. ${made.leftOut[0]}` };
     if (made.count === 0) return { error: "Nothing in that currency fit the payment file. A released bill needs the plant account before it can be sealed." };
     const previous = sealFor(out, currency);
@@ -2275,7 +2292,7 @@ export function authorChange(prev: Ledger, next: Ledger, role: Role, today: stri
     if (waiting.some((id) => !made.ids.includes(id))) return { error: "A bill already sealed is missing from this file." };
     const seals = { ...(out.seals ?? {}), [currency]: { at: today, ids: made.ids, total: made.total, currency } };
     out = { ...out, seals, issued: seals[out.currency ?? "NGN"] ?? out.issued };
-    note("seal", "Chairman", `Payment file sealed in ${currency}. ${made.count} payments, ${made.total}. A debit in ${currency} that is not one of these is outside the file.`, "ok");
+    note("seal", role === "chairman" ? "Chairman" : "Finance", `Payment file sealed in ${currency}. ${made.count} payments, ${made.total}. A debit in ${currency} that is not one of these is outside the file.`, "ok");
   }
   for (const id of Object.keys(prev.kin)) {
     if (sent.kin[id] !== prev.kin[id]) return { error: "A tie already on the family list cannot be rewritten or removed." };
@@ -2393,19 +2410,15 @@ export function familyLines(ledger: Ledger): { id: string; name: string; line: s
 
 export function mandateText(ledger: Ledger, company: string): string {
   const plants = ledger.plants ?? [];
-  const accounts = plants.length
-    ? plants.map((plant) => `${plant.name} · ${plant.account}`).join("\n")
-    : "Name each plant and its 10-digit account before you hand this to the bank.";
+  const accounts = plants.length ? plants.map((plant) => `${plant.name} · ${plant.account}${plant.bic ? ` · ${plant.bic}` : ""}`).join("\n") : "The accounts are named on the payment file.";
   const waiting = listedPayments().filter((payment) => ledger.released[payment.id] && !ledger.rejected[payment.id] && !ledger.paid?.[payment.id]);
-  const rows = waiting
-    .map((payment) => `${payment.id}  ${payment.amount}  ${vendorById(payment.vendorId).accountNumber.replace(/\D/g, "")}`)
-    .join("\n");
+  const rows = waiting.map((payment) => `${payment.id}  ${billMoney(payment, ledger.currency)} ${payment.amount}  ${vendorById(payment.vendorId).accountNumber}`).join("\n");
   return [
     `To the bank, for ${company || "this company"}.`,
-    "Pay only a transfer whose reference is on this list. Refuse every other debit on these accounts.",
+    "Please set these accounts so they pay only a file of type pain.001, and refuse any debit whose reference is not on that file.",
     accounts,
-    rows || "No released bill is waiting.",
-    "Until the bank accepts this instruction, a payment can still leave. This program does not sit inside the bank.",
+    rows || "No released bill is waiting. The file will carry the reference of each bill you have released.",
+    "The person who uploads the file will read the seal back before it is sent. Please confirm in writing when this restriction is on the account.",
   ].join("\n");
 }
 
@@ -2452,6 +2465,7 @@ export function loadLedger(raw: string | null): Ledger {
       rollout: typeof parsed.rollout === "number" && parsed.rollout >= 0 && parsed.rollout < ROLLOUT.length ? parsed.rollout : 0,
       frozen: parsed.frozen === true,
       watch: parsed.watch === true,
+      deputySeal: parsed.deputySeal === true,
       ...(typeof parsed.currency === "string" && (PAY_CURRENCIES as readonly string[]).includes(parsed.currency) ? { currency: parsed.currency as PayCurrency } : {}),
       ...(parsed.issued && Array.isArray(parsed.issued.ids) && typeof parsed.issued.total === "number" && typeof parsed.issued.at === "string" && (PAY_CURRENCIES as readonly string[]).includes(parsed.issued.currency) ? { issued: { at: parsed.issued.at, ids: parsed.issued.ids.filter((id) => typeof id === "string"), total: parsed.issued.total, currency: parsed.issued.currency } } : {}),
       ...(keptSeals(parsed.seals) ? { seals: keptSeals(parsed.seals) } : {}),

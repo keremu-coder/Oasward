@@ -25,7 +25,7 @@ Support: support@amanaija.vercel.app
 - That it protects a company worth any named sum.
 - That a loss of one kobo is impossible.
 - That it is a bank, a wallet, or an investment.
-- That it has an outside security certificate. It does not.
+- That it has an outside security certificate. It does not. The certificate in the app is this server's signature on one book.
 
 ## Screenshots to take (phone, 4 to 8)
 

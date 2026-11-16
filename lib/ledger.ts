@@ -1,7 +1,7 @@
 export type Role = "chairman" | "finance" | "procurement" | "site" | "witness" | "counter";
 
 import { BRAND } from "./brand";
-import { accountFits, billMoney, orderFlag, PAY_CURRENCIES, payCurrency, payFilePain, referenceFits, sealFor, statementCoversBill, cleanBankLines, cleanOrders, reflect, type BankLine, type OrderLine, type PayCurrency, type PayInstruction } from "./bank";
+import { accountFits, billMoney, keepAnswer, keepExit, keepPass, makeExit, makePass, orderFlag, outsideLines, PAY_CURRENCIES, payCurrency, payFilePain, referenceFits, sealFor, statementCoversBill, cleanBankLines, cleanOrders, reflect, type BankAnswer, type BankLine, type Exit, type OrderLine, type Pass, type PayCurrency, type PayInstruction } from "./bank";
 import { priceCreep, registerNote, sameLegalName, unitLeak, type WorldHit } from "./world";
 export type Severity = "hard" | "proof";
 
@@ -83,6 +83,17 @@ export type Ledger = {
   billAt?: Record<string, string>;
   bankLines?: BankLine[];
   orders?: OrderLine[];
+  /** Every other way money can leave. Empty, once signed, means the payment file is the only way. */
+  exits?: Exit[];
+  exitsSet?: boolean;
+  /** A pass written before the bank app or a branch is used. */
+  passes?: Pass[];
+  /** What the bank wrote back about a debit this book did not expect. */
+  answers?: Record<string, BankAnswer>;
+  /** The day a statement was pasted, even when it had no new line. */
+  seenOn?: string;
+  /** Set by the paste. The server writes seenOn and drops this. */
+  look?: boolean;
   watch?: boolean;
   plants?: Plant[];
   ceilings?: Ceiling[];
@@ -1056,7 +1067,7 @@ export function companyLedger(name: string, line: number, industry: string): Led
         id: `open-${at}`,
         at,
         actor: "Chairman",
-        text: `${name} started. The practice bills are not this company. A bill is watched only after someone files it here. The bank still pays until it agrees to pay only the file from this book.`,
+        text: `${name} started. The practice bills are not this company. A bill is watched only after someone files it here. The bank still pays a debit this book did not write. Nothing leaves until the other ways out are named, or you sign that the payment file is the only way, and today's statement is pasted.`,
         tone: "ok",
       },
     ],
@@ -1064,6 +1075,7 @@ export function companyLedger(name: string, line: number, industry: string): Led
     industry: trade,
     rollout: 0,
     frozen: false,
+    watch: true,
   };
 }
 
@@ -1757,9 +1769,41 @@ function officerCountIndex(p: Payment, ledger: Ledger): number {
   return group.findIndex((item) => item.id === p.id);
 }
 
+function exitsKept(before: Exit[] | undefined, after: Exit[] | undefined): boolean {
+  for (const exit of before ?? []) {
+    const next = (after ?? []).find((item) => item.id === exit.id);
+    if (!next) return false;
+    if (next.way !== exit.way || next.holder !== exit.holder || next.account !== exit.account || next.amount !== exit.amount || next.day !== exit.day || next.currency !== exit.currency) return false;
+    if ((next.opened ?? "") !== (exit.opened ?? "")) return false;
+    if (exit.closed && next.closed !== exit.closed) return false;
+  }
+  return true;
+}
+
+/** What still has to happen before more money is allowed to leave. Empty when watch is off. */
+export function watchGap(ledger: Ledger, today: string): string | null {
+  if (!ledger.watch) return null;
+  const day = today.slice(0, 10);
+  if (!ledger.exitsSet) {
+    return "Name every other way money can leave, or sign that the payment file is the only way. A bank app, a branch, or a standing order is invisible until you do. Nothing else leaves until then.";
+  }
+  const newest = (ledger.bankLines ?? []).reduce((max, line) => (line.date > max ? line.date : max), "");
+  const seen = (ledger.seenOn ?? "") >= day || newest >= day;
+  if (!seen) {
+    return "The account has not been seen today. Paste the statement, even if you are pasting it again. Nothing else leaves until you do. This book does not see the bank.";
+  }
+  const outside = outsideLines(ledger.bankLines, listedPayments(), listedVendors(), ledger, ledger.exits, ledger.passes);
+  if (outside.some((line) => !ledger.answers?.[line.id])) {
+    return "A debit left by a way this book did not write. File what the bank said. Nothing else leaves until that line is answered.";
+  }
+  return null;
+}
+
 export function releaseBlock(p: Payment, ledger: Ledger): string | null {
   if (ledger.released[p.id] || ledger.rejected[p.id]) return "Already decided.";
   if (ledger.frozen) return "Every payment is frozen. Lift the freeze before anything leaves.";
+  const gap = watchGap(ledger, todayStamp());
+  if (gap) return gap;
   const role = ledger.role;
   if (role === "procurement") return "Procurement cannot release money. A different seat holds the second key.";
   if (role === "site" || role === "witness" || role === "counter") return "This seat does not release money.";
@@ -2052,6 +2096,8 @@ export function seatChange(prev: Ledger, next: Ledger, role: Role): string | nul
     if (JSON.stringify(next.kin) !== JSON.stringify(prev.kin)) return ownerOnly(role);
     if (Boolean(next.frozen) !== Boolean(prev.frozen)) return ownerOnly(role);
     if (Boolean(next.watch) !== Boolean(prev.watch)) return ownerOnly(role);
+    if (Boolean(next.exitsSet) !== Boolean(prev.exitsSet)) return ownerOnly(role);
+    if (!sameJson(next.exits, prev.exits) || !sameJson(next.answers, prev.answers)) return ownerOnly(role);
     if (!sameJson(next.plants, prev.plants) || !sameJson(next.ceilings, prev.ceilings) || !sameJson(next.registry, prev.registry)) return ownerOnly(role);
     if ((next.currency ?? "NGN") !== (prev.currency ?? "NGN") || !sameJson(next.issued, prev.issued)) return ownerOnly(role);
     if (Boolean(next.deputySeal) !== Boolean(prev.deputySeal)) return ownerOnly(role);
@@ -2059,17 +2105,21 @@ export function seatChange(prev: Ledger, next: Ledger, role: Role): string | nul
     if (!sameJson(next.related, prev.related) || Boolean(next.relatedSet) !== Boolean(prev.relatedSet)) return ownerOnly(role);
     if (!sameJson(next.goods, prev.goods) || !sameJson(next.witness, prev.witness)) return ownerOnly(role);
   }
-  if (role !== "chairman" && role !== "finance" && (!sameJson(next.paid, prev.paid) || !sameJson(next.bankLines, prev.bankLines) || !sameJson(next.orders, prev.orders))) {
-    return "Only finance or the owner can file a bank reference or bring in a statement.";
+  if (role !== "chairman" && role !== "finance" && (!sameJson(next.paid, prev.paid) || !sameJson(next.bankLines, prev.bankLines) || !sameJson(next.orders, prev.orders) || !sameJson(next.passes, prev.passes))) {
+    return "Only finance or the owner can file a bank reference, bring in a statement, or write a pass.";
   }
   if (!sameJson(next.counts, prev.counts) && role !== "counter") return "Only a gate counter adds a count.";
   if (!sameJson(next.tickets, prev.tickets) && role !== "counter") return "Only a gate counter files a gate ticket.";
   if (!keptKeys(prev.counts, next.counts) || !keptKeys(prev.witness, next.witness) || !keptKeys(prev.paid, next.paid) || !keptKeys(prev.tickets, next.tickets) || !keptKeys(prev.registry, next.registry)) {
     return "A count, a note, a bank reference, a gate ticket, or a register check already filed cannot be wiped.";
   }
-  if (!linesKept(prev.bankLines, next.bankLines) || !linesKept(prev.orders, next.orders) || !plantsKept(prev.plants, next.plants)) {
-    return "A bank line, an order, or a plant already brought in cannot be wiped.";
+  if (!linesKept(prev.bankLines, next.bankLines) || !linesKept(prev.orders, next.orders) || !linesKept(prev.passes, next.passes) || !plantsKept(prev.plants, next.plants)) {
+    return "A bank line, an order, a pass, or a plant already brought in cannot be wiped.";
   }
+  if (!exitsKept(prev.exits, next.exits)) return "A way out already written cannot be changed, except to close it.";
+  if (prev.exitsSet && !next.exitsSet) return "The list of ways out cannot be unsigned.";
+  if (!keptKeys(prev.answers, next.answers)) return "What the bank said cannot be wiped.";
+  if (prev.seenOn && next.seenOn && next.seenOn < prev.seenOn) return "The day the account was seen cannot be moved back.";
   if (prev.issued && !next.issued) return "A sealed file cannot be wiped.";
   if (prev.issued && next.issued && next.issued.currency !== prev.issued.currency) return "The currency of a sealed file cannot change.";
   if (!ceilingsKept(prev.ceilings, next.ceilings)) return "A price ceiling cannot be raised or removed.";
@@ -2313,6 +2363,123 @@ function fileInstructions(ledger: Ledger, currency: PayCurrency): PayInstruction
     });
 }
 
+function applyWays(
+  out: Ledger,
+  sent: Ledger,
+  role: Role,
+  who: string,
+  today: string,
+  wantLook: boolean,
+  note: (kind: string, who: string, text: string, tone: Audit["tone"]) => void,
+): { ok: Ledger } | { error: string } {
+  const day = today.slice(0, 10);
+  let next = out;
+  if (wantLook) {
+    if (role !== "chairman" && role !== "finance") return { error: "Only finance or the owner can bring in a statement." };
+    next = { ...next, seenOn: day };
+    note("seen", roleById(role).label, `The account was seen on ${day}. This is a paste, not a live connection. A debit after this paste is not on the screen until the next one.`, "ok");
+  }
+  if (sent.exits && !sameJson(sent.exits, out.exits)) {
+    if (role !== "chairman") return { error: "Only the owner names a way out." };
+    let exits = [...(next.exits ?? [])];
+    for (const item of sent.exits) {
+      const prior = item.id ? exits.find((exit) => exit.id === item.id) : undefined;
+      if (prior) {
+        if (item.closed && !prior.closed) {
+          exits = exits.map((exit) => (exit.id === prior.id ? { ...exit, closed: day } : exit));
+          note("way", "Chairman", `${prior.holder} is closed from ${day}. A standing order still matches today. No new pass can use this way.`, "alert");
+        }
+        continue;
+      }
+      const made = makeExit(item);
+      if ("error" in made) return { error: made.error };
+      if (item.id && item.id !== made.ok.id) return { error: "That way out is not on this book." };
+      if (exits.some((exit) => exit.id === made.ok.id)) continue;
+      if (exits.length >= 40) return { error: "This book holds at most 40 ways out." };
+      const exit = { ...made.ok, opened: day };
+      exits.push(exit);
+      note(
+        "way",
+        "Chairman",
+        exit.way === "standing"
+          ? `Standing order ${exit.holder} for ${exit.amount} ${exit.currency} on day ${exit.day}, account ${exit.account}. It is expected before the statement arrives.`
+          : `${exit.holder} may pay from the ${exit.way === "app" ? "bank app" : "branch"}, up to ${exit.amount} ${exit.currency} on a pass written here first.`,
+        "alert",
+      );
+    }
+    next = { ...next, exits };
+  }
+  if (sent.exitsSet && !next.exitsSet) {
+    if (role !== "chairman") return { error: "Only the owner can sign the ways out." };
+    next = { ...next, exitsSet: true };
+    const count = next.exits?.length ?? 0;
+    note(
+      "way",
+      "Chairman",
+      count === 0
+        ? "The owner signed that the payment file is the only way money leaves. A bank app, a branch, or a standing order is an outside debit."
+        : `The owner signed ${count} other ${count === 1 ? "way" : "ways"} out. Anything else is an outside debit.`,
+      "ok",
+    );
+  }
+  if (sent.answers && !sameJson(sent.answers, next.answers)) {
+    if (role !== "chairman") return { error: "Only the owner files what the bank said." };
+    let answers = { ...(next.answers ?? {}) };
+    for (const lineId of Object.keys(sent.answers)) {
+      if (answers[lineId]) continue;
+      const line = (next.bankLines ?? []).find((item) => item.id === lineId);
+      if (!line) return { error: "That line is not on the statement." };
+      const outside = outsideLines(next.bankLines, listedPayments(), listedVendors(), next, next.exits, next.passes);
+      if (!outside.some((item) => item.id === lineId)) return { error: "That debit is already in this book. It does not need an answer." };
+      const incoming = sent.answers[lineId];
+      const kind = incoming?.kind;
+      if (kind !== "recalled" && kind !== "named") return { error: "Say whether the bank recalled it, or name who authorised it." };
+      const text = cleanText(incoming?.note, 300);
+      if (text.length < 12) return { error: "Write what the bank said. A short note is not an answer." };
+      let holder = "";
+      if (kind === "named") {
+        holder = cleanText(incoming?.holder, 60);
+        const doors = (next.exits ?? []).filter((exit) => (exit.way === "app" || exit.way === "branch") && !exit.closed && exit.holder === holder);
+        if (doors.length === 0) return { error: "Name a person already on the bank app or the branch list. An unknown name does not answer the debit." };
+        next = {
+          ...next,
+          exits: (next.exits ?? []).map((exit) => (exit.holder === holder && (exit.way === "app" || exit.way === "branch") && !exit.closed ? { ...exit, closed: day } : exit)),
+        };
+      }
+      answers = { ...answers, [lineId]: { at: day, kind, holder, note: text } };
+      note(
+        "bank",
+        "Chairman",
+        kind === "recalled" ? `The bank recalled ${lineId}. ${text}` : `${holder} authorised ${lineId} outside the file. That way out is closed. ${text}`,
+        "alert",
+      );
+    }
+    next = { ...next, answers };
+  }
+  if (sent.passes && !sameJson(sent.passes, next.passes)) {
+    if (role !== "chairman" && role !== "finance") return { error: "Only finance or the owner writes a pass." };
+    const gap = watchGap(next, day);
+    if (gap) return { error: gap };
+    const prevPasses = next.passes ?? [];
+    const added = sent.passes.filter((pass) => !pass.id || !prevPasses.some((item) => item.id === pass.id));
+    if (added.length > 1) return { error: "Write one pass at a time." };
+    if (added.length === 1) {
+      const made = makePass(added[0], next.exits, prevPasses.length, day);
+      if ("error" in made) return { error: made.error };
+      if (who.trim() && who.trim() === made.ok.holder) return { error: "You cannot write a pass for yourself. Someone else holds the second key." };
+      next = { ...next, passes: [...prevPasses, made.ok] };
+      const pass = made.ok;
+      note(
+        "pass",
+        roleById(role).label,
+        `Pass ${pass.id} lets ${pass.holder} pay ${pass.amount} ${pass.currency} to ${pass.account} from the ${pass.way === "app" ? "bank app" : "branch"} on ${day} only. The narration has to carry ${pass.id}. This book does not send it.`,
+        "ok",
+      );
+    }
+  }
+  return { ok: next };
+}
+
 /**
  * Builds the next ledger from what the browser asked for. The browser says what it wants.
  * The server writes the record: the date, who did it, the override mark, the receipt and the audit
@@ -2320,7 +2487,8 @@ function fileInstructions(ledger: Ledger, currency: PayCurrency): PayInstruction
  */
 export function authorChange(prev: Ledger, next: Ledger, role: Role, today: string, who = ""): { ok: Ledger } | { error: string } {
   const wantIssue = next.issue === true;
-  let sent: Ledger = { ...next, role, issue: undefined, issueCurrency: undefined };
+  const wantLook = next.look === true;
+  let sent: Ledger = { ...next, role, issue: undefined, issueCurrency: undefined, look: undefined, seenOn: prev.seenOn };
   if (next.bankLines != null) {
     const cleaned = cleanBankLines(next.bankLines);
     if ("error" in cleaned) return cleaned;
@@ -2377,8 +2545,8 @@ export function authorChange(prev: Ledger, next: Ledger, role: Role, today: stri
       "watch",
       "Chairman",
       wantWatch
-        ? "Account watch is on. A line that does not belong is flagged so the owner can call the bank."
-        : "Account watch is off.",
+        ? "Account watch is on. A debit that is not a released bill, a standing order, or a pass written here holds every new release until you file what the bank said."
+        : "Account watch is off. A debit outside this book will not hold the next release.",
       "ok",
     );
   }
@@ -2408,6 +2576,9 @@ export function authorChange(prev: Ledger, next: Ledger, role: Role, today: stri
   const brought = applyBrought(out, sent, role, note);
   if ("error" in brought) return brought;
   out = brought.ok;
+  const ways = applyWays(out, sent, role, who, today, wantLook, note);
+  if ("error" in ways) return ways;
+  out = ways.ok;
   const paid = applyPaid(out, sent, role, who, note);
   if ("error" in paid) return paid;
   out = paid.ok;
@@ -2415,6 +2586,8 @@ export function authorChange(prev: Ledger, next: Ledger, role: Role, today: stri
     const asked = typeof next.issueCurrency === "string" ? next.issueCurrency.toUpperCase() : (out.currency ?? "NGN");
     if (!(PAY_CURRENCIES as readonly string[]).includes(asked)) return { error: "That currency is not on the list. Nothing was converted." };
     const currency = payCurrency(asked);
+    const gap = watchGap(out, today);
+    if (gap) return { error: gap };
     const rows = fileInstructions(out, currency);
     const over = rows.some((row) => row.amount > out.line);
     if (role !== "chairman" && !(role === "finance" && out.deputySeal && !over)) {
@@ -2526,7 +2699,7 @@ export function authorChange(prev: Ledger, next: Ledger, role: Role, today: stri
     note("wit", `Witness ${receipt}`, "Note filed. No name was stored.", "alert");
   }
 
-  return { ok: { ...out, role, issue: undefined, issueCurrency: undefined, audit: [...trail.reverse(), ...prev.audit] } };
+  return { ok: { ...out, role, issue: undefined, issueCurrency: undefined, look: undefined, audit: [...trail.reverse(), ...prev.audit] } };
 }
 
 export function addKin(ledger: Ledger, vendorId: string, sentence: string): { ok: Ledger } | { error: string } {
@@ -2555,12 +2728,27 @@ export function mandateText(ledger: Ledger, company: string): string {
   const accounts = plants.length ? plants.map((plant) => `${plant.name} · ${plant.account}${plant.bic ? ` · ${plant.bic}` : ""}`).join("\n") : "The accounts are named on the payment file.";
   const waiting = listedPayments().filter((payment) => ledger.released[payment.id] && !ledger.rejected[payment.id] && !ledger.paid?.[payment.id]);
   const rows = waiting.map((payment) => `${payment.id}  ${billMoney(payment, ledger.currency)} ${payment.amount}  ${vendorById(payment.vendorId).accountNumber}`).join("\n");
+  const exits = ledger.exits ?? [];
+  const standing = exits.filter((exit) => exit.way === "standing" && !exit.closed);
+  const apps = exits.filter((exit) => exit.way === "app" && !exit.closed);
+  const branches = exits.filter((exit) => exit.way === "branch" && !exit.closed);
+  const today = todayStamp();
+  const passes = (ledger.passes ?? []).filter((pass) => pass.at === today);
+  const list = (items: Exit[], empty: string) => (items.length ? items.map((exit) => `${exit.holder} · up to ${exit.amount} ${exit.currency}${exit.account ? ` · ${exit.account} · day ${exit.day}` : ""}`).join("\n") : empty);
   return [
     `To the bank, for ${company || "this company"}.`,
     "Please set these accounts so they pay only a file of type pain.001, and refuse any debit whose reference is not on that file.",
     accounts,
     rows || "No released bill is waiting. The file will carry the reference of each bill you have released.",
+    "Also refuse a debit from your own app, a branch, a card, or a standing order unless it is named below.",
+    `Standing orders on our book:\n${list(standing, "None. Please refuse standing orders.")}`,
+    `Bank app, and only when the narration carries one of today's passes:\n${list(apps, "Nobody. Please refuse the bank app.")}`,
+    `Branch, and only when the narration carries one of today's passes:\n${list(branches, "Nobody. Please refuse a branch payment.")}`,
+    passes.length
+      ? `Passes for ${today} only:\n${passes.map((pass) => `${pass.id} · ${pass.amount} ${pass.currency} · ${pass.account} · ${pass.holder}`).join("\n")}`
+      : `No pass was written for ${today}. Please refuse an app or branch debit today.`,
     "The person who uploads the file will read the seal back before it is sent. Please confirm in writing when this restriction is on the account.",
+    "We do not sit on the account. A debit you pay outside this letter is the subject of the next letter, and we will not release anything else until you answer it.",
   ].join("\n");
 }
 
@@ -2581,6 +2769,15 @@ function keptSeals(value: unknown): Partial<Record<PayCurrency, IssuedFile>> | u
     seals[code] = { at: item.at, ids: item.ids.filter((id) => typeof id === "string"), total: item.total, currency: code };
   }
   return Object.keys(seals).length ? seals : undefined;
+}
+
+function keepAnswers(value: object): Record<string, BankAnswer> | undefined {
+  const answers: Record<string, BankAnswer> = {};
+  for (const [id, item] of Object.entries(value)) {
+    const kept = keepAnswer(item);
+    if (kept && /^[A-Za-z0-9-]{1,40}$/.test(id)) answers[id] = kept;
+  }
+  return Object.keys(answers).length ? answers : undefined;
 }
 
 export function loadLedger(raw: string | null): Ledger {
@@ -2607,6 +2804,11 @@ export function loadLedger(raw: string | null): Ledger {
       rollout: typeof parsed.rollout === "number" && parsed.rollout >= 0 && parsed.rollout < ROLLOUT.length ? parsed.rollout : 0,
       frozen: parsed.frozen === true,
       watch: parsed.watch === true,
+      exitsSet: parsed.exitsSet === true,
+      ...(typeof parsed.seenOn === "string" && /^\d{4}-\d{2}-\d{2}$/.test(parsed.seenOn) ? { seenOn: parsed.seenOn } : {}),
+      ...(Array.isArray(parsed.exits) ? { exits: parsed.exits.map((item) => keepExit(item)).filter((item): item is Exit => item !== null).slice(0, 40) } : {}),
+      ...(Array.isArray(parsed.passes) ? { passes: parsed.passes.map((item) => keepPass(item)).filter((item): item is Pass => item !== null).slice(0, 200) } : {}),
+      ...(parsed.answers && typeof parsed.answers === "object" ? { answers: keepAnswers(parsed.answers) } : {}),
       deputySeal: parsed.deputySeal === true,
       ...(typeof parsed.currency === "string" && (PAY_CURRENCIES as readonly string[]).includes(parsed.currency) ? { currency: parsed.currency as PayCurrency } : {}),
       ...(parsed.issued && Array.isArray(parsed.issued.ids) && typeof parsed.issued.total === "number" && typeof parsed.issued.at === "string" && (PAY_CURRENCIES as readonly string[]).includes(parsed.issued.currency) ? { issued: { at: parsed.issued.at, ids: parsed.issued.ids.filter((id) => typeof id === "string"), total: parsed.issued.total, currency: parsed.issued.currency } } : {}),

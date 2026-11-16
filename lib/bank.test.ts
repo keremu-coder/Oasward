@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ceoAlerts } from "./centre";
-import { orderFlag, parseInvoices, parseOrders, parseStatement, payFilePain, reflect, sealText } from "./bank";
-import { authorChange, bindCompany, initialLedger, liveFlags, useCompanyBooks, type Ledger, type Payment, type Vendor } from "./ledger";
+import { coverMap, makeExit, makePass, orderFlag, outsideLines, parseInvoices, parseOrders, parseStatement, payFilePain, reflect, sealText } from "./bank";
+import { authorChange, bindCompany, initialLedger, liveFlags, releaseBlock, todayStamp, useCompanyBooks, watchGap, type Ledger, type Payment, type Vendor } from "./ledger";
 
 const vendor: Vendor = {
   id: "harborlight",
@@ -353,3 +353,91 @@ test("account watch flags a debit that matches no bill, and stays quiet when it 
   const blocked = authorChange(turned.ok, { ...turned.ok, watch: false }, "finance", "2026-11-15", "Amaka Briggs");
   assert.ok("error" in blocked);
 });
+
+test("the bank app and a standing order cannot walk around the book", () => {
+  const day = todayStamp();
+  const rent = makeExit({ way: "standing", holder: "Yard rent", account: "0123456789", amount: 5000, day: Number(day.slice(8, 10)), currency: "NGN" });
+  const app = makeExit({ way: "app", holder: "Tunde Bakare", amount: 20000, currency: "NGN" });
+  assert.ok("ok" in rent && "ok" in app);
+  const owner: Ledger = { ...initialLedger(), role: "chairman", watch: true };
+  const signed = authorChange(owner, { ...owner, exits: [rent.ok, app.ok], exitsSet: true }, "chairman", day, "Owner");
+  assert.ok("ok" in signed);
+  assert.equal(signed.ok.exits?.[0].opened, day);
+  const statement = parseStatement(`${day}, 5000, out, 0123456789, Yard rent, SO1\n${day}, 9000, out, 2041198834, App transfer, NONE`);
+  assert.ok("ok" in statement);
+  const pasted = authorChange(signed.ok, { ...signed.ok, bankLines: statement.ok, look: true }, "chairman", day, "Owner");
+  assert.ok("ok" in pasted);
+  const rentLine = pasted.ok.bankLines?.find((line) => line.amount === 5000);
+  const stray = pasted.ok.bankLines?.find((line) => line.amount === 9000);
+  assert.ok(rentLine && stray);
+  assert.equal(coverMap(pasted.ok.bankLines, pasted.ok.exits, []).get(rentLine.id)?.kind, "standing");
+  assert.equal(outsideLines(pasted.ok.bankLines, [], [], pasted.ok, pasted.ok.exits, []).some((line) => line.id === stray.id), true);
+  assert.match(watchGap(pasted.ok, day) ?? "", /File what the bank said/);
+  assert.match(releaseBlock(bill, pasted.ok) ?? "", /File what the bank said/);
+  const recalled = authorChange(
+    pasted.ok,
+    { ...pasted.ok, answers: { [stray.id]: { at: "", kind: "recalled", holder: "", note: "The bank recalled this debit today." } } },
+    "chairman",
+    day,
+    "Owner",
+  );
+  assert.ok("ok" in recalled);
+  assert.equal(watchGap(recalled.ok, day), null);
+  const pass = authorChange(
+    { ...recalled.ok, role: "finance" },
+    {
+      ...recalled.ok,
+      role: "finance",
+      passes: [{ id: "", at: "", way: "app", holder: "Tunde Bakare", account: "2041198834", amount: 4000, currency: "NGN", exitId: "" }],
+    },
+    "finance",
+    day,
+    "Amaka Briggs",
+  );
+  assert.ok("ok" in pass);
+  const passId = pass.ok.passes?.[0].id ?? "";
+  assert.match(passId, /^PS-[0-9A-F]{8}$/);
+  const own = authorChange(
+    { ...pass.ok, role: "chairman" },
+    {
+      ...pass.ok,
+      role: "chairman",
+      passes: [...(pass.ok.passes ?? []), { id: "", at: "", way: "app", holder: "Tunde Bakare", account: "2041198834", amount: 1000, currency: "NGN", exitId: "" }],
+    },
+    "chairman",
+    day,
+    "Tunde Bakare",
+  );
+  assert.ok("error" in own);
+  assert.match(own.error, /yourself/);
+  const paid = parseStatement(`${day}, 4000, out, 2041198834, diesel ${passId}, ${passId}`);
+  assert.ok("ok" in paid);
+  const again = authorChange(pass.ok, { ...pass.ok, bankLines: [...(pass.ok.bankLines ?? []), ...paid.ok], look: true }, "finance", day, "Amaka Briggs");
+  assert.ok("ok" in again);
+  assert.equal(coverMap(again.ok.bankLines, again.ok.exits, again.ok.passes).get(paid.ok[0].id)?.kind, "pass");
+  const twin = parseStatement(`${day}, 5000, out, 0123456789, Yard rent again, SO2`);
+  assert.ok("ok" in twin);
+  const rentExit = signed.ok.exits?.find((exit) => exit.way === "standing");
+  assert.ok(rentExit);
+  assert.equal(coverMap([rentLine, ...twin.ok], [rentExit], []).size, 0);
+  const staff = authorChange(owner, { ...owner, exitsSet: true }, "finance", day, "Amaka Briggs");
+  assert.ok("error" in staff);
+  const named = authorChange(
+    pasted.ok,
+    { ...pasted.ok, answers: { [stray.id]: { at: "", kind: "named", holder: "Tunde Bakare", note: "The bank named Tunde Bakare on the app." } } },
+    "chairman",
+    day,
+    "Owner",
+  );
+  assert.ok("ok" in named);
+  assert.equal(named.ok.exits?.find((exit) => exit.holder === "Tunde Bakare")?.closed, day);
+  const early = parseStatement(`2020-${day.slice(5)}, 5000, out, 0123456789, Old rent, OLD`);
+  assert.ok("ok" in early);
+  assert.equal(coverMap(early.ok, signed.ok.exits, []).size, 0);
+  const quiet = authorChange(recalled.ok, { ...recalled.ok, bankLines: recalled.ok.bankLines, look: true }, "finance", day, "Amaka Briggs");
+  assert.ok("ok" in quiet);
+  assert.equal(quiet.ok.seenOn, day);
+  const made = makePass({ way: "app", holder: "Tunde Bakare", account: "2041198834", amount: 90000, currency: "NGN" }, signed.ok.exits, 0, day);
+  assert.ok("error" in made);
+});
+

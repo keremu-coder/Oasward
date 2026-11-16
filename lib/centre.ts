@@ -1,5 +1,5 @@
 import { trailBroken } from "./chain";
-import { billMoney, lineMoney, PAY_CURRENCIES, reflect, sealFor, type CashPicture, type PayCurrency } from "./bank";
+import { billMoney, coverMap, dueRows, excusedNaira, lineMoney, outsideLines, PAY_CURRENCIES, reflect, sealFor, type CashPicture, type PayCurrency } from "./bank";
 import {
   OFFICERS,
   chainFor,
@@ -67,10 +67,26 @@ export function todayCards(ledger: Ledger): TodayCard[] {
     return [{ id: "held", title: "Everything is held", line: "Nothing leaves until this is lifted.", action: ledger.role === "chairman" ? "lift" : "wait" }];
   }
   if (ledger.role !== "chairman" && ledger.role !== "finance") return [];
+  if (ledger.watch && !ledger.exitsSet) {
+    return [{
+      id: "ways",
+      title: "Name the other ways out",
+      line: ledger.role === "chairman"
+        ? "The bank app, a branch, and a standing order walk around the file until you name them, or sign that the file is the only way."
+        : "The owner has to name the other ways out, or sign that the file is the only way, before anything leaves.",
+      action: "bank",
+    }];
+  }
+  if (ledger.watch) {
+    const outside = outsideLines(ledger.bankLines, listedPayments(), listedVendors(), ledger, ledger.exits, ledger.passes).find((line) => !ledger.answers?.[line.id]);
+    if (outside) {
+      return [{ id: outside.id, title: "A debit left outside this book", line: "The letter is written. File what the bank said. Nothing else leaves until you do.", action: "bank" }];
+    }
+  }
   if (ledger.watch) {
     const outside = accountHistory(ledger).find((row) => row.tone === "alert");
     if (outside) {
-      return [{ id: outside.id, title: "One payment was not in your file", line: "Open the account. Call the bank if it should not have left.", action: "bank" }];
+      return [{ id: outside.id, title: "One payment was not in your file", line: "Open the account. The letter is there. File what the bank said.", action: "bank" }];
     }
     if (cashPicture(ledger).brought && !cashPicture(ledger).proved) {
       return [{ id: "gap", title: "The statement can hide a line", line: "It has no running balance. Paste the one with the balance column.", action: "bank" }];
@@ -112,8 +128,8 @@ export function todayCards(ledger: Ledger): TodayCard[] {
   }
   if (ledger.watch) {
     const newest = (ledger.bankLines ?? []).reduce((max, row) => (row.date > max ? row.date : max), "");
-    if (newest < todayStamp()) {
-      return [{ id: "dark", title: "The account has not been seen today", line: "Paste the statement. One step.", action: "bank" }];
+    if (newest < todayStamp() && (ledger.seenOn ?? "") < todayStamp()) {
+      return [{ id: "dark", title: "The account has not been seen today", line: "Paste the statement, even if nothing new has left. One step.", action: "bank" }];
     }
   }
   return [];
@@ -129,7 +145,8 @@ export function threatLevel(ledger: Ledger): { level: Level; title: string; sent
   }
   const board = moneyBoard(ledger);
   const cash = cashPicture(ledger);
-  const unknown = cash.leftWithoutBookNaira + cash.leftAfterNoNaira + cash.untiedNaira + cash.unresolvedNaira + cash.openNaira;
+  const excused = excusedNaira(ledger.bankLines, listedPayments(), listedVendors(), ledger, ledger.exits, ledger.passes);
+  const unknown = Math.max(0, cash.leftWithoutBookNaira + cash.leftAfterNoNaira + cash.untiedNaira + cash.unresolvedNaira + cash.openNaira - excused);
   const cashHigh = cash.brought && (cash.leftAfterNoNaira > 0 || unknown >= ledger.line);
   const cashWatch = cash.brought && unknown > 0;
   const cashSentence = cash.brought
@@ -305,16 +322,30 @@ export function accountHistory(ledger: Ledger): HistoryRow[] {
   const after = new Set(cash.afterNo.map((match) => match.lineId));
   const matched = new Map(cash.matches.map((match) => [match.lineId, match.billId]));
   const untied = new Set(cash.untied.map((line) => line.id));
+  const cover = coverMap(lines, ledger.exits, ledger.passes);
   return [...lines]
     .sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id))
     .map((line) => {
       const name = line.narration || line.account || "No narration";
+      const answer = ledger.answers?.[line.id];
+      const hit = cover.get(line.id);
       if (line.direction === "in") {
         return { id: line.id, date: line.date, amount: line.amount, title: "Money in", detail: name, tone: "mute" as const };
       }
+      if (answer && !matched.has(line.id)) {
+        const title = answer.kind === "recalled" ? "Recalled" : `Named · ${answer.holder}`;
+        return { id: line.id, date: line.date, amount: line.amount, title, detail: `${name}. ${answer.note}`, tone: "mute" as const };
+      }
+      if ((unseen.has(line.id) || untied.has(line.id)) && hit?.kind === "pass") {
+        const where = hit.way === "app" ? "Bank app" : "Branch";
+        return { id: line.id, date: line.date, amount: line.amount, title: where, detail: `${name}. Pass ${hit.id} for ${hit.holder}. It was written here before it left.`, tone: "ok" as const };
+      }
+      if ((unseen.has(line.id) || untied.has(line.id)) && hit?.kind === "standing") {
+        return { id: line.id, date: line.date, amount: line.amount, title: "Standing order", detail: `${name}. ${hit.holder} is on this book. It was expected before the statement.`, tone: "ok" as const };
+      }
       if (unseen.has(line.id)) {
         const sealed = sealFor(ledger, lineMoney(line)) ? ` It was not in the sealed ${lineMoney(line)} file.` : "";
-        return { id: line.id, date: line.date, amount: line.amount, title: "Call the bank", detail: `${name}. This debit matches no bill.${sealed} Ask the bank to stop it or recall it.`, tone: "alert" as const };
+        return { id: line.id, date: line.date, amount: line.amount, title: "Call the bank", detail: `${name}. This debit matches no bill.${sealed} It is not a pass or a standing order on this book. Ask the bank to stop it or recall it. File what the bank said. Nothing else leaves until you do.`, tone: "alert" as const };
       }
       if (after.has(line.id)) {
         return { id: line.id, date: line.date, amount: line.amount, title: "Call the bank", detail: `${name}. This matches ${matched.get(line.id)}, which this book had not released. Ask the bank to stop it or recall it.`, tone: "alert" as const };
@@ -335,6 +366,10 @@ export function accountHistory(ledger: Ledger): HistoryRow[] {
       }
       return { id: line.id, date: line.date, amount: line.amount, title: "Call the bank", detail: `${name}. This debit is not tied to one bill. Ask the bank to stop it or recall it.`, tone: "alert" as const };
     });
+}
+
+export function dueOut(ledger: Ledger) {
+  return dueRows(listedPayments(), ledger, ledger.bankLines, ledger.exits, ledger.passes, listedVendors(), todayStamp(), ledger.currency);
 }
 
 export type MatchRow = { id: string; vendor: string; order: string; gate: string; invoice: string; agrees: boolean };

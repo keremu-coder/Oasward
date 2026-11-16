@@ -10,6 +10,7 @@ export type BankLine = {
   narration: string;
   reference: string;
   seq: number;
+  currency?: PayCurrency;
 };
 
 /** One order from the list the company already keeps. Exact number, exact naira. */
@@ -54,6 +55,33 @@ const MAX_HELD = 5000;
 function ten(value: string | undefined): string {
   const digits = (value ?? "").replace(/\D/g, "");
   return digits.length === 10 ? digits : "";
+}
+
+function accountKey(value: string | undefined): string {
+  const compact = (value ?? "").replace(/\s+/g, "").toUpperCase();
+  if (/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(compact)) return compact;
+  return ten(compact);
+}
+
+export function billMoney(payment: { currency?: string }, book?: string): PayCurrency {
+  return payment.currency ? payCurrency(payment.currency) : payCurrency(book);
+}
+
+export function lineMoney(line: { currency?: string }): PayCurrency {
+  return line.currency ? payCurrency(line.currency) : "NGN";
+}
+
+function cellCurrency(value: string): PayCurrency | null | undefined {
+  const code = value.trim().toUpperCase();
+  if (!code) return undefined;
+  return (PAY_CURRENCIES as readonly string[]).includes(code) ? (code as PayCurrency) : null;
+}
+
+export function sealFor<T extends { currency: PayCurrency }>(
+  ledger: { issued?: T; seals?: Partial<Record<PayCurrency, T>> },
+  currency: PayCurrency,
+): T | undefined {
+  return ledger.seals?.[currency] ?? (ledger.issued?.currency === currency ? ledger.issued : undefined);
 }
 
 function realDate(iso: string): boolean {
@@ -132,8 +160,10 @@ function hash(body: string): string {
 }
 
 function stampBank(line: Omit<BankLine, "id">): BankLine {
-  const body = [line.date, String(line.amount), line.direction, line.account, line.reference, line.narration, line.seq > 1 ? String(line.seq) : ""].join("|");
-  return { ...line, id: `bnk-${hash(body)}` };
+  const parts = [line.date, String(line.amount), line.direction, line.account, line.reference, line.narration];
+  if (line.seq > 1) parts.push(String(line.seq));
+  if (line.currency && line.currency !== "NGN") parts.push(line.currency);
+  return { ...line, id: `bnk-${hash(parts.join("|"))}` };
 }
 
 function stampOrder(line: Omit<OrderLine, "id">): OrderLine {
@@ -211,13 +241,15 @@ function parsePlain(rows: string[]): { ok: BankLine[] } | { error: string } {
     const word = (cells[2] ?? "").toLowerCase();
     const direction = word === "out" || word === "dr" || word === "debit" ? "out" : word === "in" || word === "cr" || word === "credit" ? "in" : null;
     if (!direction) return { error: `Row ${index + 1} must say out or in. A bare amount is not called a debit.` };
-    const account = ten(cells[3] ?? "");
-    if ((cells[3] ?? "").replace(/\D/g, "").length > 0 && !account) return { error: `Row ${index + 1} has an account that is not 10 digits.` };
+    const account = accountKey(cells[3] ?? "");
+    if ((cells[3] ?? "").trim() && !account) return { error: `Row ${index + 1} has an account this file cannot carry unchanged.` };
     const narration = (cells[4] ?? "").slice(0, 180);
     const reference = (cells[5] ?? "").slice(0, 40);
-    const body = [date, String(amount), direction, account, reference, narration].join("|");
-    const seq = lines.filter((item) => [item.date, String(item.amount), item.direction, item.account, item.reference, item.narration].join("|") === body).length + 1;
-    const line = stampBank({ date, amount, direction, account, narration, reference, seq });
+    const currency = cellCurrency(cells[6] ?? "");
+    if (currency === null) return { error: `Row ${index + 1} names a currency this book does not use. Nothing was converted.` };
+    const body = [date, String(amount), direction, account, reference, narration, currency ?? ""].join("|");
+    const seq = lines.filter((item) => [item.date, String(item.amount), item.direction, item.account, item.reference, item.narration, item.currency ?? ""].join("|") === body).length + 1;
+    const line = stampBank({ date, amount, direction, account, narration, reference, seq, ...(currency ? { currency } : {}) });
     if (seen.has(line.id)) return { error: "Two lines on this statement collapsed into one. They were not saved." };
     seen.add(line.id);
     lines.push(line);
@@ -235,7 +267,8 @@ function parseCsv(rows: string[]): { ok: BankLine[] } | { error: string } {
   const typeAt = column(keys, ["type", "drcr", "direction"]);
   const narrationAt = column(keys, ["narration", "description", "details", "particulars", "remark", "remarks"]);
   const referenceAt = column(keys, ["reference", "ref", "txnref", "transactionref"]);
-  const accountAt = column(keys, ["account", "accountnumber", "accountno", "nuban"]);
+  const accountAt = column(keys, ["account", "accountnumber", "accountno", "nuban", "iban"]);
+  const currencyAt = column(keys, ["currency", "ccy", "cur"]);
   if (dateAt < 0 || (debitAt < 0 && creditAt < 0 && amountAt < 0)) {
     return { error: "The statement needs a date, and a debit, a credit, or an amount." };
   }
@@ -273,15 +306,17 @@ function parseCsv(rows: string[]): { ok: BankLine[] } | { error: string } {
       else if (kind === "cr" || kind === "credit" || kind === "in") direction = "in";
       else direction = "open";
     }
-    const account = accountAt >= 0 ? ten(cells[accountAt] ?? "") : "";
-    if (accountAt >= 0 && (cells[accountAt] ?? "").replace(/\D/g, "").length > 0 && !account) {
-      return { error: `Row ${index + 1} has an account that is not 10 digits.` };
+    const account = accountAt >= 0 ? accountKey(cells[accountAt] ?? "") : "";
+    if (accountAt >= 0 && (cells[accountAt] ?? "").trim() && !account) {
+      return { error: `Row ${index + 1} has an account this file cannot carry unchanged.` };
     }
+    const named = currencyAt >= 0 ? cellCurrency(cells[currencyAt] ?? "") : undefined;
+    if (named === null) return { error: `Row ${index + 1} names a currency this book does not use. Nothing was converted.` };
     const narration = (narrationAt >= 0 ? cells[narrationAt] : "").slice(0, 180);
     const reference = (referenceAt >= 0 ? cells[referenceAt] : "").slice(0, 40);
-    const body = [date, String(amount), direction, account, reference, narration].join("|");
-    const seq = lines.filter((item) => [item.date, String(item.amount), item.direction, item.account, item.reference, item.narration].join("|") === body).length + 1;
-    const line = stampBank({ date, amount, direction, account, narration, reference, seq });
+    const body = [date, String(amount), direction, account, reference, narration, named ?? ""].join("|");
+    const seq = lines.filter((item) => [item.date, String(item.amount), item.direction, item.account, item.reference, item.narration, item.currency ?? ""].join("|") === body).length + 1;
+    const line = stampBank({ date, amount, direction, account, narration, reference, seq, ...(named ? { currency: named } : {}) });
     if (seen.has(line.id)) return { error: "Two lines on this statement collapsed into one. They were not saved." };
     seen.add(line.id);
     lines.push(line);
@@ -353,6 +388,8 @@ export function cleanBankLines(value: unknown): { ok: BankLine[] } | { error: st
       return { error: "A bank line has an account that is not 10 digits." };
     }
     if (row.direction !== "open" && row.amount === 0) return { error: "A bank line has no amount." };
+    const currency = typeof row.currency === "string" ? cellCurrency(row.currency) : undefined;
+    if (currency === null) return { error: "A bank line names a currency this book does not use." };
     const seq = Number.isInteger(row.seq) && (row.seq as number) > 0 && (row.seq as number) < 1000 ? (row.seq as number) : 1;
     const line = stampBank({
       date,
@@ -362,6 +399,7 @@ export function cleanBankLines(value: unknown): { ok: BankLine[] } | { error: st
       narration: typeof row.narration === "string" ? row.narration.trim().slice(0, 180) : "",
       reference: typeof row.reference === "string" ? row.reference.trim().slice(0, 40) : "",
       seq,
+      ...(currency ? { currency } : {}),
     });
     if (seen.has(line.id)) continue;
     seen.add(line.id);
@@ -398,16 +436,16 @@ export function cleanOrders(value: unknown): { ok: OrderLine[] } | { error: stri
 }
 
 function vendorAccount(vendors: Vendor[], vendorId: string): string {
-  return ten(vendors.find((vendor) => vendor.id === vendorId)?.accountNumber);
+  return accountKey(vendors.find((vendor) => vendor.id === vendorId)?.accountNumber);
 }
 
-function accountOnLine(line: BankLine, payments: Payment[], vendors: Vendor[]): string {
-  const columnAccount = ten(line.account);
+function accountOnLine(line: BankLine, payments: Payment[], vendors: Vendor[], book?: string): string {
+  const columnAccount = accountKey(line.account);
   if (columnAccount) return columnAccount;
   if (line.direction !== "out") return "";
   const eligible = new Set(
     payments
-      .filter((payment) => payment.amount === line.amount)
+      .filter((payment) => payment.amount === line.amount && billMoney(payment, book) === lineMoney(line))
       .map((payment) => vendorAccount(vendors, payment.vendorId))
       .filter((account) => account.length === 10),
   );
@@ -451,18 +489,19 @@ export function reflect(
   lines: BankLine[] | undefined,
   payments: Payment[],
   vendors: Vendor[],
-  decided: { released: Record<string, unknown>; rejected: Record<string, unknown> },
+  decided: { released: Record<string, unknown>; rejected: Record<string, unknown>; currency?: string },
 ): CashPicture {
   if (!lines || lines.length === 0) return emptyPicture();
   const picture = emptyPicture();
   picture.brought = true;
+  const book = decided.currency;
   const outs: { line: BankLine; account: string }[] = [];
   for (const line of lines) {
     if (line.direction === "in") picture.inNaira += line.amount;
     if (line.direction !== "out") continue;
     picture.outNaira += line.amount;
     picture.outCount += 1;
-    const account = accountOnLine(line, payments, vendors);
+    const account = accountOnLine(line, payments, vendors, book);
     if (!account) {
       picture.untied.push(line);
       picture.untiedNaira += line.amount;
@@ -473,7 +512,7 @@ export function reflect(
   }
   const pairs: { line: BankLine; bill: Payment }[] = [];
   for (const item of outs) {
-    const same = payments.filter((payment) => payment.amount === item.line.amount && vendorAccount(vendors, payment.vendorId) === item.account);
+    const same = payments.filter((payment) => payment.amount === item.line.amount && vendorAccount(vendors, payment.vendorId) === item.account && billMoney(payment, book) === lineMoney(item.line));
     if (same.length === 0) {
       picture.unseen.push(item.line);
       picture.leftWithoutBookNaira += item.line.amount;
@@ -541,9 +580,9 @@ export function reflect(
   return picture;
 }
 
-export function statementCoversBill(payment: Payment, lines: BankLine[] | undefined, payments: Payment[], vendors: Vendor[]): boolean {
+export function statementCoversBill(payment: Payment, lines: BankLine[] | undefined, payments: Payment[], vendors: Vendor[], book?: string): boolean {
   if (!lines || lines.length === 0) return false;
-  return reflect(lines, payments, vendors, { released: {}, rejected: {} }).matches.some((match) => match.billId === payment.id);
+  return reflect(lines, payments, vendors, { released: {}, rejected: {}, currency: book }).matches.some((match) => match.billId === payment.id);
 }
 
 export function referenceFits(ref: string, billId: string, lines: BankLine[] | undefined, payments: Payment[], vendors: Vendor[]): "no-statement" | "ok" | "no" {
@@ -596,22 +635,22 @@ export function orderFlag(payment: Payment, orders: OrderLine[] | undefined, acc
       detail: `${po} is ${order.amount} naira on the order list. This bill is ${payment.amount} naira. A different amount is not a match.`,
     };
   }
-  const orderAccount = ten(order.account);
-  const billAccount = ten(accountNumber);
+  const orderAccount = accountKey(order.account);
+  const billAccount = accountKey(accountNumber);
   if (orderAccount && billAccount && orderAccount !== billAccount) {
     return {
       code: "order",
       severity: "hard",
       title: "The order account is not this vendor",
-      detail: "The order list names a different 10-digit account. It was not treated as the same order.",
+      detail: "The order list names a different account. It was not treated as the same order.",
     };
   }
   if (orderAccount && !billAccount) {
     return {
       code: "order",
       severity: "hard",
-      title: "The vendor account is not 10 digits",
-      detail: "The order names an account. This vendor's account is not a 10-digit account, so it was not treated as a match.",
+      title: "The vendor account does not fit the order",
+      detail: "The order names an account. This vendor's account is not the same account, so it was not treated as a match.",
     };
   }
   return null;

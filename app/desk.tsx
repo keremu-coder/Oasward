@@ -131,6 +131,7 @@ export default function Desk() {
   const [yardName, setYardName] = useState("");
   const [billVendor, setBillVendor] = useState("");
   const [billAmount, setBillAmount] = useState("");
+  const [billCurrency, setBillCurrency] = useState("NGN");
   const [billPurpose, setBillPurpose] = useState("");
   const [billBy, setBillBy] = useState("");
   const [billInvoice, setBillInvoice] = useState("");
@@ -1013,6 +1014,7 @@ export default function Desk() {
         invoice: billInvoice.trim(),
         site: billSite.trim() || "Yard",
         needsField: true,
+        currency: billCurrency,
         ...(Number.isInteger(qty) && qty > 0 ? { qty } : {}),
         directors: billDirectors.trim(),
         tin: billTin.trim(),
@@ -1548,14 +1550,22 @@ export default function Desk() {
             />
           ))}
           <input className="counter" value={billVendor} onChange={(event) => setBillVendor(event.target.value)} placeholder="Vendor name" aria-label="Vendor name" />
-          <input className="counter" inputMode="numeric" value={billAmount} onChange={(event) => setBillAmount(event.target.value)} placeholder="Amount in naira" aria-label="Amount in naira" />
+          <input className="counter" inputMode="numeric" value={billAmount} onChange={(event) => setBillAmount(event.target.value)} placeholder="Amount, whole units" aria-label="Amount" />
+          <select value={billCurrency} onChange={(event) => setBillCurrency(event.target.value)} aria-label="Currency of this bill">
+            <option value="NGN">NGN</option>
+            <option value="USD">USD</option>
+            <option value="EUR">EUR</option>
+            <option value="GBP">GBP</option>
+            <option value="CNY">CNY</option>
+            <option value="HKD">HKD</option>
+          </select>
           <input className="counter" inputMode="numeric" value={billQty} onChange={(event) => setBillQty(event.target.value)} placeholder="How many" aria-label="Quantity" />
           <input className="counter" value={billPurpose} onChange={(event) => setBillPurpose(event.target.value)} placeholder="What the bill is for, including the goods, such as diesel" aria-label="What the bill is for" />
           <input className="counter" value={billDirectors} onChange={(event) => setBillDirectors(event.target.value)} placeholder="Director's full name" aria-label="Director's full name" />
           <input className="counter" value={billTin} onChange={(event) => setBillTin(event.target.value)} placeholder="Tax number" aria-label="Tax number" />
           <input className="counter" value={billYear} onChange={(event) => setBillYear(event.target.value)} placeholder="Year the company opened" aria-label="Year the company opened" />
           <input className="counter" value={billAccountName} onChange={(event) => setBillAccountName(event.target.value)} placeholder="Name on the bank account" aria-label="Name on the bank account" />
-          <input className="counter" inputMode="numeric" value={billAccount} onChange={(event) => setBillAccount(event.target.value)} placeholder="10-digit account number" aria-label="Account number" />
+          <input className="counter" value={billAccount} onChange={(event) => setBillAccount(event.target.value)} placeholder="Account or IBAN" aria-label="Account number" />
           <input className="counter" value={billBy} onChange={(event) => setBillBy(event.target.value)} placeholder="Who asked for it" aria-label="Who asked for it" />
           <input className="counter" value={billInvoice} onChange={(event) => setBillInvoice(event.target.value)} placeholder="Invoice number" aria-label="Invoice number" />
           <input className="counter" value={billSite} onChange={(event) => setBillSite(event.target.value)} placeholder="Site" aria-label="Site" />
@@ -1585,6 +1595,14 @@ export default function Desk() {
           onFreeze={freeze}
           onChange={(next, message) => {
             void update(next, message);
+          }}
+          onOpened={(data) => {
+            if (data.ledger) setLedger(data.ledger);
+            if (data.company) {
+              rememberCompany(data.company as YardCompany);
+              setCompanyName(data.company.name);
+            }
+            setNotice(data.company?.name ? `${data.company.name} is the open book. Its bills are not the other company's.` : "The book is open.");
           }}
         />
       ) : null}

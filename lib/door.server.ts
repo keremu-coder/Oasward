@@ -10,7 +10,7 @@ import {
   verifyRegistrationResponse,
 } from "@simplewebauthn/server";
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simplewebauthn/server";
-import { authorChange, bindCompany, initialLedger, todayStamp, type Ledger, type Payment, type Role, type Vendor } from "./ledger";
+import { authorChange, bindCompany, companyLedger, initialLedger, todayStamp, type Ledger, type Payment, type Role, type Vendor } from "./ledger";
 import { sealTrail, trailBroken } from "./chain";
 import { codeOk, codeProblem, hashSecretCode, isHashed } from "./codehash";
 import { exclusive } from "./exclusive";
@@ -30,6 +30,7 @@ const CODES = path.join(process.cwd(), "data", "codes.json");
 const KEYS = path.join(process.cwd(), "data", "keys.json");
 const STRIKES = path.join(process.cwd(), "data", "strikes.json");
 const COMPANY = path.join(process.cwd(), "data", "company.json");
+const GROUP = path.join(process.cwd(), "data", "group.json");
 const DATA_KEY = process.env.MAVREN_DATA_KEY_FILE || path.join(process.cwd(), ".mavren-key");
 const SESSION_FILE = path.join(process.cwd(), ".mavren-session");
 
@@ -244,7 +245,105 @@ function asCompany(value: unknown): CompanyBook {
   };
 }
 
+export type GroupFile = { open: string; companies: { id: string; name: string }[] };
+
+function bookPath(id: string): string | null {
+  if (!/^co-[a-f0-9]{8}$/.test(id)) return null;
+  return path.join(process.cwd(), "data", `book-${id}.json`);
+}
+
+export async function readGroup(): Promise<GroupFile> {
+  const raw = await readSealed<Partial<GroupFile> | null>(GROUP, null);
+  const companies = Array.isArray(raw?.companies)
+    ? raw.companies
+        .filter((item) => item && typeof item.id === "string" && bookPath(item.id) && typeof item.name === "string" && item.name.trim())
+        .map((item) => ({ id: item.id, name: item.name.trim().slice(0, 80) }))
+        .slice(0, 40)
+    : [];
+  const open = raw?.open && (raw.open === "home" || companies.some((item) => item.id === raw.open)) ? raw.open : "home";
+  return { open, companies };
+}
+
+async function writeGroup(group: GroupFile): Promise<void> {
+  await writeSealed(GROUP, group);
+}
+
+type Packed = { company: CompanyBook; ledger: Ledger };
+
+async function readPacked(id: string): Promise<Packed> {
+  const file = bookPath(id);
+  if (!file) throw new Error("The record did not open. That company is not on this install.");
+  const raw = await readSealed<Partial<Packed> | null>(file, null);
+  if (!raw?.company || !raw.ledger || !raw.ledger.released || !raw.ledger.kin) {
+    throw new Error("The record did not open. That company's book is missing.");
+  }
+  if (trailBroken(raw.ledger.audit ?? [])) throw new Error("The record was changed outside the book. Nothing was replaced.");
+  return { company: asCompany(raw.company), ledger: raw.ledger };
+}
+
+async function savePacked(id: string, patch: Partial<Packed>): Promise<void> {
+  const file = bookPath(id);
+  if (!file) throw new Error("The record did not open. That company is not on this install.");
+  await exclusive(`book:${id}`, async () => {
+    const current = await readPacked(id);
+    await writeSealed(file, { company: patch.company ?? current.company, ledger: patch.ledger ?? current.ledger });
+  });
+}
+
+export async function addCompany(name: string): Promise<{ ok: true } | { error: string }> {
+  const cleanName = name.trim().slice(0, 80);
+  if (cleanName.length < 2) return { error: "Write the company's name." };
+  if (cleanName === "Bonny Reach Energy") return { error: "That is the practice name. Write the real company." };
+  const id = `co-${randomBytes(4).toString("hex")}`;
+  const file = bookPath(id);
+  if (!file) return { error: "That company was not added." };
+  try {
+    await exclusive("ledger", async () => {
+      await exclusive("group", async () => {
+        const group = await readGroup();
+        if (group.companies.length >= 40) throw new Error("This install holds 40 companies. Another one was not added.");
+        const ledger = companyLedger(cleanName, 50_000_000, "trade");
+        ledger.audit = sealTrail(ledger.audit);
+        await writeSealed(file, { company: { name: cleanName, seats: {}, vendors: [], payments: [], live: true }, ledger });
+        group.companies.push({ id, name: cleanName });
+        group.open = id;
+        await writeGroup(group);
+      });
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "That company was not added.";
+    return { error: message };
+  }
+  return { ok: true };
+}
+
+export async function openCompany(id: string): Promise<{ ok: true } | { error: string }> {
+  try {
+    await exclusive("ledger", async () => {
+      await exclusive("group", async () => {
+        const group = await readGroup();
+        if (id !== "home" && !group.companies.some((item) => item.id === id)) {
+          throw new Error("That company is not on this install.");
+        }
+        group.open = id === "home" ? "home" : id;
+        await writeGroup(group);
+      });
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "That company did not open.";
+    return { error: message };
+  }
+  return { ok: true };
+}
+
 export async function readCompany(): Promise<CompanyBook> {
+  const group = await readGroup();
+  if (group.open === "home") return readHomeCompany();
+  const packed = await readPacked(group.open);
+  return opened(packed.company);
+}
+
+async function readHomeCompany(): Promise<CompanyBook> {
   const raw = await store().get(COMPANY);
   if (raw === null) return opened(emptyCompany());
   assertSealed(raw);
@@ -260,7 +359,13 @@ function opened(book: CompanyBook): CompanyBook {
 }
 
 export async function writeCompany(book: CompanyBook): Promise<void> {
-  await writeSealed(COMPANY, book);
+  const group = await readGroup();
+  if (group.open === "home") {
+    await writeSealed(COMPANY, book);
+    bindCompany(book);
+    return;
+  }
+  await savePacked(group.open, { company: book });
   bindCompany(book);
 }
 
@@ -775,6 +880,8 @@ export async function awaySave(request: Request, response: RegistrationResponseJ
 }
 
 export async function readLedger(): Promise<Ledger> {
+  const group = await readGroup();
+  if (group.open !== "home") return (await readPacked(group.open)).ledger;
   const parsed = await readSealed<Ledger | null>(FILE, null);
   if (!parsed || typeof parsed !== "object" || !parsed.released || !parsed.kin) return initialLedger();
   if (trailBroken(parsed.audit ?? [])) throw new Error("The record was changed outside the book. Nothing was replaced.");
@@ -782,7 +889,12 @@ export async function readLedger(): Promise<Ledger> {
 }
 
 export async function writeLedger(ledger: Ledger): Promise<void> {
-  await writeSealed(FILE, ledger);
+  const group = await readGroup();
+  if (group.open === "home") {
+    await writeSealed(FILE, ledger);
+    return;
+  }
+  await savePacked(group.open, { ledger });
 }
 
 export function forPerson(ledger: Ledger, role: Role): Ledger {

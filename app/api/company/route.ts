@@ -1,5 +1,5 @@
 import { randomBytes } from "crypto";
-import { DOOR, openSeal, readCompany, readCookie, refuseCrossSite, writeCompany, writeLedger, type CompanyBook } from "@/lib/door.server";
+import { DOOR, addCompany, openCompany, openSeal, readCompany, readCookie, readGroup, refuseCrossSite, writeCompany, writeLedger, type CompanyBook } from "@/lib/door.server";
 import { exclusive } from "@/lib/exclusive";
 import { companyLedger, goodsWords, todayStamp, type Payment, type Vendor } from "@/lib/ledger";
 import { sameLegalName, lookupLegalEntity, type WorldHit } from "@/lib/world";
@@ -17,7 +17,8 @@ export async function GET(request: Request) {
   const person = openSeal(readCookie(request));
   if (!person) return Response.json({ error: "Sign in as yourself." }, { status: 401 });
   const company = await readCompany();
-  return Response.json({ company });
+  const group = await readGroup();
+  return Response.json({ company, group });
 }
 
 export const POST = serial(async (request: Request) => {
@@ -45,13 +46,26 @@ export const POST = serial(async (request: Request) => {
       qty?: number;
       tin?: string;
       incorporated?: string;
+      currency?: string;
     };
     live?: boolean;
     industry?: string;
     line?: number;
     watch?: boolean;
+    newCompany?: string;
+    open?: string;
   } | null;
   if (!body) return Response.json({ error: "Nothing was sent." }, { status: 400 });
+  if (typeof body.newCompany === "string") {
+    const added = await addCompany(clean(body.newCompany, 80));
+    if ("error" in added) return Response.json({ error: added.error }, { status: 400 });
+    return Response.json({ company: await readCompany(), ledger: await readLedger(), group: await readGroup() });
+  }
+  if (typeof body.open === "string") {
+    const switched = await openCompany(clean(body.open, 20));
+    if ("error" in switched) return Response.json({ error: switched.error }, { status: 400 });
+    return Response.json({ company: await readCompany(), ledger: await readLedger(), group: await readGroup() });
+  }
   const checked = body.bill?.vendorName ? await lookupLegalEntity(body.bill.vendorName) : null;
 
   try {
@@ -110,6 +124,7 @@ function addBill(book: CompanyBook, bill: NonNullable<{
   qty?: number;
   tin?: string;
   incorporated?: string;
+  currency?: string;
 }>, checked: WorldHit | null, extraGoods: string[]): { ok: CompanyBook } | { error: string } {
   const vendorName = clean(bill.vendorName, 80);
   const purpose = clean(bill.purpose, 120);
@@ -120,7 +135,9 @@ function addBill(book: CompanyBook, bill: NonNullable<{
   if (purpose.length < 8) return { error: "Write what this bill is for." };
   if (invoice.length < 2) return { error: "Write the invoice number." };
   if (requestedBy.length < 2) return { error: "Write who asked for it." };
-  if (!Number.isInteger(amount) || amount <= 0 || amount > 1_000_000_000_000) return { error: "Write the amount in naira, as a whole number." };
+  if (!Number.isInteger(amount) || amount <= 0 || amount > 1_000_000_000_000) return { error: "Write the amount as a whole number. It is not rounded." };
+  const currency = clean(bill.currency, 3).toUpperCase();
+  if (currency && !["NGN", "USD", "EUR", "GBP", "CNY", "HKD"].includes(currency)) return { error: "That currency is not on the list. Nothing was converted." };
   const qty = Number(bill.qty);
   if (!Number.isInteger(qty) || qty <= 0 || qty > 1_000_000_000) return { error: "Write how many. A bill with no quantity is not priced." };
   const words = [...goodsWords(), ...extraGoods];
@@ -131,12 +148,13 @@ function addBill(book: CompanyBook, bill: NonNullable<{
   const tin = clean(bill.tin, 20);
   const incorporated = clean(bill.incorporated, 20);
   const accountName = clean(bill.accountName, 80);
-  const accountNumber = clean(bill.accountNumber, 20).replace(/\D/g, "");
+  const accountNumber = clean(bill.accountNumber, 34).replace(/\s+/g, "").toUpperCase();
+  const accountOk = /^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(accountNumber) || /^\d{8,34}$/.test(accountNumber);
   if (directors.split(/\s+/).filter(Boolean).length < 2) return { error: "Write the director's full name." };
   if (!/\d{8,}/.test(tin)) return { error: "Write the tax number. A blank is not a pass." };
   if (!/\d{4}/.test(incorporated)) return { error: "Write the year the company opened." };
   if (accountName.length < 2) return { error: "Write the name on the bank account." };
-  if (accountNumber.length !== 10) return { error: "Write the 10-digit account number." };
+  if (!accountOk) return { error: "Write the account as the bank has it. An account that does not fit is not shortened." };
   if (sameLegalName(vendorName, book.name)) return { error: "This vendor is your own company. That payment stays out." };
   const id = randomBytes(4).toString("hex");
   const vendor: Vendor = {
@@ -169,6 +187,7 @@ function addBill(book: CompanyBook, bill: NonNullable<{
     splitGroup: null,
     date: todayStamp(),
     qty,
+    ...(currency ? { currency: currency as Payment["currency"] } : {}),
   };
   return { ok: { ...book, vendors: [...book.vendors, vendor], payments: [...book.payments, payment] } };
 }

@@ -29,6 +29,7 @@ export type CompanyDraft = {
     incorporated?: string;
     accountName?: string;
     accountNumber?: string;
+    currency?: string;
   };
 };
 

@@ -145,7 +145,12 @@ export function parseDate(raw: string): string | null {
   }
   match = /^(\d{1,2})[/. -](\d{1,2})[/. -](\d{4})$/.exec(text);
   if (match) {
-    const iso = `${match[3]}-${match[2].padStart(2, "0")}-${match[1].padStart(2, "0")}`;
+    const first = Number(match[1]);
+    const second = Number(match[2]);
+    const day = second > 12 ? second : first;
+    const month = second > 12 ? first : second;
+    if (month < 1 || month > 12) return null;
+    const iso = `${match[3]}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
     return realDate(iso) ? iso : null;
   }
   match = /^(\d{1,2})[/. -]([A-Za-z]{3})[/. -](\d{4})$/.exec(text);
@@ -314,13 +319,13 @@ function parsePlain(rows: string[]): { ok: BankLine[] } | { error: string } {
 function parseCsv(rows: string[]): { ok: BankLine[] } | { error: string } {
   const delimiter = delimiterOf(rows[0]);
   const keys = splitRow(rows[0], delimiter).map(headerKey);
-  const dateAt = column(keys, ["date", "valuedate", "trandate", "posteddate", "txndate", "transactiondate"]);
-  const debitAt = column(keys, ["debit", "withdrawal", "dr", "moneyout", "debitamount"]);
-  const creditAt = column(keys, ["credit", "deposit", "cr", "moneyin", "creditamount"]);
-  const amountAt = column(keys, ["amount", "value", "sum"]);
-  const typeAt = column(keys, ["type", "drcr", "direction"]);
-  const narrationAt = column(keys, ["narration", "description", "details", "particulars", "remark", "remarks"]);
-  const referenceAt = column(keys, ["reference", "ref", "txnref", "transactionref"]);
+  const dateAt = column(keys, ["date", "valuedate", "trandate", "posteddate", "txndate", "transactiondate", "posted"]);
+  const debitAt = column(keys, ["debit", "debitamount", "withdrawal", "withdrawalamount", "dr", "moneyout", "spent", "paidout"]);
+  const creditAt = column(keys, ["credit", "creditamount", "deposit", "depositamount", "cr", "moneyin", "received", "paidin"]);
+  const amountAt = column(keys, ["amount", "netamount", "grossamount", "value", "sum"]);
+  const typeAt = column(keys, ["type", "drcr", "direction", "trntype"]);
+  const narrationAt = column(keys, ["narration", "description", "details", "particulars", "remark", "remarks", "memo", "payee", "name"]);
+  const referenceAt = column(keys, ["reference", "ref", "txnref", "transactionref", "docnum", "documentnumber", "chequeno", "checkno"]);
   const accountAt = column(keys, ["account", "accountnumber", "accountno", "nuban", "iban"]);
   const currencyAt = column(keys, ["currency", "ccy", "cur"]);
   const balanceAt = column(keys, ["balance", "runningbalance", "closingbalance", "bal"]);
@@ -397,7 +402,7 @@ export function parseOrders(text: string): { ok: OrderLine[] } | { error: string
   const delimiter = delimiterOf(rows[0]);
   const keys = splitRow(rows[0], delimiter).map(headerKey);
   const headed = keys.some((key) => key === "po" || key === "ordernumber" || key === "order");
-  const poAt = headed ? column(keys, ["po", "ordernumber", "order", "ponumber"]) : 0;
+  const poAt = headed ? column(keys, ["po", "ordernumber", "order", "ponumber", "purchaseorder"]) : 0;
   const amountAt = headed ? column(keys, ["amount", "value", "naira"]) : 1;
   const accountAt = headed ? column(keys, ["account", "accountnumber", "nuban"]) : 2;
   if (poAt < 0 || amountAt < 0) return { error: "The order list needs an order number and an amount." };

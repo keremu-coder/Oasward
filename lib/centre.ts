@@ -197,7 +197,7 @@ export function threatLevel(ledger: Ledger): { level: Level; title: string; sent
   const cashHigh = cash.brought && (cash.leftAfterNoNaira > 0 || unknown >= ledger.line);
   const cashWatch = cash.brought && unknown > 0;
   const cashSentence = cash.brought
-    ? `${nairaFull(unknown)} left, or may have left, and is not one released bill. This is the pasted statement, not a live bank feed.`
+    ? `${nairaFull(unknown)} left, or may have left, and is not one released bill. This is the statement on the book, not a hold on the account.`
     : "";
   if (cashHigh || (board.hard > 0 && (board.hard >= 3 || board.atRisk >= ledger.line))) {
     return {
@@ -220,8 +220,8 @@ export function threatLevel(ledger: Ledger): { level: Level; title: string; sent
       level: "quiet",
       title: "Quiet",
       sentence: cash.proved
-        ? "Every debit on this paste is on a released bill, and each balance follows the one above it. This is still the paste, not the bank. An account you did not paste is not here."
-        : "No debit on this paste sits outside a released bill. The paste has no running balance, so a line that was left out would not show. This is not the bank.",
+        ? "Every debit on this statement is on a released bill, and each balance follows the one above it. This is not a hold on the account. An account you did not bring in is not here."
+        : "No debit on this statement sits outside a released bill. It has no running balance, so a line that was left out would not show. This is not a hold on the account.",
     };
   }
   return {

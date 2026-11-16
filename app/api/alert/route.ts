@@ -1,4 +1,5 @@
 import { mailReady, textReady, alertKey } from "@/lib/alert.server";
+import { pushHostOk } from "@/lib/alert";
 import { alertCompany, liveSeat, readAlertDoor, readCookie, refuseCrossSite, writeAlertDoor, type PhoneAlert } from "@/lib/door.server";
 
 export async function GET(request: Request) {
@@ -28,7 +29,7 @@ export async function POST(request: Request) {
       p256dh: body.subscription.keys?.p256dh ?? "",
       auth: body.subscription.keys?.auth ?? "",
     };
-    if (!phone.endpoint.startsWith("https://")) return Response.json({ error: "This phone did not give a usable alert." }, { status: 400 });
+    if (!pushHostOk(phone.endpoint)) return Response.json({ error: "This phone did not give a usable alert." }, { status: 400 });
     const phones = [phone, ...door.phones.filter((item) => item.endpoint !== phone.endpoint)].slice(0, 5);
     await writeAlertDoor({ ...door, phones }, company);
     return Response.json({ ok: true, phones: phones.length });

@@ -1,6 +1,6 @@
 import { generateKeyPairSync } from "node:crypto";
 import { SUPPORT_EMAIL } from "./brand";
-import { freshAlertIds, publicPoint, vapidJwt } from "./alert";
+import { freshAlertIds, publicPoint, pushHostOk, vapidJwt } from "./alert";
 import { readAlertDoor, readVapid, writeAlertDoor, writeVapid, type PhoneAlert } from "./door.server";
 
 const SUBJECT = `mailto:${SUPPORT_EMAIL}`;
@@ -18,6 +18,7 @@ export async function alertKey(): Promise<{ pem: string; raw: string }> {
 }
 
 export async function sendPush(endpoint: string, pem: string, raw: string, request: typeof fetch = fetch): Promise<"ok" | "gone" | "fail"> {
+  if (!pushHostOk(endpoint)) return "fail";
   let audience = "";
   try {
     audience = new URL(endpoint).origin;

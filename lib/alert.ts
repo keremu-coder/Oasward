@@ -1,5 +1,28 @@
 import { createPrivateKey, sign } from "node:crypto";
 
+const PUSH_HOSTS = new Set([
+  "fcm.googleapis.com",
+  "android.googleapis.com",
+  "updates.push.services.mozilla.com",
+  "web.push.apple.com",
+]);
+
+/** A phone alert may go only to a known push service. Any other address is refused, including a private network. */
+export function pushHostOk(endpoint: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(endpoint);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== "https:" || url.username || url.password) return false;
+  const host = url.hostname.toLowerCase();
+  if (host === "localhost" || host.endsWith(".local") || host.endsWith(".internal")) return false;
+  if (host.includes(":") || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) return false;
+  if (host === "notify.windows.com" || host.endsWith(".notify.windows.com")) return true;
+  return PUSH_HOSTS.has(host);
+}
+
 export function freshAlertIds(before: { id: string }[], after: { id: string }[]): string[] {
   const seen = new Set(before.map((item) => item.id));
   return after.map((item) => item.id).filter((id) => !seen.has(id));

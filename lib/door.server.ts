@@ -687,7 +687,7 @@ export async function doorState(signedIn = false, company = "home") {
     return {
       id: person.id,
       name: signedIn ? book?.seats[person.id] || person.name : hiddenLabel(person, seen),
-      hasCode: signedIn ? Boolean(codes[person.id]) : !added || Boolean(codes[person.id]),
+      hasCode: signedIn ? Boolean(codes[person.id]) : true,
       role: person.role,
       added,
     };
@@ -696,7 +696,9 @@ export async function doorState(signedIn = false, company = "home") {
   const home = await quietHome();
   return {
     people,
-    companies: [{ id: "home", name: home.company.name }, ...group.companies.map((item) => ({ id: item.id, name: item.name }))],
+    companies: signedIn
+      ? [{ id: "home", name: home.company.name }, ...group.companies.map((item) => ({ id: item.id, name: item.name }))]
+      : [{ id: "home", name: "This book" }, ...group.companies.map((item, index) => ({ id: item.id, name: `Company ${index + 2}` }))],
     companyId: scope,
     seats: { used: people.length, included: seatCap() },
     needsOwnerCode: !(await readCodes("home")).owner,
@@ -721,14 +723,14 @@ function strikeFor(key: string, id: string): boolean {
 
 async function lockedFor(step: string, id: string, source = "", company = "home"): Promise<number> {
   const book = await readSealed<StrikeBook>(STRIKES, {});
-  const key = source ? `${step}:${company}:${id}:${source}` : `${step}:${company}:${id}`;
+  const key = `${step}:${company}:${id}`;
   return waitMs(book[key], Date.now());
 }
 
 async function missed(step: string, id: string, source = "", company = "home"): Promise<void> {
   await exclusive("strikes", async () => {
     const book = await readSealed<StrikeBook>(STRIKES, {});
-    const key = source ? `${step}:${company}:${id}:${source}` : `${step}:${company}:${id}`;
+    const key = `${step}:${company}:${id}`;
     book[key] = afterMiss(book[key], Date.now());
     await writeSealed(STRIKES, book);
   });
@@ -737,7 +739,7 @@ async function missed(step: string, id: string, source = "", company = "home"): 
 async function forgiven(step: string, id: string, source = "", company = "home"): Promise<void> {
   await exclusive("strikes", async () => {
     const book = await readSealed<StrikeBook>(STRIKES, {});
-    const key = source ? `${step}:${company}:${id}:${source}` : `${step}:${company}:${id}`;
+    const key = `${step}:${company}:${id}`;
     if (!(key in book)) return;
     delete book[key];
     await writeSealed(STRIKES, book);
@@ -751,7 +753,8 @@ type Begun =
 
 /** One attempt at a time per person, so many guesses sent together cannot all be checked before the first miss is counted. */
 export function beginSignIn(id: string, code: string, source = "here", company = "home"): Promise<Begun> {
-  return exclusive(`attempt:code:${company}:${id}:${source}`, () => beginSignInNow(id, code, source, company));
+  void source;
+  return exclusive(`attempt:code:${company}:${id}`, () => beginSignInNow(id, code, source, company));
 }
 
 async function beginSignInNow(id: string, code: string, source: string, company: string): Promise<Begun> {

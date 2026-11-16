@@ -46,7 +46,7 @@ Pace stays off until the owner turns it on. Then finance may release a clean bil
 
 There is no shop inside the app. A company opens the site and adds it to the home screen. That is the copy they keep, on a phone or a computer, including one with no signal after the first open.
 
-The first 90 days are one company. The bills they file stay. On day 91 a new release waits. Set `OASWARD_LICENSED=yes` on the host after the annual contract is paid. The fee is not taken in the app, and it is not a cut of money stopped. A group then adds its other companies, up to 40 on this install. A larger group is another install, with its own key.
+The first 14 days are one company. The bills they file stay. On day 15 a new release waits. Set `OASWARD_LICENSED=yes` on the host after the annual contract is paid. The fee is not taken in the app, and it is not a cut of money stopped. A group then adds its other companies, up to 40 on this install. A larger group is another install, with its own key.
 
 ## What you still do by hand
 

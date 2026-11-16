@@ -99,3 +99,20 @@ test("the owner can add people past the seven chairs, and a removed sign-in stop
   assert.equal(isOfficer("Ada Okonkwo"), false);
   assert.equal(isCounter("Bola Kanu"), true);
 });
+
+test("included chairs stop at the licence, and raising the licence allows the next person", async () => {
+  const { addSeat, doorState, issueSeat } = await import("./door.server");
+  const owner = asRequest(await issueSeat("owner"));
+  const before = await doorState(true);
+  process.env.MAVREN_SEAT_CAP = String(before.seats.used);
+  const refused = await addSeat(owner, "Kemi Adeyemi", "site");
+  assert.match("error" in refused ? refused.error : "", new RegExp(`${before.seats.used} chairs are included`));
+  assert.match("error" in refused ? refused.error : "", /licence/);
+  process.env.MAVREN_SEAT_CAP = String(before.seats.used + 1);
+  const allowed = await addSeat(owner, "Kemi Adeyemi", "site");
+  assert.equal("ok" in allowed, true);
+  const after = await doorState(true);
+  assert.equal(after.seats.used, before.seats.used + 1);
+  assert.equal(after.seats.included, before.seats.used + 1);
+  delete process.env.MAVREN_SEAT_CAP;
+});

@@ -11,6 +11,8 @@ export type BankLine = {
   reference: string;
   seq: number;
   currency?: PayCurrency;
+  /** The balance after this line, when the statement has one. Whole units. */
+  balance?: number;
 };
 
 /** One order from the list the company already keeps. Exact number, exact naira. */
@@ -38,7 +40,13 @@ export type CashPicture = {
   releasedNotSeenCount: number;
   untiedNaira: number;
   untiedCount: number;
+  unresolvedNaira: number;
   unresolvedCount: number;
+  /** A line that does not say whether the money left. */
+  openNaira: number;
+  openCount: number;
+  /** True only when every line has a balance and each one follows the line before it. */
+  proved: boolean;
   matches: BankMatch[];
   unseen: BankLine[];
   afterNo: BankMatch[];
@@ -153,6 +161,37 @@ export function parseNaira(raw: string): number | null {
   const amount = Number(whole);
   if (!Number.isInteger(amount) || amount <= 0 || amount > 1_000_000_000_000) return null;
   return amount;
+}
+
+function parseBalance(raw: string): number | null {
+  const text = raw.trim();
+  if (!text || text === "-" || text === "—") return null;
+  if (text === "0" || text === "0.00" || text === "0.0") return 0;
+  const negative = text.startsWith("-") || (text.startsWith("(") && text.endsWith(")"));
+  const amount = parseNaira(text);
+  if (amount === null) return null;
+  return negative ? -amount : amount;
+}
+
+/** Each balance is the one before it, plus money in, minus money out. A gap is a missing line. */
+export function balancesFollow(lines: BankLine[]): boolean {
+  if (lines.length === 0 || lines.some((line) => typeof line.balance !== "number")) return false;
+  const ordered = [...lines].sort((a, b) => a.date.localeCompare(b.date) || a.seq - b.seq);
+  for (let index = 1; index < ordered.length; index += 1) {
+    const previous = ordered[index - 1];
+    const line = ordered[index];
+    if (line.direction === "open" || previous.direction === "open") return false;
+    const delta = line.direction === "in" ? line.amount : -line.amount;
+    if ((previous.balance as number) + delta !== line.balance) return false;
+  }
+  return true;
+}
+
+function chainError(lines: BankLine[]): string | null {
+  if (lines.length === 0 || lines.every((line) => line.balance === undefined)) return null;
+  if (lines.some((line) => line.balance === undefined)) return "One line has a balance and another does not. The statement was not saved.";
+  if (!balancesFollow(lines)) return "A line does not follow the balance above it. A missing line was not saved.";
+  return null;
 }
 
 function hash(body: string): string {
@@ -274,6 +313,7 @@ function parseCsv(rows: string[]): { ok: BankLine[] } | { error: string } {
   const referenceAt = column(keys, ["reference", "ref", "txnref", "transactionref"]);
   const accountAt = column(keys, ["account", "accountnumber", "accountno", "nuban", "iban"]);
   const currencyAt = column(keys, ["currency", "ccy", "cur"]);
+  const balanceAt = column(keys, ["balance", "runningbalance", "closingbalance", "bal"]);
   if (dateAt < 0 || (debitAt < 0 && creditAt < 0 && amountAt < 0)) {
     return { error: "The statement needs a date, and a debit, a credit, or an amount." };
   }
@@ -319,14 +359,18 @@ function parseCsv(rows: string[]): { ok: BankLine[] } | { error: string } {
     if (named === null) return { error: `Row ${index + 1} names a currency this book does not use. Nothing was converted.` };
     const narration = (narrationAt >= 0 ? cells[narrationAt] : "").slice(0, 180);
     const reference = (referenceAt >= 0 ? cells[referenceAt] : "").slice(0, 40);
+    const balance = balanceAt >= 0 ? parseBalance(cells[balanceAt] ?? "") : undefined;
+    if (balanceAt >= 0 && balance === null) return { error: `Row ${index + 1} has a balance this book cannot use. It was not rounded, and it was not saved.` };
     const body = [date, String(amount), direction, account, reference, narration, named ?? ""].join("|");
     const seq = lines.filter((item) => [item.date, String(item.amount), item.direction, item.account, item.reference, item.narration, item.currency ?? ""].join("|") === body).length + 1;
-    const line = stampBank({ date, amount, direction, account, narration, reference, seq, ...(named ? { currency: named } : {}) });
+    const line = stampBank({ date, amount, direction, account, narration, reference, seq, ...(named ? { currency: named } : {}), ...(typeof balance === "number" ? { balance } : {}) });
     if (seen.has(line.id)) return { error: "Two lines on this statement collapsed into one. They were not saved." };
     seen.add(line.id);
     lines.push(line);
   }
   if (lines.length === 0) return { error: "The statement has no lines." };
+  const broken = chainError(lines);
+  if (broken) return { error: broken };
   return { ok: lines };
 }
 
@@ -396,6 +440,8 @@ export function cleanBankLines(value: unknown): { ok: BankLine[] } | { error: st
     const currency = typeof row.currency === "string" ? cellCurrency(row.currency) : undefined;
     if (currency === null) return { error: "A bank line names a currency this book does not use." };
     const seq = Number.isInteger(row.seq) && (row.seq as number) > 0 && (row.seq as number) < 1000 ? (row.seq as number) : 1;
+    const balance = typeof row.balance === "number" && Number.isInteger(row.balance) && Math.abs(row.balance) <= 1_000_000_000_000 ? row.balance : undefined;
+    if (row.balance !== undefined && balance === undefined) return { error: "A bank line has a balance this book cannot use." };
     const line = stampBank({
       date,
       amount: row.amount as number,
@@ -405,11 +451,14 @@ export function cleanBankLines(value: unknown): { ok: BankLine[] } | { error: st
       reference: typeof row.reference === "string" ? row.reference.trim().slice(0, 40) : "",
       seq,
       ...(currency ? { currency } : {}),
+      ...(balance !== undefined ? { balance } : {}),
     });
     if (seen.has(line.id)) continue;
     seen.add(line.id);
     lines.push(line);
   }
+  const broken = chainError(lines);
+  if (broken) return { error: broken };
   return { ok: lines };
 }
 
@@ -475,7 +524,11 @@ function emptyPicture(): CashPicture {
     releasedNotSeenCount: 0,
     untiedNaira: 0,
     untiedCount: 0,
+    unresolvedNaira: 0,
     unresolvedCount: 0,
+    openNaira: 0,
+    openCount: 0,
+    proved: false,
     matches: [],
     unseen: [],
     afterNo: [],
@@ -499,10 +552,15 @@ export function reflect(
   if (!lines || lines.length === 0) return emptyPicture();
   const picture = emptyPicture();
   picture.brought = true;
+  picture.proved = balancesFollow(lines);
   const book = decided.currency;
   const outs: { line: BankLine; account: string }[] = [];
   for (const line of lines) {
     if (line.direction === "in") picture.inNaira += line.amount;
+    if (line.direction === "open") {
+      picture.openNaira += line.amount;
+      picture.openCount += 1;
+    }
     if (line.direction !== "out") continue;
     picture.outNaira += line.amount;
     picture.outCount += 1;
@@ -530,6 +588,7 @@ export function reflect(
     });
     if (near.length === 0) {
       picture.unresolved.push(item.line);
+      picture.unresolvedNaira += item.line.amount;
       picture.unresolvedCount += 1;
       continue;
     }
@@ -548,6 +607,7 @@ export function reflect(
     if (bills.length !== 1 || (byBill.get(bills[0].id) ?? []).length !== 1) {
       if (!picture.unresolved.some((line) => line.id === item.line.id)) {
         picture.unresolved.push(item.line);
+        picture.unresolvedNaira += item.line.amount;
         picture.unresolvedCount += 1;
       }
       continue;

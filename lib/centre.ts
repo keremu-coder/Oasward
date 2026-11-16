@@ -72,6 +72,9 @@ export function todayCards(ledger: Ledger): TodayCard[] {
     if (outside) {
       return [{ id: outside.id, title: "One payment was not in your file", line: "Open the account. Call the bank if it should not have left.", action: "bank" }];
     }
+    if (cashPicture(ledger).brought && !cashPicture(ledger).proved) {
+      return [{ id: "gap", title: "The statement can hide a line", line: "It has no running balance. Paste the one with the balance column.", action: "bank" }];
+    }
   }
   const waitingBill = ceoAlerts(ledger).find((row) => listedPayments().some((payment) => payment.id === row.id));
   if (waitingBill) {
@@ -126,10 +129,11 @@ export function threatLevel(ledger: Ledger): { level: Level; title: string; sent
   }
   const board = moneyBoard(ledger);
   const cash = cashPicture(ledger);
-  const cashHigh = cash.brought && (cash.leftAfterNoNaira > 0 || cash.leftWithoutBookNaira >= ledger.line);
-  const cashWatch = cash.brought && cash.leftWithoutBookNaira > 0;
+  const unknown = cash.leftWithoutBookNaira + cash.leftAfterNoNaira + cash.untiedNaira + cash.unresolvedNaira + cash.openNaira;
+  const cashHigh = cash.brought && (cash.leftAfterNoNaira > 0 || unknown >= ledger.line);
+  const cashWatch = cash.brought && unknown > 0;
   const cashSentence = cash.brought
-    ? `${nairaFull(cash.leftWithoutBookNaira)} left an account and matches no bill. ${nairaFull(cash.leftAfterNoNaira)} left although this book had not released it. This is the pasted statement, not a live bank feed.`
+    ? `${nairaFull(unknown)} left, or may have left, and is not one released bill. This is the pasted statement, not a live bank feed.`
     : "";
   if (cashHigh || (board.hard > 0 && (board.hard >= 3 || board.atRisk >= ledger.line))) {
     return {
@@ -147,11 +151,13 @@ export function threatLevel(ledger: Ledger): { level: Level; title: string; sent
       sentence: cash.brought ? cashSentence : "Something in the queue still needs you. It is not clear.",
     };
   }
-  if (cash.brought) {
+  if (cash.brought && unknown === 0) {
     return {
       level: "quiet",
       title: "Quiet",
-      sentence: "No open bill is on a hard stop. The pasted statement has no debit that sits outside this book. This is still not a live bank feed.",
+      sentence: cash.proved
+        ? "Every debit on this paste is on a released bill, and each balance follows the one above it. This is still the paste, not the bank. An account you did not paste is not here."
+        : "No debit on this paste sits outside a released bill. The paste has no running balance, so a line that was left out would not show. This is not the bank.",
     };
   }
   return {
@@ -322,12 +328,12 @@ export function accountHistory(ledger: Ledger): HistoryRow[] {
         return { id: line.id, date: line.date, amount: line.amount, title: billId || "Matched", detail: `${name}. On a released bill${sealed ? " that was in the sealed file" : ""}.`, tone: "ok" as const };
       }
       if (untied.has(line.id)) {
-        return { id: line.id, date: line.date, amount: line.amount, title: "Not tied", detail: `${name}. No account this book knows. Not called a loss.`, tone: "mute" as const };
+        return { id: line.id, date: line.date, amount: line.amount, title: "Call the bank", detail: `${name}. This debit has no account this book knows. It still left. Ask the bank to stop it or recall it.`, tone: "alert" as const };
       }
       if (line.direction === "open") {
-        return { id: line.id, date: line.date, amount: line.amount, title: "Not a debit", detail: `${name}. The statement did not say whether this left.`, tone: "mute" as const };
+        return { id: line.id, date: line.date, amount: line.amount, title: "Call the bank", detail: `${name}. The statement does not say whether this left. Ask the bank which it was.`, tone: "alert" as const };
       }
-      return { id: line.id, date: line.date, amount: line.amount, title: "Not decided", detail: `${name}. More than one bill fits, or the date is too far.`, tone: "mute" as const };
+      return { id: line.id, date: line.date, amount: line.amount, title: "Call the bank", detail: `${name}. This debit is not tied to one bill. Ask the bank to stop it or recall it.`, tone: "alert" as const };
     });
 }
 
@@ -420,12 +426,14 @@ function cashLines(ledger: Ledger): string[] {
     return ["No bank statement has been brought in. Refused money above is not cash that stayed in the account. Centre can write the file you hand the bank."];
   }
   return [
-    `Left the account with no bill of that amount and account: ${nairaFull(cash.leftWithoutBookNaira)}.`,
+    `Left with no bill of that amount and account: ${nairaFull(cash.leftWithoutBookNaira)}.`,
+    `Left with no account this book knows: ${nairaFull(cash.untiedNaira)}.`,
+    `Left and not tied to one bill: ${nairaFull(cash.unresolvedNaira)}.`,
+    `A line that does not say whether it left: ${nairaFull(cash.openNaira)}.`,
     `Left although this book had not released it: ${nairaFull(cash.leftAfterNoNaira)}.`,
     `Released here and seen on the statement: ${nairaFull(cash.seenNaira)}.`,
-    `Released here and not on the statement yet: ${nairaFull(cash.releasedNotSeenNaira)}. This is not a loss.`,
-    cash.untiedCount > 0 ? `${cash.untiedCount} debit${cash.untiedCount === 1 ? "" : "s"} had no account this book knows. They were not called a loss.` : "",
-    cash.unresolvedCount > 0 ? `${cash.unresolvedCount} debit${cash.unresolvedCount === 1 ? "" : "s"} fit more than one bill, or the date was too far. They were not called a loss.` : "",
+    `Released here and not on the statement yet: ${nairaFull(cash.releasedNotSeenNaira)}. This is not yet a loss. It is not proof the money is still there.`,
+    cash.proved ? "Each balance follows the line above it." : "This paste has no running balance. A line that was left out would not show.",
   ].filter((line) => line.length > 0);
 }
 

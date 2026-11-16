@@ -59,6 +59,8 @@ test("a pasted statement matches one bill and does not call a credit or a near m
   const loose = reflect(untied.ok, [bill], [vendor], { released, rejected: {} });
   assert.equal(loose.leftWithoutBookNaira, 0);
   assert.equal(loose.untiedCount, 1);
+  assert.equal(loose.untiedNaira, 5000);
+  assert.equal(loose.proved, false);
 
   const kobo = parseStatement("Date,Debit,Credit,Account\n05/11/2026,100.50,,2041198834\n");
   assert.ok("error" in kobo);
@@ -77,6 +79,7 @@ test("two bills that both fit are not matched, and a date that is too far is not
   assert.equal(both.matches.length, 0);
   assert.equal(both.leftWithoutBookNaira, 0);
   assert.equal(both.unresolvedCount, 1);
+  assert.equal(both.unresolvedNaira, 49_750_000);
 
   const late = parseStatement("2026-12-31, 49750000, out, 2041198834, Pipeline, HK-4418");
   assert.ok("ok" in late);
@@ -333,6 +336,17 @@ test("account watch flags a debit that matches no bill, and stays quiet when it 
   const alert = ceoAlerts(watching).find((row) => row.title.includes("Call the bank"));
   assert.ok(alert);
   assert.match(alert.detail, /stop it or recall it/);
+  const loose = parseStatement("Date,Debit,Credit,Narration\n05/11/2026,5000,,TRF\n");
+  assert.ok("ok" in loose);
+  const untied = ceoAlerts({ ...watching, bankLines: loose.ok }).find((row) => row.detail.includes("no account"));
+  assert.ok(untied);
+  const chain = parseStatement("Date,Debit,Credit,Account,Narration,Balance\n05/11/2026,1000,,2041198834,Diesel,9000\n06/11/2026,,500,2041198834,Refund,9500\n");
+  assert.ok("ok" in chain);
+  assert.equal(chain.ok[0].balance, 9000);
+  assert.equal(reflect(chain.ok, [], [], { released: {}, rejected: {} }).proved, true);
+  const gap = parseStatement("Date,Debit,Credit,Account,Narration,Balance\n05/11/2026,1000,,2041198834,Diesel,9000\n06/11/2026,1000,,2041198834,Again,7000\n");
+  assert.ok("error" in gap);
+  assert.match(gap.error, /missing line/);
   const turned = authorChange({ ...initialLedger(), role: "chairman" }, { ...initialLedger(), watch: true }, "chairman", "2026-11-15", "Owner");
   assert.ok("ok" in turned);
   assert.equal(turned.ok.watch, true);

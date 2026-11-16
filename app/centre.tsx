@@ -1153,7 +1153,7 @@ export function BankPanel({ ledger, company, onChange }: { ledger: Ledger; compa
   return (
     <>
       <p className="muted">
-        This book writes the file you hand the bank. Paste the statement when it comes back. A debit is flagged only when its naira and its account match no bill. With account watch on, that flag tells you to call the bank.
+        This book writes the file you hand the bank. Paste the statement when it comes back. Every debit is shown: no account, two bills that both fit, or a line that does not say which way it went. A paste with a balance column is refused if a line is missing. With account watch on, that is the moment to call the bank. An account you do not paste is not here.
       </p>
       <form
         className="card"
@@ -1251,7 +1251,7 @@ export function BankPanel({ ledger, company, onChange }: { ledger: Ledger; compa
           }}
         >
           <span>Paste the statement</span>
-          <textarea className="counter" value={statement} onChange={(event) => setStatement(event.target.value)} placeholder={"Date, Debit, Credit, Account, Narration\n15/11/2026, 1500000, , 0123456789, Diesel"} aria-label="Bank statement" />
+          <textarea className="counter" value={statement} onChange={(event) => setStatement(event.target.value)} placeholder={"Date, Debit, Credit, Account, Narration, Balance\n15/11/2026, 1500000, , 0123456789, Diesel, 8500000"} aria-label="Bank statement" />
           <button type="submit" className="primary">Bring in the statement</button>
         </form>
       ) : (

@@ -1,5 +1,5 @@
 import { randomBytes } from "crypto";
-import { DOOR, addCompany, groupBrief, liveSeat, openCompany, readCompany, readCookie, readGroup, refuseCrossSite, writeCompany, writeLedger, type CompanyBook } from "@/lib/door.server";
+import { addCompany, doorPeople, groupBrief, liveSeat, openCompany, readCompany, readCookie, readGroup, refuseCrossSite, writeCompany, writeLedger, type CompanyBook } from "@/lib/door.server";
 import { exclusive } from "@/lib/exclusive";
 import { companyLedger, goodsWords, shelfFromDates, todayStamp, type Payment, type Vendor } from "@/lib/ledger";
 import { sameLegalName, lookupLegalEntity, type WorldHit } from "@/lib/world";
@@ -124,13 +124,14 @@ export async function POST(request: Request) {
       const book = await readCompany(person.id);
       if (typeof body.name === "string" && body.name.trim()) book.name = clean(body.name, 80);
       if (body.seats && typeof body.seats === "object") {
-        for (const seat of DOOR) {
+        const roster = await doorPeople();
+        for (const seat of roster) {
           const name = body.seats[seat.id];
           if (typeof name === "string" && name.trim()) book.seats[seat.id] = clean(name, 60);
         }
+        const seatNames = roster.map((seat) => book.seats[seat.id]?.trim().toLowerCase()).filter((name) => name);
+        if (new Set(seatNames).size !== seatNames.length) return { error: "Two seats cannot use the same name. One person does not hold two keys." };
       }
-      const seatNames = DOOR.map((seat) => book.seats[seat.id]?.trim().toLowerCase()).filter((name) => name);
-      if (new Set(seatNames).size !== seatNames.length) return { error: "Two seats cannot use the same name. One person does not hold two keys." };
       if (body.bill) {
         const ledger = await readLedger();
         const added = addBill(book, body.bill, checked, ledger.goods ?? [], person.role === "chairman" ? "" : person.name, ng);

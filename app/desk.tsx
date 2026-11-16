@@ -93,7 +93,7 @@ function PasswordInput(props: InputHTMLAttributes<HTMLInputElement>) {
 export default function Desk() {
   const [ledger, setLedger] = useState<Ledger | null>(null);
   const [person, setPerson] = useState<{ id: string; name: string; role?: string } | null>(null);
-  const [people, setPeople] = useState<{ id: string; name: string; hasCode?: boolean; role?: string }[]>(DOOR_NAMES);
+  const [people, setPeople] = useState<{ id: string; name: string; hasCode?: boolean; role?: string; added?: boolean }[]>(DOOR_NAMES);
   const [needsOwnerCode, setNeedsOwnerCode] = useState(false);
   const [intro, setIntro] = useState(true);
   const claiming = useRef(false);
@@ -101,6 +101,8 @@ export default function Desk() {
   const [copied, setCopied] = useState("");
   const [seatWho, setSeatWho] = useState("amaka");
   const [seatCode, setSeatCode] = useState("");
+  const [addName, setAddName] = useState("");
+  const [addRole, setAddRole] = useState("finance");
   const [setupKey, setSetupKey] = useState("");
   const [who, setWho] = useState("owner");
   const [code, setCode] = useState("");
@@ -783,6 +785,45 @@ export default function Desk() {
     const door = await fetch("/api/enter").then((response) => response.json());
     setPeople(door.people ?? []);
     setNotice("The code is set. It is not stored anywhere in the system.");
+  }
+
+  async function addPerson() {
+    const name = addName.trim();
+    if (name.length < 2) {
+      setNotice("Write the person's name.");
+      return;
+    }
+    const res = await fetch("/api/enter/people", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name, role: addRole }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setNotice(data.error ?? "That person was not added.");
+      return;
+    }
+    setAddName("");
+    if (data.person?.id) setSeatWho(data.person.id);
+    const door = await fetch("/api/enter").then((response) => response.json());
+    setPeople(door.people ?? []);
+    setNotice(`${data.person?.name ?? name} is on the door as ${data.door ?? addRole}. Set a code, then tell them that door.`);
+  }
+
+  async function removePerson(id: string) {
+    const res = await fetch("/api/enter/people", {
+      method: "DELETE",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setNotice(data.error ?? "That person was not removed.");
+      return;
+    }
+    const door = await fetch("/api/enter").then((response) => response.json());
+    setPeople(door.people ?? []);
+    setNotice("That person is off the door. The old sign-in no longer opens. The payment record stays.");
   }
 
   async function enter(event: FormEvent) {
@@ -1797,9 +1838,15 @@ export default function Desk() {
           people={people}
           seatWho={seatWho}
           seatCode={seatCode}
+          addName={addName}
+          addRole={addRole}
           onSeatWho={setSeatWho}
           onSeatCode={setSeatCode}
+          onAddName={setAddName}
+          onAddRole={setAddRole}
           onGive={giveSeat}
+          onAdd={addPerson}
+          onRemove={removePerson}
           onNote={setNote}
           onSpeak={speak}
           onReset={reset}
@@ -2448,9 +2495,15 @@ function RecordView({
   people,
   seatWho,
   seatCode,
+  addName,
+  addRole,
   onSeatWho,
   onSeatCode,
+  onAddName,
+  onAddRole,
   onGive,
+  onAdd,
+  onRemove,
   onNote,
   onSpeak,
   onReset,
@@ -2458,12 +2511,18 @@ function RecordView({
 }: {
   ledger: Ledger;
   note: string;
-  people: { id: string; name: string; hasCode?: boolean }[];
+  people: { id: string; name: string; hasCode?: boolean; role?: string; added?: boolean }[];
   seatWho: string;
   seatCode: string;
+  addName: string;
+  addRole: string;
   onSeatWho: (value: string) => void;
   onSeatCode: (value: string) => void;
+  onAddName: (value: string) => void;
+  onAddRole: (value: string) => void;
   onGive: () => void;
+  onAdd: () => void;
+  onRemove: (id: string) => void;
   onNote: (value: string) => void;
   onSpeak: () => void;
   onReset: () => void;
@@ -2495,6 +2554,27 @@ function RecordView({
       </div>
       {canRead ? (
         <div className="actions">
+          <p>Add the next person. They take finance, procurement, site, the gate, or witness. They are not a second owner.</p>
+          <input className="counter" value={addName} onChange={(event) => onAddName(event.target.value)} placeholder="Full name" aria-label="Name of the person to add" />
+          <select value={addRole} onChange={(event) => onAddRole(event.target.value)} aria-label="Chair for the new person">
+            <option value="finance">Finance</option>
+            <option value="procurement">Procurement</option>
+            <option value="site">Site</option>
+            <option value="counter">Gate counter</option>
+            <option value="witness">Witness</option>
+          </select>
+          <button type="button" className="primary" onClick={onAdd}>
+            Add this person
+          </button>
+          {people.filter((item) => item.added).map((item) => (
+            <p key={item.id}>
+              {item.name}
+              {item.role ? ` · ${item.role === "counter" ? "gate" : item.role}` : ""}
+              <button type="button" onClick={() => onRemove(item.id)}>
+                Remove
+              </button>
+            </p>
+          ))}
           <p>Give each person a code. It is not stored anywhere in the system. An officer cannot set one.</p>
           <select value={seatWho} onChange={(event) => onSeatWho(event.target.value)} aria-label="Person receiving a code">
             {people.map((item) => (

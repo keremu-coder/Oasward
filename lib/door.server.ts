@@ -32,6 +32,8 @@ const STRIKES = path.join(process.cwd(), "data", "strikes.json");
 const GENS = path.join(process.cwd(), "data", "gens.json");
 const COMPANY = path.join(process.cwd(), "data", "company.json");
 const PEOPLE = path.join(process.cwd(), "data", "people.json");
+const ALERTS = path.join(process.cwd(), "data", "alerts.json");
+const VAPID = path.join(process.cwd(), "data", "vapid.json");
 const GROUP = path.join(process.cwd(), "data", "group.json");
 const DATA_KEY = process.env.MAVREN_DATA_KEY_FILE || path.join(process.cwd(), ".mavren-key");
 const SESSION_FILE = path.join(process.cwd(), ".mavren-session");
@@ -369,6 +371,51 @@ async function readSealed<T>(file: string, fallback: T): Promise<T> {
 
 async function writeSealed(file: string, value: unknown): Promise<void> {
   await store().put(file, lockBox(JSON.stringify(value), await dataKey()));
+}
+
+export type PhoneAlert = { endpoint: string; p256dh: string; auth: string };
+export type AlertDoor = { phones: PhoneAlert[]; email: string; sms: string };
+
+function cleanAlertDoor(value: unknown): AlertDoor {
+  const empty: AlertDoor = { phones: [], email: "", sms: "" };
+  if (!value || typeof value !== "object") return empty;
+  const raw = value as Partial<AlertDoor>;
+  const phones = (Array.isArray(raw.phones) ? raw.phones : [])
+    .filter((item): item is PhoneAlert => Boolean(item) && typeof item.endpoint === "string" && item.endpoint.startsWith("https://"))
+    .slice(0, 5)
+    .map((item) => ({
+      endpoint: item.endpoint.slice(0, 500),
+      p256dh: typeof item.p256dh === "string" ? item.p256dh.slice(0, 200) : "",
+      auth: typeof item.auth === "string" ? item.auth.slice(0, 200) : "",
+    }));
+  const email = typeof raw.email === "string" && raw.email.includes("@") ? raw.email.trim().slice(0, 80) : "";
+  const sms = typeof raw.sms === "string" ? raw.sms.replace(/\D/g, "").slice(0, 15) : "";
+  return { phones, email, sms };
+}
+
+export async function readAlertDoor(company = "home"): Promise<AlertDoor> {
+  return cleanAlertDoor(await readSealed(scopePath(ALERTS, company), { phones: [], email: "", sms: "" }));
+}
+
+export async function writeAlertDoor(door: AlertDoor, company = "home"): Promise<void> {
+  await writeSealed(scopePath(ALERTS, company), cleanAlertDoor(door));
+}
+
+export async function readVapid(): Promise<{ pem: string; raw: string } | null> {
+  const stored = await readSealed<{ pem?: string; raw?: string } | null>(VAPID, null);
+  if (!stored?.pem || !stored.raw) return null;
+  return { pem: stored.pem, raw: stored.raw };
+}
+
+export async function writeVapid(pair: { pem: string; raw: string }): Promise<void> {
+  await writeSealed(VAPID, { pem: pair.pem, raw: pair.raw });
+}
+
+export async function alertCompany(personId: string, forced?: string): Promise<string> {
+  if (forced && companyIdOk(forced)) return forced;
+  const group = await readGroup();
+  const open = group.openBy[personId] ?? group.open ?? "home";
+  return companyIdOk(open) ? open : "home";
 }
 
 export type CompanyBook = {

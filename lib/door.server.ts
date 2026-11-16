@@ -264,6 +264,49 @@ export async function readGroup(): Promise<GroupFile> {
   return { open, companies };
 }
 
+export type GroupRow = { id: string; name: string; open: boolean; live: boolean; bills: number; waiting: number; sealed: string[] };
+
+function brief(id: string, name: string, open: boolean, company: CompanyBook, ledger: Ledger): GroupRow {
+  const payments = company.payments ?? [];
+  const waiting = payments.filter((payment) => ledger.released[payment.id] && !ledger.rejected[payment.id] && !ledger.paid?.[payment.id]).length;
+  const sealed = new Set<string>(Object.keys(ledger.seals ?? {}));
+  if (ledger.issued) sealed.add(ledger.issued.currency);
+  return { id, name, open, live: company.live === true, bills: payments.length, waiting, sealed: [...sealed] };
+}
+
+async function quietHome(): Promise<{ company: CompanyBook; ledger: Ledger }> {
+  const raw = await store().get(COMPANY);
+  let company = emptyCompany();
+  if (raw !== null) {
+    assertSealed(raw);
+    if (!raw.startsWith("v1.")) company = asCompany(JSON.parse(raw));
+    else {
+      const plain = openBox(raw, await dataKey());
+      if (!plain) throw new Error("The record key does not open this file. Nothing was replaced.");
+      company = asCompany(JSON.parse(plain));
+    }
+  }
+  const parsed = await readSealed<Ledger | null>(FILE, null);
+  if (!parsed || !parsed.released || !parsed.kin) return { company, ledger: initialLedger() };
+  if (trailBroken(parsed.audit ?? [])) throw new Error("The record was changed outside the book. Nothing was replaced.");
+  return { company, ledger: parsed };
+}
+
+export async function groupBrief(): Promise<GroupRow[]> {
+  const group = await readGroup();
+  const home = await quietHome();
+  const rows: GroupRow[] = [brief("home", home.company.name, group.open === "home", home.company, home.ledger)];
+  for (const item of group.companies) {
+    try {
+      const packed = await readPacked(item.id);
+      rows.push(brief(item.id, packed.company.name || item.name, group.open === item.id, packed.company, packed.ledger));
+    } catch {
+      rows.push({ id: item.id, name: item.name, open: group.open === item.id, live: false, bills: 0, waiting: 0, sealed: [] });
+    }
+  }
+  return rows;
+}
+
 async function writeGroup(group: GroupFile): Promise<void> {
   await writeSealed(GROUP, group);
 }

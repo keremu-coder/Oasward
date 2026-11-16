@@ -17,7 +17,8 @@ test("four buyers, and the promise does not say fraud is gone for good", () => {
   );
   assert.equal(PROMISE.includes("eliminat"), false);
   assert.match(PROMISE, /does not claim fraud is gone/);
-  assert.equal(SCALE.some((line) => /fraud is gone|balance sheet is safe|plug into the bank/.test(line) && /does not|not plug|not protected/.test(line)), true);
+  assert.equal(SCALE.join(" ").includes("fraud is gone"), false);
+  assert.equal(SCALE.some((line) => /plug into the bank/.test(line) && /does not plug/.test(line)), true);
   assert.equal(SCALE.some((line) => line.startsWith("A.")), true);
   assert.equal(SCALE.some((line) => line.startsWith("B.")), true);
   assert.equal(SCALE.some((line) => line.startsWith("C.")), true);

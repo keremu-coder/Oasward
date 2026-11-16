@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ceoAlerts } from "./centre";
-import { orderFlag, parseOrders, parseStatement, payFilePain, reflect, sealText } from "./bank";
+import { orderFlag, parseInvoices, parseOrders, parseStatement, payFilePain, reflect, sealText } from "./bank";
 import { authorChange, bindCompany, initialLedger, liveFlags, useCompanyBooks, type Ledger, type Payment, type Vendor } from "./ledger";
 
 const vendor: Vendor = {
@@ -280,6 +280,48 @@ test("a dollar debit is not a naira bill, and a dollar bill matches only a dolla
   assert.equal(hit.matches.length, 1);
   const naira = reflect(tagged.ok, [nairaBill], [vendor], { released: {}, rejected: {} });
   assert.equal(naira.matches.length, 0);
+});
+
+test("an invoice list keeps the currency and refuses a row that does not fit", () => {
+  const parsed = parseInvoices("Vendor, Amount, Currency, Invoice, Site, Purpose, Account\nHarbor Mills, 1500000, USD, INV-9, Obajana, Cement supply, 0123456789");
+  assert.ok("ok" in parsed);
+  assert.equal(parsed.ok[0].currency, "USD");
+  assert.equal(parsed.ok[0].amount, 1500000);
+  const bad = parseInvoices("Vendor, Amount, Currency, Invoice, Site, Purpose, Account\nHarbor Mills, 1500.50, USD, INV-8, Obajana, Cement supply, 0123456789");
+  assert.ok("error" in bad);
+  const other = parseInvoices("Vendor, Amount, Currency, Invoice, Site, Purpose, Account\nHarbor Mills, 1500, JPY, INV-7, Obajana, Cement supply, 0123456789");
+  assert.ok("error" in other);
+});
+
+test("finance seals at or under the line, and a larger bill stays with the owner", () => {
+  const liveVendor: Vendor = { ...vendor, id: "co-1", accountNumber: "2041198834" };
+  const liveBill: Payment = { ...bill, id: "c", vendorId: "co-1", site: "Escravos", amount: 1000, needsField: false };
+  const open: Ledger = {
+    ...initialLedger(),
+    role: "chairman",
+    line: 50_000_000,
+    released: { c: { at: "2026-11-16", by: "chairman", override: true, reason: "Seen." } },
+    rejected: {},
+    plants: [{ id: "plt-0123456789", name: "Escravos", account: "0123456789" }],
+  };
+  try {
+    bindCompany({ name: "Chevron Escravos", live: true, vendors: [liveVendor], payments: [liveBill], seats: {} });
+    const refused = authorChange(open, { ...open, issue: true }, "finance", "2026-11-16", "Amaka Briggs");
+    assert.ok("error" in refused);
+    const armed = authorChange(open, { ...open, deputySeal: true }, "chairman", "2026-11-16", "Owner");
+    assert.ok("ok" in armed);
+    const sealed = authorChange({ ...armed.ok, role: "finance" }, { ...armed.ok, role: "finance", issue: true }, "finance", "2026-11-16", "Amaka Briggs");
+    assert.ok("ok" in sealed);
+    assert.deepEqual(sealed.ok.issued?.ids, ["c"]);
+    const large: Payment = { ...liveBill, id: "d", amount: 80_000_000 };
+    bindCompany({ name: "Chevron Escravos", live: true, vendors: [liveVendor], payments: [liveBill, large], seats: {} });
+    const withLarge: Ledger = { ...sealed.ok, released: { ...sealed.ok.released, d: { at: "2026-11-16", by: "chairman", override: true, reason: "Seen." } } };
+    const blocked = authorChange({ ...withLarge, role: "finance" }, { ...withLarge, role: "finance", issue: true }, "finance", "2026-11-16", "Amaka Briggs");
+    assert.ok("error" in blocked);
+    assert.match(blocked.error, /owner/);
+  } finally {
+    useCompanyBooks([], [], false);
+  }
 });
 
 test("account watch flags a debit that matches no bill, and stays quiet when it is off", () => {

@@ -36,11 +36,11 @@ export const PROMISE =
 
 // What is true for a large group. It does not say a balance sheet is safe.
 export const SCALE = [
-  "A very large company is not protected by installing this app. Its bank, its own ledger and its auditors stay. This door sits in front of the payment, on the paper those systems do not see.",
+  "The door holds a payment until a second person has seen it, then seals a file the bank can upload. The group's ledger and the bank stay in place. This is the check in front of them.",
   "A. One gate, for two weeks. The owner opens the next gate. An officer cannot.",
-  "B. The payment file contains only a released bill, in the currency of that book, in the form a bank already uploads. The owner seals it. A debit that was not in the seal is outside the file. Until the bank will take no other file, a transfer typed at the bank can still leave. This build does not plug into the bank.",
-  "C. Each plant is named with the account it pays from, and the owner sees one list. A second legal company is still its own book.",
-  "A gate ticket is a number a person typed. It is not the yard. A price ceiling is the number the owner set. It is not the market. A CAC line is the owner saying he checked. It is not the registry. A false count, a price he himself approves, or the house device together with the code and the phone, can still move money.",
+  "B. The payment file contains only a released bill, in that bill's currency, in the form a bank already uploads. Finance may seal it when every bill is at or under the line. A bill over the line is sealed by the owner. The account pays only that file once the bank confirms it. This build does not plug into the bank.",
+  "C. Each company is its own book. The owner sees every company on one list. Finance works in the company that is open.",
+  "A gate count is filed by two counters. A price ceiling is the cap the owner set. The register line is the owner's own attestation. The bank code is the one that was typed.",
 ];
 
 export function offerLine(customer: Customer, sites: number, companies: number, volume: Volume, billing: Billing = "year"): string {

@@ -60,7 +60,12 @@ function ten(value: string | undefined): string {
 function accountKey(value: string | undefined): string {
   const compact = (value ?? "").replace(/\s+/g, "").toUpperCase();
   if (/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(compact)) return compact;
-  return ten(compact);
+  if (/^\d{8,34}$/.test(compact)) return compact;
+  return "";
+}
+
+export function accountFits(value: string | undefined): boolean {
+  return accountKey(value).length > 0;
 }
 
 export function billMoney(payment: { currency?: string }, book?: string): PayCurrency {
@@ -654,6 +659,62 @@ export function orderFlag(payment: Payment, orders: OrderLine[] | undefined, acc
     };
   }
   return null;
+}
+
+export type InvoiceRow = {
+  vendorName: string;
+  amount: number;
+  currency: PayCurrency;
+  invoice: string;
+  site: string;
+  purpose: string;
+  account: string;
+  accountName: string;
+};
+
+/** A list already kept in another system. Whole units. A row that does not fit is refused, not shortened. */
+export function parseInvoices(text: string): { ok: InvoiceRow[] } | { error: string } {
+  const rows = text.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n").map((line) => line.trim()).filter((line) => line.length > 0);
+  if (rows.length === 0) return { error: "The invoice list is empty." };
+  if (rows.length > 500) return { error: "Bring in at most 500 invoices at a time." };
+  const delimiter = delimiterOf(rows[0]);
+  const keys = splitRow(rows[0], delimiter).map(headerKey);
+  const headed = keys.some((key) => key === "vendor" || key === "invoice");
+  const vendorAt = headed ? column(keys, ["vendor", "vendorname", "supplier", "name"]) : 0;
+  const amountAt = headed ? column(keys, ["amount", "value"]) : 1;
+  const currencyAt = headed ? column(keys, ["currency", "ccy"]) : 2;
+  const invoiceAt = headed ? column(keys, ["invoice", "invoicenumber", "inv"]) : 3;
+  const siteAt = headed ? column(keys, ["site", "plant"]) : 4;
+  const purposeAt = headed ? column(keys, ["purpose", "description", "narration"]) : 5;
+  const accountAt = headed ? column(keys, ["account", "accountnumber", "iban"]) : 6;
+  const nameAt = headed ? column(keys, ["accountname", "beneficiary"]) : 7;
+  if (vendorAt < 0 || amountAt < 0 || invoiceAt < 0) return { error: "The invoice list needs a vendor, an amount and an invoice number." };
+  const start = headed ? 1 : 0;
+  const out: InvoiceRow[] = [];
+  const seen = new Set<string>();
+  for (let index = start; index < rows.length; index += 1) {
+    const cells = splitRow(rows[index], delimiter);
+    const vendorName = (cells[vendorAt] ?? "").trim().slice(0, 80);
+    const amount = parseNaira(cells[amountAt] ?? "");
+    const named = currencyAt >= 0 ? cellCurrency(cells[currencyAt] ?? "") : undefined;
+    const invoice = (cells[invoiceAt] ?? "").trim().slice(0, 40);
+    const site = ((siteAt >= 0 ? cells[siteAt] : "") ?? "").trim().slice(0, 40) || "Yard";
+    const purpose = ((purposeAt >= 0 ? cells[purposeAt] : "") ?? "").trim().slice(0, 120);
+    const account = accountKey(accountAt >= 0 ? cells[accountAt] : "");
+    const accountName = ((nameAt >= 0 ? cells[nameAt] : "") ?? "").trim().slice(0, 80) || vendorName;
+    if (vendorName.length < 2) return { error: `Row ${index + 1} has no vendor.` };
+    if (amount === null) return { error: `Row ${index + 1} is not a whole amount. It was not rounded.` };
+    if (named === null) return { error: `Row ${index + 1} names a currency this book does not use. Nothing was converted.` };
+    if (invoice.length < 2) return { error: `Row ${index + 1} has no invoice number.` };
+    if (purpose.length < 8) return { error: `Row ${index + 1} does not say what the bill is for.` };
+    if (!account) return { error: `Row ${index + 1} has an account this file cannot carry unchanged.` };
+    const key = invoice.toLowerCase();
+    if (seen.has(key)) return { error: `${invoice} is on this list twice.` };
+    seen.add(key);
+    out.push({ vendorName, amount, currency: named ?? "NGN", invoice, site, purpose, account, accountName });
+  }
+  if (out.length === 0) return { error: "The invoice list has no invoices." };
+  return { ok: out };
 }
 
 export function payFileCsv(rows: { id: string; account: string; accountName: string; amount: number; purpose: string }[]): string {

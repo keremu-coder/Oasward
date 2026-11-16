@@ -215,6 +215,16 @@ function Command({ ledger, onOpen }: { ledger: Ledger; onOpen: (id: string) => v
   const threats = topThreats(ledger);
   const feed = activityFeed(ledger);
   const open = openBills(ledger);
+  const [brief, setBrief] = useState<{ id: string; name: string; open: boolean; bills: number; waiting: number; sealed: string[] }[]>([]);
+  useEffect(() => {
+    if (ledger.role !== "chairman") return;
+    void fetch("/api/company")
+      .then((res) => res.json())
+      .then((data) => {
+        if (Array.isArray(data.brief)) setBrief(data.brief);
+      })
+      .catch(() => setBrief([]));
+  }, [ledger.role]);
   const byDept = DEPARTMENTS.map((name) => ({ name, total: open.filter((payment) => departmentOf(payment) === name).reduce((sum, payment) => sum + payment.amount, 0) }))
     .filter((row) => row.total > 0)
     .sort((x, y) => y.total - x.total);
@@ -222,6 +232,20 @@ function Command({ ledger, onOpen }: { ledger: Ledger; onOpen: (id: string) => v
   const history = ledger.watch ? accountHistory(ledger).slice(0, 5) : [];
   return (
     <>
+      {brief.length > 0 ? (
+        <>
+          <div className="section-title">
+            <h3>The group</h3>
+            <p>Each company stays its own book</p>
+          </div>
+          {brief.map((row) => (
+            <article key={row.id} className="card">
+              <strong>{row.name}{row.open ? " · open" : ""}</strong>
+              <p className="muted">{row.bills} bills. {row.waiting} waiting on a statement. {row.sealed.length ? `Sealed in ${row.sealed.join(", ")}.` : "No file sealed yet."}</p>
+            </article>
+          ))}
+        </>
+      ) : null}
       {history.length > 0 ? (
         <>
           <div className="section-title">
@@ -593,16 +617,55 @@ function Gates({ ledger, onChange, onOpened }: { ledger: Ledger; onChange: (next
   const [plantName, setPlantName] = useState("");
   const [plantAccount, setPlantAccount] = useState("");
   const [plantBic, setPlantBic] = useState("");
+  const [invoiceList, setInvoiceList] = useState("");
   const [ceilingGoods, setCeilingGoods] = useState("");
   const [ceilingNaira, setCeilingNaira] = useState("");
   const [rc, setRc] = useState("");
+  const [note, setNote] = useState<string | null>(null);
   const vendors = knownVendors();
   const waiting = Object.keys(ledger.released).filter((id) => !ledger.paid?.[id]);
   const owner = ledger.role === "chairman";
   return (
     <>
-      <p className="muted">A live bill stays shut until these are filled. A pasted statement does not raise the bank list, and it does not connect to a bank.</p>
+      <p className="muted">A live bill stays shut until the gates are filled. The statement you paste is the one the bank gave you.</p>
       {owner && onOpened ? <Books onOpened={onOpened} /> : null}
+      {owner ? (
+        <form
+          className="card"
+          onSubmit={(event) => {
+            event.preventDefault();
+            onChange({ ...ledger, deputySeal: !ledger.deputySeal }, ledger.deputySeal ? "Only the owner seals." : "Finance may seal at or under the line.");
+          }}
+        >
+          <span>Who seals the file</span>
+          <p className="muted">{ledger.deputySeal ? "Finance may seal a file when every bill in it is at or under the line. A larger bill stays with the owner." : "Only the owner seals. Turn this on when finance should seal the ordinary files."}</p>
+          <button type="submit" className="primary">{ledger.deputySeal ? "Keep the seal with the owner" : "Let finance seal under the line"}</button>
+        </form>
+      ) : null}
+      {owner ? (
+        <form
+          className="card"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void fetch("/api/company", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ invoices: invoiceList }) }).then(async (res) => {
+              const data = await res.json().catch(() => ({}));
+              if (!res.ok) {
+                setNote(data.error ?? "The invoices were not brought in.");
+                return;
+              }
+              setInvoiceList("");
+              setNote(data.count ? `${data.count} invoices are on the book. Each one still has to pass the gates.` : "The invoices are on the book.");
+              if (data.company) onOpened?.({ company: data.company });
+            });
+          }}
+        >
+          <span>Invoice list from the other system</span>
+          <textarea className="counter" value={invoiceList} onChange={(event) => setInvoiceList(event.target.value)} placeholder={"Vendor, Amount, Currency, Invoice, Site, Purpose, Account\nHarbor Mills, 1500000, NGN, INV-9, Obajana, Cement supply, 0123456789"} aria-label="Invoice list" />
+          <p className="muted">These become bills. They are not released. A row that does not fit is refused.</p>
+          <button type="submit" className="primary">Bring in the invoices</button>
+          {note ? <p className="block-note">{note}</p> : null}
+        </form>
+      ) : null}
       {owner ? (
         <form
           className="card"
@@ -881,7 +944,7 @@ export function BankPanel({ ledger, company, onChange }: { ledger: Ledger; compa
         onSubmit={(event) => {
           event.preventDefault();
           void navigator.clipboard.writeText(mandateText(ledger, company)).then(
-            () => setNote("The mandate is copied. The bank has to accept it before it can refuse a debit that is not on the list."),
+            () => setNote("The letter is copied. Take it to the bank and ask them to confirm the restriction in writing."),
             () => setNote("The copy failed. Select the mandate and copy it yourself."),
           );
         }}
@@ -1018,7 +1081,7 @@ export function BankPanel({ ledger, company, onChange }: { ledger: Ledger; compa
         ) : null}
         {pain.leftOut.length > 0 ? <p className="muted">Left out: {pain.leftOut.join(" ")}</p> : null}
         <textarea className="counter" readOnly value={pain.xml} aria-label="Payment file" />
-        {ledger.role === "chairman" ? (
+        {ledger.role === "chairman" || (ledger.role === "finance" && ledger.deputySeal) ? (
           <button type="button" className="primary" onClick={() => onChange({ ...ledger, issue: true, issueCurrency: code }, `The ${code} file is sealed.`)}>
             Seal this {code} file
           </button>
@@ -1028,7 +1091,7 @@ export function BankPanel({ ledger, company, onChange }: { ledger: Ledger; compa
           className="primary"
           onClick={() => {
             void navigator.clipboard.writeText(pain.xml).then(
-              () => setNote(`The payment file is copied. Its seal starts ${seal.slice(0, 16)}. This program cannot make the bank upload it.`),
+              () => setNote(`The payment file is copied. Its seal starts ${seal.slice(0, 16)}. Upload this file, and no other.`),
               () => setNote("The copy failed. Select the payment file and copy it yourself."),
             );
           }}

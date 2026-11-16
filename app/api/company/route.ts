@@ -1,5 +1,5 @@
 import { randomBytes } from "crypto";
-import { addCompany, alertCompany, doorPeople, groupBrief, liveSeat, openCompany, readCompany, readCookie, readGroup, refuseCrossSite, trialView, writeCompany, writeLedger, type CompanyBook } from "@/lib/door.server";
+import { addCompany, alertCompany, doorPeople, groupBrief, liveSeat, openCompany, publicGroup, readCompany, readCookie, readGroup, refuseCrossSite, trialView, writeCompany, writeLedger, type CompanyBook } from "@/lib/door.server";
 import { tellIfNew } from "@/lib/alert.server";
 import { ceoAlerts } from "@/lib/centre";
 import { exclusive } from "@/lib/exclusive";
@@ -22,7 +22,7 @@ export async function GET(request: Request) {
   if (!person) return Response.json({ error: "Sign in as yourself." }, { status: 401 });
   const scope = person.role === "chairman" ? undefined : person.company;
   const company = await readCompany(person.id, scope);
-  const group = await readGroup();
+  const group = publicGroup(await readGroup(), person.role === "chairman");
   const brief = person.role === "chairman" ? await groupBrief() : [];
   const trial = person.role === "chairman" ? (await trialView()).sentence : "";
   return Response.json({ company: hideInvoiceNumbers(company, person.role), group, brief, trial });
@@ -123,13 +123,13 @@ export async function POST(request: Request) {
   if (typeof body.newCompany === "string") {
     const added = await addCompany(clean(body.newCompany, 80));
     if ("error" in added) return Response.json({ error: added.error }, { status: 400 });
-    return Response.json({ company: hideInvoiceNumbers(await readCompany(person.id, scope), person.role), ledger: await readLedger(scope), group: await readGroup() });
+    return Response.json({ company: hideInvoiceNumbers(await readCompany(person.id, scope), person.role), ledger: await readLedger(scope), group: publicGroup(await readGroup(), true) });
   }
   if (typeof body.open === "string") {
     if (person.role !== "chairman") return Response.json({ error: "Only the owner moves between companies." }, { status: 403 });
     const switched = await openCompany(clean(body.open, 20), person.id);
     if ("error" in switched) return Response.json({ error: switched.error }, { status: 400 });
-    return Response.json({ company: hideInvoiceNumbers(await readCompany(person.id, scope), person.role), ledger: await readLedger(scope), group: await readGroup() });
+    return Response.json({ company: hideInvoiceNumbers(await readCompany(person.id, scope), person.role), ledger: await readLedger(scope), group: publicGroup(await readGroup(), true) });
   }
   const [checked, ng] = await Promise.all([
     body.bill?.vendorName ? lookupLegalEntity(body.bill.vendorName) : Promise.resolve(null),

@@ -484,6 +484,11 @@ function bookPath(id: string): string | null {
   return path.join(process.cwd(), "data", `book-${id}.json`);
 }
 
+export function publicGroup(group: GroupFile, owner: boolean): { open: string; companies: { id: string; name: string }[] } {
+  if (!owner) return { open: "home", companies: [] };
+  return { open: group.open, companies: group.companies };
+}
+
 export async function readGroup(): Promise<GroupFile> {
   const raw = await readSealed<Partial<GroupFile> | null>(GROUP, null);
   const companies = Array.isArray(raw?.companies)
@@ -700,7 +705,7 @@ function strictDevice(): boolean {
   return process.env.MAVREN_DEVICE_CHECK !== "relaxed";
 }
 
-export async function doorState(signedIn = false, company = "home") {
+export async function doorState(signedIn = false, company = "home", revealNames = false) {
   const scope = (await heldCompany(company)) || "home";
   const codes = await readCodes(scope);
   const book = signedIn ? await readBook(scope) : null;
@@ -719,7 +724,7 @@ export async function doorState(signedIn = false, company = "home") {
   const home = await quietHome();
   return {
     people,
-    companies: signedIn
+    companies: signedIn && revealNames
       ? [{ id: "home", name: home.company.name }, ...group.companies.map((item) => ({ id: item.id, name: item.name }))]
       : [{ id: "home", name: "This book" }, ...group.companies.map((item, index) => ({ id: item.id, name: `Company ${index + 2}` }))],
     companyId: scope,

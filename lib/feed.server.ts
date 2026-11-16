@@ -1,3 +1,4 @@
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import { linesFromFeed } from "./books";
 import type { BankLine } from "./bank";
 
@@ -50,22 +51,29 @@ export async function pullAccount(id: string, knownAccount = ""): Promise<Pull> 
   return { ok: parsed.ok, account };
 }
 
-export async function startLink(origin: string, name: string, email: string, ref: string): Promise<{ url: string } | { error: string }> {
+export async function startLink(origin: string, name: string, email: string, ref: string): Promise<{ url: string; state: string } | { error: string }> {
   const key = process.env.MONO_SECRET_KEY;
   if (!key) return { error: "The live bank is not connected on this server." };
+  const state = randomBytes(16).toString("base64url");
   const response = await ask(`${HOST}/v2/accounts/initiate`, key, {
     method: "POST",
     body: JSON.stringify({
       customer: { name: name.slice(0, 80), email: email.slice(0, 80) },
       scope: "auth",
-      redirect_url: `${origin}/api/bank/back`,
+      redirect_url: `${origin}/api/bank/back?state=${encodeURIComponent(state)}`,
       meta: { ref: ref.slice(0, 40) },
     }),
   });
   const body = (await response?.json().catch(() => null)) as { data?: { mono_url?: string } } | null;
   const url = body?.data?.mono_url;
   if (!response?.ok || !url || !url.startsWith("https://")) return { error: "The bank did not open a link. Nothing was connected." };
-  return { url };
+  return { url, state };
+}
+
+/** The bank return must carry the same ticket this browser was given. A borrowed code is refused. */
+export function bankTicketOk(given: string, saved: string): boolean {
+  if (given.length < 16 || given.length !== saved.length) return false;
+  return timingSafeEqual(Buffer.from(given), Buffer.from(saved));
 }
 
 export async function exchangeCode(code: string): Promise<{ id: string } | { error: string }> {

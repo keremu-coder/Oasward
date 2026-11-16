@@ -11,10 +11,22 @@ import {
   recordSentence,
   recordState,
   threatLevel,
+  todayCards,
   threeWay,
   weeklyLines,
 } from "./centre";
 import { initialLedger, supplierChecks, vendorById, type Audit, type Vendor } from "./ledger";
+
+test("today shows one thing, and a quiet book shows nothing", () => {
+  const open = todayCards(initialLedger());
+  assert.equal(open.length, 1);
+  assert.equal(open[0].action, "open");
+  const held = todayCards({ ...initialLedger(), frozen: true });
+  assert.equal(held.length, 1);
+  assert.equal(held[0].action, "lift");
+  const yard = todayCards({ ...initialLedger(), role: "counter" });
+  assert.equal(yard.length, 0);
+});
 
 test("the centre reads risk off the open book and does not invent a bank balance", () => {
   const ledger = initialLedger();

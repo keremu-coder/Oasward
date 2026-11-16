@@ -84,15 +84,20 @@ test("a live bill is shut on every open hole, and it opens when each fact is fil
       tickets: { c: { id: "WB-100", by: "Bola Ade" } },
       registry: { "co-1": { rc: "RC100200", at: "2026-11-15" } },
     };
+    const confirmed: Vendor = {
+      ...vendor,
+      ng: { state: "active", rc: "RC100200", tin: "12345678-0001", opened: "2010-01-01", note: "The public search returned this name." },
+    };
     bindCompany({
       name: "Harbour and Sons",
       live: true,
-      vendors: [vendor],
+      vendors: [confirmed],
       payments: [bill("a", "2026-11-01"), bill("b", "2026-11-08"), bare],
       seats: { chinedu: "Tari John", ibrahim: "Sani Bello", fatima: "Bola Ade" },
     });
-    assert.equal(liveFlags(bare, closedLedger).length, 0);
+    assert.deepEqual(liveFlags(bare, closedLedger).map((flag) => flag.code), ["arrival"]);
     assert.equal(releaseBlock(bare, { ...closedLedger, role: "chairman" }), null);
+    assert.match(releaseBlock(bare, { ...closedLedger, role: "finance" }) ?? "", /Hard stop/);
     const red = { ...closedLedger, vendorOk: {}, role: "chairman" as const };
     assert.match(releaseBlock(bare, { ...red, witness: {} }) ?? "", /note that names this bill/);
     assert.equal(releaseBlock(bare, red), null);
@@ -106,7 +111,7 @@ test("a live bill is shut on every open hole, and it opens when each fact is fil
     });
     const asked: Payment = { ...bare, requestedBy: "Sani Bello" };
     assert.ok(flagsFor(asked, closedLedger).some((flag) => flag.code === "shared" || flag.code === "first"));
-    assert.equal(shared.length, 0);
+    assert.deepEqual(shared.map((flag) => flag.code), ["arrival"]);
     const group = liveFlags(bare, {
       ...closedLedger,
       watch: true,
@@ -119,7 +124,7 @@ test("a live bill is shut on every open hole, and it opens when each fact is fil
     bindCompany({
       name: "Harbour and Sons",
       live: true,
-      vendors: [vendor],
+      vendors: [confirmed],
       payments: [bill("a", "2026-11-01"), bill("b", "2026-11-08"), { ...bare, site: "Obajana" }],
       seats: { chinedu: "Tari John", ibrahim: "Sani Bello", fatima: "Bola Ade" },
     });
@@ -129,7 +134,7 @@ test("a live bill is shut on every open hole, and it opens when each fact is fil
       ceilings: [{ goods: "diesel", unitNaira: 20_000 }],
       bankLines: [{ id: "bnk-1", seq: 0, date: "2026-11-15", amount: 1, direction: "in", account: "0123456789", narration: "", reference: "" }],
     });
-    assert.equal(named.length, 0);
+    assert.deepEqual(named.map((flag) => flag.code), ["arrival"]);
   } finally {
     useCompanyBooks([], [], false);
   }

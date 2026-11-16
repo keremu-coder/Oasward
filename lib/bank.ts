@@ -921,3 +921,305 @@ export async function sealText(body: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body));
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
+
+/**
+ * A way money can leave without the payment file.
+ * The book does not sit on the account. An unnamed way is how a debit walks around it.
+ */
+export type Exit = {
+  id: string;
+  way: "app" | "branch" | "standing";
+  holder: string;
+  account: string;
+  amount: number;
+  day: number;
+  currency: PayCurrency;
+  /** The day it was written. A standing order does not excuse a debit from before this day. */
+  opened?: string;
+  /** Set by the server. A standing order does not match a line dated after this. A pass cannot use a closed way. */
+  closed?: string;
+};
+
+/** Written before someone uses the bank app or a branch. The narration has to carry the id, that day only. */
+export type Pass = {
+  id: string;
+  at: string;
+  way: "app" | "branch";
+  holder: string;
+  account: string;
+  amount: number;
+  currency: PayCurrency;
+  exitId: string;
+};
+
+export type BankAnswer = {
+  at: string;
+  kind: "recalled" | "named";
+  holder: string;
+  note: string;
+};
+
+export type Cover =
+  | { kind: "pass"; id: string; holder: string; way: "app" | "branch" }
+  | { kind: "standing"; id: string; holder: string };
+
+function namedCurrency(value: string | undefined): PayCurrency | null {
+  const code = (value ?? "NGN").trim().toUpperCase();
+  return (PAY_CURRENCIES as readonly string[]).includes(code) ? (code as PayCurrency) : null;
+}
+
+function textHas(line: BankLine, needle: string): boolean {
+  const hay = `${line.narration} ${line.reference}`.toUpperCase().replace(/\s+/g, "");
+  const pin = needle.toUpperCase().replace(/\s+/g, "");
+  return pin.length > 0 && hay.includes(pin);
+}
+
+function accountOn(line: BankLine, account: string): boolean {
+  const key = accountKey(account);
+  if (!key) return false;
+  if (accountKey(line.account) === key) return true;
+  return textHas(line, key);
+}
+
+/** A standing order, or a person who can pay from the bank app or a branch, with a cap. */
+export function makeExit(input: { way?: string; holder?: string; account?: string; amount?: number; day?: number; currency?: string }): { ok: Exit } | { error: string } {
+  const way = input.way === "app" || input.way === "branch" || input.way === "standing" ? input.way : null;
+  if (!way) return { error: "A way out is the bank app, a branch, or a standing order." };
+  const holder = (input.holder ?? "").trim().slice(0, 60);
+  if (holder.length < 2) return { error: "Name the person, or the standing order." };
+  const amount = Number(input.amount);
+  if (!Number.isInteger(amount) || amount <= 0 || amount > 1_000_000_000_000) return { error: "Write a whole amount. A cap of zero is not a way out." };
+  const currency = namedCurrency(input.currency);
+  if (!currency) return { error: "That currency is not on the list. Nothing was converted." };
+  if (way === "standing") {
+    const account = accountKey(input.account);
+    if (!account) return { error: "A standing order needs the account it pays, unchanged." };
+    const day = Number(input.day);
+    if (!Number.isInteger(day) || day < 1 || day > 28) return { error: "A standing order needs the day of the month, from 1 to 28." };
+    const id = `way-${hash([way, holder.toLowerCase(), account, String(amount), String(day), currency].join("|"))}`;
+    return { ok: { id, way, holder, account, amount, day, currency } };
+  }
+  const id = `way-${hash([way, holder.toLowerCase(), String(amount), currency].join("|"))}`;
+  return { ok: { id, way, holder, account: "", amount, day: 0, currency } };
+}
+
+export function makePass(
+  input: { way?: string; holder?: string; account?: string; amount?: number; currency?: string },
+  exits: Exit[] | undefined,
+  existing: number,
+  day: string,
+): { ok: Pass } | { error: string } {
+  const way = input.way === "app" || input.way === "branch" ? input.way : null;
+  if (!way) return { error: "A pass is for the bank app or a branch." };
+  const holder = (input.holder ?? "").trim().slice(0, 60);
+  const account = accountKey(input.account);
+  const amount = Number(input.amount);
+  const currency = namedCurrency(input.currency);
+  if (!currency) return { error: "That currency is not on the list. Nothing was converted." };
+  if (holder.length < 2) return { error: "Name the person the pass is for." };
+  if (!account) return { error: "The pass needs the account it pays, unchanged." };
+  if (!Number.isInteger(amount) || amount <= 0) return { error: "The pass needs a whole amount." };
+  const exit = (exits ?? []).find((item) => item.way === way && item.holder === holder && !item.closed && item.currency === currency);
+  if (!exit) return { error: "That person is not on that way out, or it is closed." };
+  if (amount > exit.amount) return { error: `That is over the ${exit.amount} ${currency} cap on this way out.` };
+  const id = `PS-${hash([day, holder.toLowerCase(), account, String(amount), currency, String(existing)].join("|")).slice(0, 8).toUpperCase()}`;
+  return { ok: { id, at: day, way, holder, account, amount, currency, exitId: exit.id } };
+}
+
+/**
+ * A debit the book already expected: a pass whose id is on the line, that day, that account, that amount,
+ * or one standing order of that amount and account on that day of the month.
+ * Two fits are not a match. A bill the book did not release is not excused by this.
+ */
+export function coverMap(lines: BankLine[] | undefined, exits: Exit[] | undefined, passes: Pass[] | undefined): Map<string, Cover> {
+  const map = new Map<string, Cover>();
+  const passUsed = new Map<string, string[]>();
+  const standingUsed = new Map<string, string[]>();
+  for (const line of lines ?? []) {
+    if (line.direction !== "out") continue;
+    const passHits = (passes ?? []).filter((pass) => {
+      if (line.amount !== pass.amount || lineMoney(line) !== pass.currency || line.date !== pass.at) return false;
+      if (!textHas(line, pass.id) || !accountOn(line, pass.account)) return false;
+      return true;
+    });
+    if (passHits.length === 1) {
+      const pass = passHits[0];
+      map.set(line.id, { kind: "pass", id: pass.id, holder: pass.holder, way: pass.way });
+      passUsed.set(pass.id, [...(passUsed.get(pass.id) ?? []), line.id]);
+      continue;
+    }
+    if (passHits.length > 1) continue;
+    const standingHits = (exits ?? []).filter((exit) => {
+      if (exit.way !== "standing") return false;
+      if (exit.closed && line.date > exit.closed) return false;
+      if (exit.opened && line.date < exit.opened) return false;
+      if (line.amount !== exit.amount || lineMoney(line) !== exit.currency) return false;
+      if (Number(line.date.slice(8, 10)) !== exit.day) return false;
+      return accountOn(line, exit.account);
+    });
+    if (standingHits.length !== 1) continue;
+    const exit = standingHits[0];
+    map.set(line.id, { kind: "standing", id: exit.id, holder: exit.holder });
+    standingUsed.set(exit.id, [...(standingUsed.get(exit.id) ?? []), line.id]);
+  }
+  for (const ids of passUsed.values()) {
+    if (ids.length < 2) continue;
+    for (const id of ids) map.delete(id);
+  }
+  for (const ids of standingUsed.values()) {
+    if (ids.length < 2) continue;
+    for (const id of ids) map.delete(id);
+  }
+  return map;
+}
+
+/** Debits that are not a released bill, a pass, or a standing order. Paying a bill this book refused stays here. */
+export function outsideLines(
+  lines: BankLine[] | undefined,
+  payments: Payment[],
+  vendors: Vendor[],
+  decided: { released: Record<string, unknown>; rejected: Record<string, unknown>; currency?: string },
+  exits: Exit[] | undefined,
+  passes: Pass[] | undefined,
+): BankLine[] {
+  if (!lines || lines.length === 0) return [];
+  const picture = reflect(lines, payments, vendors, decided);
+  const cover = coverMap(lines, exits, passes);
+  const rows: BankLine[] = [];
+  const seen = new Set<string>();
+  const take = (line: BankLine | undefined, allowCover: boolean) => {
+    if (!line || seen.has(line.id)) return;
+    if (allowCover && cover.has(line.id)) return;
+    seen.add(line.id);
+    rows.push(line);
+  };
+  for (const line of picture.unseen) take(line, true);
+  for (const line of picture.untied) take(line, true);
+  for (const line of picture.unresolved) take(line, false);
+  for (const match of picture.afterNo) take(lines.find((line) => line.id === match.lineId), false);
+  for (const line of lines) if (line.direction === "open") take(line, false);
+  return rows;
+}
+
+/** Standing orders and passes that were already in the book, so they are not "left without this book". */
+export function excusedNaira(
+  lines: BankLine[] | undefined,
+  payments: Payment[],
+  vendors: Vendor[],
+  decided: { released: Record<string, unknown>; rejected: Record<string, unknown>; currency?: string },
+  exits: Exit[] | undefined,
+  passes: Pass[] | undefined,
+): number {
+  if (!lines?.length) return 0;
+  const picture = reflect(lines, payments, vendors, decided);
+  const cover = coverMap(lines, exits, passes);
+  let total = 0;
+  for (const line of [...picture.unseen, ...picture.untied]) {
+    if (cover.has(line.id)) total += line.amount;
+  }
+  return total;
+}
+
+export type DueRow = { label: string; amount: number; currency: PayCurrency };
+
+/** Money the book already expects to leave, before a statement line arrives. */
+export function dueRows(
+  payments: Payment[],
+  decided: { released: Record<string, unknown>; rejected: Record<string, unknown>; currency?: string },
+  lines: BankLine[] | undefined,
+  exits: Exit[] | undefined,
+  passes: Pass[] | undefined,
+  vendors: Vendor[],
+  today: string,
+  book?: string,
+): DueRow[] {
+  const day = today.slice(0, 10);
+  const picture = lines?.length ? reflect(lines, payments, vendors, { ...decided, currency: book }) : null;
+  const matched = new Set((picture?.matches ?? []).map((match) => match.billId));
+  const cover = coverMap(lines, exits, passes);
+  const rows: DueRow[] = [];
+  for (const payment of payments) {
+    if (!decided.released[payment.id] || decided.rejected[payment.id] || matched.has(payment.id)) continue;
+    rows.push({ label: payment.id, amount: payment.amount, currency: billMoney(payment, book) });
+  }
+  for (const pass of passes ?? []) {
+    const used = [...cover.values()].some((item) => item.kind === "pass" && item.id === pass.id);
+    if (used || pass.at < day) continue;
+    rows.push({ label: `Pass ${pass.id} · ${pass.holder}`, amount: pass.amount, currency: pass.currency });
+  }
+  const month = day.slice(0, 7);
+  const dayNum = Number(day.slice(8, 10));
+  for (const exit of exits ?? []) {
+    if (exit.way !== "standing") continue;
+    if (exit.closed && day > exit.closed) continue;
+    if (exit.day > dayNum) continue;
+    const hit = [...cover.entries()].some(([lineId, item]) => {
+      if (item.kind !== "standing" || item.id !== exit.id) return false;
+      return (lines ?? []).some((line) => line.id === lineId && line.date.slice(0, 7) === month);
+    });
+    if (hit) continue;
+    rows.push({ label: `Standing · ${exit.holder}`, amount: exit.amount, currency: exit.currency });
+  }
+  return rows;
+}
+
+export function recallLetter(company: string, line: BankLine, exits: Exit[] | undefined): string {
+  const people = (exits ?? []).filter((exit) => (exit.way === "app" || exit.way === "branch") && !exit.closed);
+  const who = people.length
+    ? people.map((exit) => `${exit.holder} · ${exit.way === "app" ? "bank app" : "branch"} · up to ${exit.amount} ${exit.currency}`).join("\n")
+    : "Nobody on this book is allowed to use the bank app or a branch.";
+  return [
+    `To the bank, for ${company || "this company"}.`,
+    `Please stop or recall this debit: ${line.amount} ${lineMoney(line)} on ${line.date}.`,
+    `Narration: ${line.narration || "none"}. Reference: ${line.reference || "none"}. Account on the line: ${line.account || "none"}.`,
+    "It is not in the payment file this company sealed, not a standing order on our book, and not a pass we wrote before it left.",
+    "Please write back the channel that moved it — your app, a branch, a standing order, a card, or something else — and the name of the person who authorised it.",
+    "People on our book who can reach the account without that file:",
+    who,
+    "We do not sit on the account. This letter does not move the money. Your written answer is what we file, and nothing else leaves here until it is filed.",
+  ].join("\n");
+}
+
+export function keepExit(value: unknown): Exit | null {
+  if (!value || typeof value !== "object") return null;
+  const item = value as Partial<Exit>;
+  const made = makeExit(item);
+  if ("error" in made) return null;
+  const exit = made.ok;
+  if (item.id !== exit.id) return null;
+  if (item.closed !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(item.closed)) return null;
+  if (item.opened !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(item.opened)) return null;
+  return { ...exit, ...(item.opened ? { opened: item.opened } : {}), ...(item.closed ? { closed: item.closed } : {}) };
+}
+
+export function keepPass(value: unknown): Pass | null {
+  if (!value || typeof value !== "object") return null;
+  const item = value as Partial<Pass>;
+  if (item.way !== "app" && item.way !== "branch") return null;
+  if (!item.id || !/^PS-[0-9A-F]{8}$/.test(item.id)) return null;
+  if (!item.at || !/^\d{4}-\d{2}-\d{2}$/.test(item.at)) return null;
+  if (!item.holder || item.holder.trim().length < 2) return null;
+  if (!accountKey(item.account) || !Number.isInteger(item.amount) || (item.amount ?? 0) <= 0) return null;
+  const currency = namedCurrency(item.currency);
+  if (!currency || !item.exitId) return null;
+  return {
+    id: item.id,
+    at: item.at,
+    way: item.way,
+    holder: item.holder.trim().slice(0, 60),
+    account: accountKey(item.account),
+    amount: item.amount as number,
+    currency,
+    exitId: item.exitId,
+  };
+}
+
+export function keepAnswer(value: unknown): BankAnswer | null {
+  if (!value || typeof value !== "object") return null;
+  const item = value as Partial<BankAnswer>;
+  if (item.kind !== "recalled" && item.kind !== "named") return null;
+  if (!item.at || !/^\d{4}-\d{2}-\d{2}$/.test(item.at)) return null;
+  if (!item.note || item.note.trim().length < 12) return null;
+  return { at: item.at, kind: item.kind, holder: (item.holder ?? "").trim().slice(0, 60), note: item.note.trim().slice(0, 300) };
+}
+

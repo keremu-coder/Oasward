@@ -21,9 +21,10 @@ import {
   weeklyLines,
   cashPicture,
   accountHistory,
+  dueOut,
 } from "@/lib/centre";
-import { billMoney, parseOrders, parseStatement, PAY_CURRENCIES, payFileCsv, payFilePain, sealText, type PayCurrency } from "@/lib/bank";
-import { DEPARTMENTS, departmentOf, listedPayments, mandateText, naira, nairaFull, supplierChecks, todayStamp, vendorById, type Ledger, type Vendor } from "@/lib/ledger";
+import { billMoney, outsideLines, parseOrders, parseStatement, PAY_CURRENCIES, payFileCsv, payFilePain, recallLetter, sealText, type Exit, type PayCurrency } from "@/lib/bank";
+import { DEPARTMENTS, departmentOf, listedPayments, listedVendors, mandateText, naira, nairaFull, supplierChecks, todayStamp, vendorById, type Ledger, type Vendor } from "@/lib/ledger";
 
 const PANELS = [
   ["command", "Command"],
@@ -243,7 +244,7 @@ export function Centre({
           </article>
         </div>
       ) : null}
-      {ledger.watch && newestStatement(ledger) < todayStamp() ? (
+      {ledger.watch && newestStatement(ledger) < todayStamp() && (ledger.seenOn ?? "") < todayStamp() ? (
         <p className="lock-banner" role="status">
           The account is dark{newestStatement(ledger) ? ` since ${newestStatement(ledger)}` : ""}. Paste today's statement. Until then this screen does not know what left.
         </p>
@@ -1118,6 +1119,193 @@ function Gates({ ledger, onChange, onOpened }: { ledger: Ledger; onChange: (next
   );
 }
 
+function Expected({ ledger }: { ledger: Ledger }) {
+  const due = dueOut(ledger);
+  if (due.length === 0) return <p className="muted">Nothing is expected to leave that is not already on the statement. A released bill, a standing order that is due, and a pass written for today show here before the bank moves.</p>;
+  return (
+    <article className="card">
+      <h3>Already in the book</h3>
+      <p className="muted">These amounts are spoken for before a statement line arrives. The bank has not confirmed them.</p>
+      {due.map((row) => (
+        <p key={row.label} className="muted">
+          {row.label} · {row.currency} {nairaFull(row.amount)}
+        </p>
+      ))}
+    </article>
+  );
+}
+
+function Ways({ ledger, company, onChange }: { ledger: Ledger; company: string; onChange: (next: Ledger, message: string) => void }) {
+  const [way, setWay] = useState<Exit["way"]>("standing");
+  const [holder, setHolder] = useState("");
+  const [account, setAccount] = useState("");
+  const [amount, setAmount] = useState("");
+  const [day, setDay] = useState("1");
+  const [passWay, setPassWay] = useState<"app" | "branch">("app");
+  const [passHolder, setPassHolder] = useState("");
+  const [passAccount, setPassAccount] = useState("");
+  const [passAmount, setPassAmount] = useState("");
+  const [who, setWho] = useState("");
+  const [answer, setAnswer] = useState("");
+  const owner = ledger.role === "chairman";
+  const canWrite = owner || ledger.role === "finance";
+  const exits = ledger.exits ?? [];
+  const outside = outsideLines(ledger.bankLines, listedPayments(), listedVendors(), ledger, ledger.exits, ledger.passes);
+  const open = outside.filter((line) => !ledger.answers?.[line.id]);
+  const people = exits.filter((exit) => (exit.way === "app" || exit.way === "branch") && !exit.closed);
+  return (
+    <>
+      <article className="card">
+        <h3>Other ways out</h3>
+        <p className="muted">
+          {ledger.exitsSet
+            ? "These are the only ways besides the payment file. An empty list means the file is the only way."
+            : "Name the bank app, the branch, and every standing order, or sign that the payment file is the only way. Until then nothing else leaves."}
+        </p>
+        {exits.length === 0 ? <p className="muted">No other way is named.</p> : null}
+        {exits.map((exit) => (
+          <p key={exit.id} className="muted">
+            {exit.way === "standing" ? "Standing order" : exit.way === "app" ? "Bank app" : "Branch"} · {exit.holder} · {exit.currency} {nairaFull(exit.amount)}
+            {exit.account ? ` · ${exit.account} · day ${exit.day}` : ""}
+            {exit.closed ? ` · closed ${exit.closed}` : ""}
+            {owner && !exit.closed ? (
+              <>
+                {" "}
+                <button
+                  type="button"
+                  onClick={() =>
+                    onChange(
+                      { ...ledger, exits: exits.map((item) => (item.id === exit.id ? { ...item, closed: "close" } : item)) },
+                      "That way out is closed.",
+                    )
+                  }
+                >
+                  Close
+                </button>
+              </>
+            ) : null}
+          </p>
+        ))}
+        {owner ? (
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              const draft = {
+                id: "",
+                way,
+                holder,
+                account: way === "standing" ? account : "",
+                amount: Number(amount.replace(/,/g, "")),
+                day: way === "standing" ? Number(day) : 0,
+                currency: (ledger.currency ?? "NGN") as "NGN",
+              };
+              onChange({ ...ledger, exits: [...exits, draft] }, "That way out is on the book.");
+              setHolder("");
+              setAccount("");
+              setAmount("");
+            }}
+          >
+            <span>Add a way out</span>
+            <select value={way} onChange={(event) => setWay(event.target.value as Exit["way"])} aria-label="Kind of way out">
+              <option value="standing">Standing order</option>
+              <option value="app">Bank app</option>
+              <option value="branch">Branch</option>
+            </select>
+            <input className="counter" value={holder} onChange={(event) => setHolder(event.target.value)} placeholder={way === "standing" ? "Name of the standing order" : "Person who can pay"} aria-label="Who" />
+            {way === "standing" ? <input className="counter" value={account} onChange={(event) => setAccount(event.target.value)} placeholder="Account it pays" aria-label="Standing order account" /> : null}
+            <input className="counter" inputMode="numeric" value={amount} onChange={(event) => setAmount(event.target.value)} placeholder={way === "standing" ? "Amount, whole units" : "Most one pass can be"} aria-label="Amount" />
+            {way === "standing" ? <input className="counter" inputMode="numeric" value={day} onChange={(event) => setDay(event.target.value)} placeholder="Day of the month, 1 to 28" aria-label="Day of the month" /> : null}
+            <button type="submit" className="primary">Add it</button>
+          </form>
+        ) : null}
+        {owner && !ledger.exitsSet ? (
+          <button type="button" className="primary" onClick={() => onChange({ ...ledger, exitsSet: true }, "The ways out are signed.")}>
+            {exits.length === 0 ? "The payment file is the only way" : "These are all the ways"}
+          </button>
+        ) : null}
+      </article>
+      {canWrite && people.length > 0 ? (
+        <form
+          className="card"
+          onSubmit={(event) => {
+            event.preventDefault();
+            onChange(
+              {
+                ...ledger,
+                passes: [...(ledger.passes ?? []), { id: "", at: "", way: passWay, holder: passHolder, account: passAccount, amount: Number(passAmount.replace(/,/g, "")), currency: ledger.currency ?? "NGN", exitId: "" }],
+              },
+              "The pass is written. It works today only if the narration carries it.",
+            );
+            setPassAmount("");
+            setPassAccount("");
+          }}
+        >
+          <span>Pass for the bank app or a branch</span>
+          <p className="muted">Write it before they pay. You cannot write one for yourself. The bank still has to be asked to refuse a payment that does not carry it.</p>
+          <select value={passWay} onChange={(event) => setPassWay(event.target.value as "app" | "branch")} aria-label="Where the pass is used">
+            <option value="app">Bank app</option>
+            <option value="branch">Branch</option>
+          </select>
+          <select value={passHolder} onChange={(event) => setPassHolder(event.target.value)} aria-label="Person the pass is for">
+            <option value="">Who will pay</option>
+            {people.filter((exit) => exit.way === passWay).map((exit) => (
+              <option key={exit.id} value={exit.holder}>{exit.holder}</option>
+            ))}
+          </select>
+          <input className="counter" value={passAccount} onChange={(event) => setPassAccount(event.target.value)} placeholder="Account it pays" aria-label="Pass account" />
+          <input className="counter" inputMode="numeric" value={passAmount} onChange={(event) => setPassAmount(event.target.value)} placeholder="Amount, whole units" aria-label="Pass amount" />
+          <button type="submit" className="primary">Write the pass</button>
+        </form>
+      ) : null}
+      {(ledger.passes ?? []).length > 0 ? (
+        <article className="card">
+          <h3>Passes</h3>
+          {(ledger.passes ?? []).map((pass) => (
+            <p key={pass.id} className="muted">
+              {pass.id} · {pass.at} · {pass.holder} · {pass.currency} {nairaFull(pass.amount)} · {pass.account}
+            </p>
+          ))}
+        </article>
+      ) : null}
+      {open.map((line) => (
+        <article className="card" key={line.id}>
+          <h3>Outside the book</h3>
+          <p className="muted">{nairaFull(line.amount)} on {line.date}. {line.narration || "No narration"}. This was not written here before it left.</p>
+          <textarea readOnly value={recallLetter(company, line, ledger.exits)} aria-label="Letter to the bank" />
+          {owner ? (
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                onChange(
+                  {
+                    ...ledger,
+                    answers: { ...ledger.answers, [line.id]: { at: "", kind: who ? "named" : "recalled", holder: who, note: answer } },
+                  },
+                  who ? "The person is named and that way out is closed." : "The recall is on the book.",
+                );
+                setAnswer("");
+                setWho("");
+              }}
+            >
+              <span>What the bank said</span>
+              <select value={who} onChange={(event) => setWho(event.target.value)} aria-label="Who authorised it">
+                <option value="">The bank recalled it</option>
+                {people.map((exit) => (
+                  <option key={exit.id} value={exit.holder}>{exit.holder} authorised it</option>
+                ))}
+              </select>
+              <textarea className="counter" value={answer} onChange={(event) => setAnswer(event.target.value)} placeholder="What the bank wrote back" aria-label="The bank's answer" />
+              <button type="submit" className="primary">File the answer</button>
+            </form>
+          ) : (
+            <p className="muted">Only the owner can file what the bank said. Nothing else leaves until then.</p>
+          )}
+        </article>
+      ))}
+    </>
+  );
+}
+
 export function BankPanel({ ledger, company, onChange }: { ledger: Ledger; company: string; onChange: (next: Ledger, message: string) => void }) {
   const [statement, setStatement] = useState("");
   const [orders, setOrders] = useState("");
@@ -1189,7 +1377,7 @@ export function BankPanel({ ledger, company, onChange }: { ledger: Ledger; compa
   return (
     <>
       <p className="muted">
-        This book writes the file you hand the bank. Paste the statement when it comes back. Every debit is shown: no account, two bills that both fit, or a line that does not say which way it went. A paste with a balance column is refused if a line is missing. With account watch on, that is the moment to call the bank. An account you do not paste is not here.
+        This book does not sit on the account. The bank still pays. A released bill is a file you hand the bank. A standing order is written here before it leaves. The bank app and a branch need a pass written here first, and the narration has to carry that pass. Anything else is invisible only until the next paste. Then the letter is ready, and nothing else leaves until you file what the bank said.
       </p>
       <form
         className="card"
@@ -1205,6 +1393,8 @@ export function BankPanel({ ledger, company, onChange }: { ledger: Ledger; compa
         <textarea readOnly value={mandateText(ledger, company)} aria-label="Bank mandate" />
         <button type="submit" className="primary">Copy the mandate</button>
       </form>
+      <Expected ledger={ledger} />
+      <Ways ledger={ledger} company={company} onChange={onChange} />
       {ledger.role === "chairman" ? (
         <label className="check">
           <input
@@ -1217,7 +1407,7 @@ export function BankPanel({ ledger, company, onChange }: { ledger: Ledger; compa
               )
             }
           />
-          <span>Watch the account. Keep every line, newest first, and be told when to call the bank.</span>
+          <span>Watch the account. A debit that is not in the sealed file, a standing order, or a pass holds every new release until you file what the bank said.</span>
         </label>
       ) : null}
       {ledger.watch ? (
@@ -1281,7 +1471,7 @@ export function BankPanel({ ledger, company, onChange }: { ledger: Ledger; compa
               setNote(parsed.error);
               return;
             }
-            onChange({ ...ledger, bankLines: [...(ledger.bankLines ?? []), ...parsed.ok] }, "The statement is on the book. It is what was pasted, not a live connection.");
+            onChange({ ...ledger, bankLines: [...(ledger.bankLines ?? []), ...parsed.ok], look: true }, "The statement is on the book. It is what was pasted, not a live connection.");
             setStatement("");
             setNote(null);
           }}
@@ -1317,7 +1507,7 @@ export function BankPanel({ ledger, company, onChange }: { ledger: Ledger; compa
       <article className="card">
         <h3>Payment file</h3>
         <p className="muted">
-          This is the file a bank uploads. It is {code}. It contains only a released bill in {code} whose account fits unchanged. The seal is {seal ? seal.slice(0, 16) : "…"}. {sealForText(ledger, code)}
+          This is the file a bank uploads. It is for today. It is {code}. It contains only a released bill in {code} whose account fits unchanged. The seal is {seal ? seal.slice(0, 16) : "…"}. {sealForText(ledger, code)} A debit that leaves without this file, a pass, or a standing order holds the book on the next paste.
         </p>
         {codes.length > 1 ? (
           <select value={code} onChange={(event) => setWhich(event.target.value as PayCurrency)} aria-label="Currency of this file">
@@ -1374,7 +1564,7 @@ export function BankPanel({ ledger, company, onChange }: { ledger: Ledger; compa
 function Lock({ ledger, onFreeze }: { ledger: Ledger; onFreeze: (on: boolean) => void }) {
   return (
     <>
-      <p className="muted">One tap freezes every payment in the system, on this phone, with or without signal. The bank is not frozen. A payment sent outside this door can still leave.</p>
+      <p className="muted">One tap freezes every payment in this book, on this phone, with or without signal. The bank is not frozen. A payment from the bank app, a branch, or a standing order can still leave. The next statement you paste holds everything here until you file what the bank said.</p>
       <button type="button" className="lockdown" onClick={() => onFreeze(!ledger.frozen)}>
         {ledger.frozen ? "Lift the lockdown" : "Lock down every payment"}
       </button>

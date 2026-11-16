@@ -7,6 +7,7 @@ import {
   initialLedger,
   liveFlags,
   releaseBlock,
+  supplierChecks,
   useCompanyBooks,
   type Ledger,
   type Payment,
@@ -209,6 +210,65 @@ test("a count that copies the invoice is caught, and the first fast match is not
       },
     };
     assert.equal(liveFlags(bill("two"), later).some((flag) => flag.title.includes("typed together")), false);
+  } finally {
+    useCompanyBooks([], [], false);
+  }
+});
+
+test("a typed director, year, or off switch does not pass on a live book", () => {
+  const vendor: Vendor = {
+    id: "co-1",
+    name: "Prime Supplies Ltd",
+    cac: "RC 100",
+    tin: "12345678-0001",
+    tinValid: true,
+    incorporated: "2009-04-18",
+    firstPaid: "2011-08-02",
+    shelf: false,
+    bank: "GTBank",
+    accountName: "Prime Supplies Ltd",
+    accountNumber: "0123456789",
+    directors: "Ada Okon",
+    historicalPaid: 1,
+  };
+  const bill: Payment = {
+    id: "off",
+    vendorId: vendor.id,
+    amount: 100_000,
+    purpose: "Diesel for the pump house",
+    requestedBy: "Junior Staff",
+    site: "Yard",
+    po: "PO-9",
+    poAmount: 100_000,
+    invoice: "off",
+    needsField: false,
+    splitGroup: null,
+    date: "2026-11-15",
+    qty: 10,
+  };
+  const ledger: Ledger = { ...initialLedger(), kin: {}, released: {}, rejected: {}, proofs: {}, counts: {} };
+  try {
+    bindCompany({ name: "Harbour and Sons", live: true, vendors: [vendor], payments: [bill], seats: { ibrahim: "Sani Bello", fatima: "Bola Ade" } });
+    const checks = supplierChecks(vendor, ledger);
+    const staff = checks.checks.find((check) => check.name === "Not tied to staff");
+    const shelf = checks.checks.find((check) => check.name === "Not a shelf company");
+    assert.equal(staff?.state, "open");
+    assert.equal(staff?.passed, false);
+    assert.equal(shelf?.state, "open");
+    assert.equal(shelf?.passed, false);
+    assert.ok(liveFlags(bill, ledger).some((flag) => flag.code === "arrival"));
+    const returned: Vendor = {
+      ...vendor,
+      incorporated: "2010-01-01",
+      ng: { state: "active", rc: "RC100200", tin: "12345678-0001", opened: "2010-01-01", note: "The public search returned this name." },
+    };
+    bindCompany({ name: "Harbour and Sons", live: true, vendors: [returned], payments: [bill], seats: {} });
+    const aged = supplierChecks(returned, ledger);
+    assert.equal(aged.checks.find((check) => check.name === "Not a shelf company")?.state, "pass");
+    assert.equal(aged.checks.find((check) => check.name === "Not tied to staff")?.state, "open");
+    const young: Vendor = { ...returned, firstPaid: "2010-01-10", ng: { ...returned.ng!, opened: "2010-01-01" } };
+    bindCompany({ name: "Harbour and Sons", live: true, vendors: [young], payments: [{ ...bill, date: "2010-01-10" }], seats: {} });
+    assert.equal(supplierChecks(young, ledger).checks.find((check) => check.name === "Not a shelf company")?.state, "fail");
   } finally {
     useCompanyBooks([], [], false);
   }

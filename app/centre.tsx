@@ -441,7 +441,7 @@ function Command({ ledger, onOpen }: { ledger: Ledger; onOpen: (id: string) => v
 
 function Suppliers({ ledger, onOpened }: { ledger: Ledger; onOpened?: (data: { company?: { name: string; vendors?: Vendor[]; payments?: { id: string }[]; live?: boolean; seats?: Record<string, string> } }) => void }) {
   const [picked, setPicked] = useState<string>(knownVendors()[0]?.id ?? "");
-  const [draft, setDraft] = useState({ name: "", tin: "", tinValid: false, accountName: "", accountNumber: "", directors: "", shelf: false });
+  const [draft, setDraft] = useState({ name: "", tin: "", accountName: "", accountNumber: "", directors: "", shelf: false });
   const [checked, setChecked] = useState<Vendor | null>(null);
   const [asking, setAsking] = useState(false);
   const [asked, setAsked] = useState<string | null>(null);
@@ -504,7 +504,7 @@ function Suppliers({ ledger, onOpened }: { ledger: Ledger; onOpened?: (data: { c
             freshVendor({
               name: draft.name,
               tin: draft.tin,
-              tinValid: draft.tinValid,
+              tinValid: false,
               accountName: draft.accountName,
               accountNumber: draft.accountNumber,
               directors: draft.directors,
@@ -518,9 +518,7 @@ function Suppliers({ ledger, onOpened }: { ledger: Ledger; onOpened?: (data: { c
         <input className="counter" value={draft.accountName} onChange={(event) => setDraft({ ...draft, accountName: event.target.value })} placeholder="Name on the bank account" aria-label="Name on the bank account" />
         <input className="counter" value={draft.accountNumber} onChange={(event) => setDraft({ ...draft, accountNumber: event.target.value })} placeholder="Account number" aria-label="Account number" />
         <input className="counter" value={draft.directors} onChange={(event) => setDraft({ ...draft, directors: event.target.value })} placeholder="Directors" aria-label="Directors" />
-        <label className="check-line">
-          <input type="checkbox" checked={draft.tinValid} onChange={(event) => setDraft({ ...draft, tinValid: event.target.checked })} /> TIN matches a tax record
-        </label>
+        <p className="muted">A tax number or a director typed here is not a check.</p>
         <label className="check-line">
           <input type="checkbox" checked={draft.shelf} onChange={(event) => setDraft({ ...draft, shelf: event.target.checked })} /> Opened and invoiced in a short window
         </label>

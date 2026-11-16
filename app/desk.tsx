@@ -154,9 +154,6 @@ export default function Desk() {
   const [billBy, setBillBy] = useState("");
   const [billInvoice, setBillInvoice] = useState("");
   const [billQty, setBillQty] = useState("");
-  const [billDirectors, setBillDirectors] = useState("");
-  const [billTin, setBillTin] = useState("");
-  const [billYear, setBillYear] = useState("");
   const [billAccountName, setBillAccountName] = useState("");
   const [billAccount, setBillAccount] = useState("");
   const [billSite, setBillSite] = useState("Yard");
@@ -1068,9 +1065,6 @@ export default function Desk() {
             needsField: true,
             currency: billCurrency,
             ...(Number.isInteger(qty) && qty > 0 ? { qty } : {}),
-            directors: billDirectors.trim(),
-            tin: billTin.trim(),
-            incorporated: billYear.trim(),
             accountName: billAccountName.trim(),
             accountNumber: billAccount.trim(),
           },
@@ -1158,9 +1152,6 @@ export default function Desk() {
         needsField: true,
         currency: billCurrency,
         ...(Number.isInteger(qty) && qty > 0 ? { qty } : {}),
-        directors: billDirectors.trim(),
-        tin: billTin.trim(),
-        incorporated: billYear.trim(),
         accountName: billAccountName.trim(),
         accountNumber: billAccount.trim(),
       };
@@ -1193,9 +1184,6 @@ export default function Desk() {
         setBillPurpose("");
         setBillInvoice("");
         setBillQty("");
-        setBillDirectors("");
-        setBillTin("");
-        setBillYear("");
         setBillAccountName("");
         setBillAccount("");
       }
@@ -1225,9 +1213,6 @@ export default function Desk() {
       setBillPurpose("");
       setBillInvoice("");
       setBillQty("");
-      setBillDirectors("");
-      setBillTin("");
-      setBillYear("");
       setBillAccountName("");
       setBillAccount("");
       const cached = await loadYard();
@@ -1721,9 +1706,6 @@ export default function Desk() {
           </select>
           <input className="counter" inputMode="numeric" value={billQty} onChange={(event) => setBillQty(event.target.value)} placeholder="How many" aria-label="Quantity" />
           <input className="counter" value={billPurpose} onChange={(event) => setBillPurpose(event.target.value)} placeholder="What the bill is for, including the goods, such as diesel" aria-label="What the bill is for" />
-          <input className="counter" value={billDirectors} onChange={(event) => setBillDirectors(event.target.value)} placeholder="Director's full name" aria-label="Director's full name" />
-          <input className="counter" value={billTin} onChange={(event) => setBillTin(event.target.value)} placeholder="Tax number" aria-label="Tax number" />
-          <input className="counter" value={billYear} onChange={(event) => setBillYear(event.target.value)} placeholder="Year the company opened" aria-label="Year the company opened" />
           <input className="counter" value={billAccountName} onChange={(event) => setBillAccountName(event.target.value)} placeholder="Name on the bank account" aria-label="Name on the bank account" />
           <input className="counter" value={billAccount} onChange={(event) => setBillAccount(event.target.value)} placeholder="Account or IBAN" aria-label="Account number" />
           <input className="counter" value={billBy} onChange={(event) => setBillBy(event.target.value)} placeholder="Who asked for it" aria-label="Who asked for it" />
@@ -1829,9 +1811,6 @@ export default function Desk() {
               <input className="counter" value={billPurpose} onChange={(event) => setBillPurpose(event.target.value)} placeholder="What it is for" aria-label="Purpose" />
               <input className="counter" value={billInvoice} onChange={(event) => setBillInvoice(event.target.value)} placeholder="Invoice number" aria-label="Invoice" />
               <input className="counter" value={billQty} onChange={(event) => setBillQty(event.target.value)} placeholder="How many" aria-label="Quantity" inputMode="numeric" />
-              <input className="counter" value={billDirectors} onChange={(event) => setBillDirectors(event.target.value)} placeholder="Director's full name" aria-label="Director" />
-              <input className="counter" value={billTin} onChange={(event) => setBillTin(event.target.value)} placeholder="Tax number" aria-label="Tax number" />
-              <input className="counter" value={billYear} onChange={(event) => setBillYear(event.target.value)} placeholder="Date the company opened" aria-label="Opened" />
               <input className="counter" value={billAccountName} onChange={(event) => setBillAccountName(event.target.value)} placeholder="Name on the account" aria-label="Account name" />
               <input className="counter" value={billAccount} onChange={(event) => setBillAccount(event.target.value)} placeholder="Account number" aria-label="Account number" />
               <button type="submit" className="primary">File it under my name</button>
@@ -2453,12 +2432,12 @@ function VendorList({ ledger }: { ledger: Ledger }) {
               <span className={`tag ${signal.band}`}>{bandLabel(signal.band)}</span>
             </div>
             <p className="muted">
-              {vendor.cac} · TIN {vendor.tin}
+              {vendor.cac} · TIN {vendor.tin || "not returned"}
             </p>
             <p className="muted">
               {vendor.bank} {maskAccount(vendor.accountNumber, ledger.role)} · {vendor.accountName}
             </p>
-            <p className="muted">Directors: {vendor.directors}</p>
+            {vendor.directors ? <p className="muted">Directors: {vendor.directors}</p> : null}
             {ledger.role === "counter" ? null : <p className="muted">Sample paid before this queue: {naira(vendor.historicalPaid)}</p>}
             {signal.lines.map((line) => (
               <p key={line} className="flag">

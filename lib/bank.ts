@@ -57,7 +57,7 @@ function ten(value: string | undefined): string {
   return digits.length === 10 ? digits : "";
 }
 
-function accountKey(value: string | undefined): string {
+export function accountKey(value: string | undefined): string {
   const compact = (value ?? "").replace(/\s+/g, "").toUpperCase();
   if (/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(compact)) return compact;
   if (/^\d{8,34}$/.test(compact)) return compact;

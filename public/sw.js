@@ -1,4 +1,4 @@
-const SHELL = "mavren-shell-v3";
+const SHELL = "mavren-shell-v4";
 
 function listed(html) {
   const urls = new Set(["/", "/manifest.webmanifest", "/sw.js"]);
@@ -43,19 +43,24 @@ self.addEventListener("fetch", (event) => {
   event.respondWith(
     (async () => {
       const cache = await caches.open(SHELL);
-      try {
-        const res = await fetch(event.request);
-        if (res.ok) cache.put(event.request, res.clone()).catch(() => undefined);
-        return res;
-      } catch {
-        const hit = await cache.match(event.request);
-        if (hit) return hit;
-        if (event.request.mode === "navigate") {
-          const home = await cache.match("/");
-          if (home) return home;
-        }
-        return new Response("Offline", { status: 503, headers: { "content-type": "text/plain" } });
+      const hit = await cache.match(event.request);
+      const fresh = fetch(event.request)
+        .then((res) => {
+          if (res.ok) cache.put(event.request, res.clone()).catch(() => undefined);
+          return res;
+        })
+        .catch(() => null);
+      if (hit) {
+        event.waitUntil(fresh);
+        return hit;
       }
+      const res = await fresh;
+      if (res) return res;
+      if (event.request.mode === "navigate") {
+        const home = await cache.match("/");
+        if (home) return home;
+      }
+      return new Response("Offline", { status: 503, headers: { "content-type": "text/plain" } });
     })(),
   );
 });

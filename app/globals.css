@@ -436,27 +436,23 @@ textarea { min-height: 96px; resize: vertical; margin: 8px 0; }
 
 /* Day and night switch */
 .theme {
-  position: static;
-  display: block;
-  margin: 4px auto 40px;
+  position: fixed;
+  top: max(10px, env(safe-area-inset-top));
+  right: max(12px, env(safe-area-inset-right));
+  z-index: 40;
+  margin: 0;
   border: 1px solid var(--line);
   background: var(--card);
   color: var(--ink);
   border-radius: 999px;
-  padding: 7px 13px;
-  opacity: 0.92;
+  padding: 6px 12px;
   font-size: 12px;
   font-weight: 650;
   letter-spacing: 0.02em;
   box-shadow: var(--shadow);
-  transition: transform 120ms ease, background-color 160ms ease;
 }
 .theme:active { transform: scale(0.96); }
-
-/* Onboarding */
-.rise { animation: rise 0.45s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
-@keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) { .rise { animation: none; } }
+.rise { animation: none; }
 .path { list-style: none; margin: 4px 0 20px; padding: 0; display: grid; gap: 14px; }
 .path li { display: grid; grid-template-columns: 34px 1fr; gap: 12px; align-items: start; }
 .path b { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-size: 15px; }

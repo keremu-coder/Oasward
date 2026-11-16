@@ -32,7 +32,7 @@ If the phone is stolen and he has forgotten the code, an officer still cannot op
 
 The file is sealed with AES-256-GCM. Each save uses a new nonce. The key is not in git. If the key is missing, the book does not open and nothing is replaced. In production the session cookie is only sent over HTTPS. A witness note is not sent to an officer. Pay or No is checked on the server. Restoring the sample puts the practice bills back and keeps what was decided.
 
-Controls in use: encryption, fresh key material, more than one factor, least privilege, and an audit that is not thrown away. Session cookies are `HttpOnly` and `SameSite=Strict`, and they are sent only over HTTPS in production. A request from another site is refused. A record that is not sealed `v1.` is refused in production. Oasward has no outside security certificate yet.
+Controls in use: encryption, fresh key material, more than one factor, least privilege, and an audit that is not thrown away. Session cookies are `HttpOnly` and `SameSite=Strict`, and they are sent only over HTTPS in production. A request from another site is refused. A record that is not sealed `v1.` is refused in production. The owner can issue a security certificate for the book. This server signs it, and the public key is on the security page. An outside auditor has not signed that key.
 
 The first time, the owner enters the setup key from the server (`MAVREN_SETUP_TOKEN`, at least 32 characters, kept by whoever deployed it) and chooses his own code. Without that key nobody can claim the seat, so a stranger who reaches a new book first gets nothing. He then sets a code for each person. Those codes are kept on the server. They are not written in this book. An officer cannot set one.
 
@@ -62,7 +62,7 @@ The copy kept on a device is sealed with a PIN of six to twelve digits chosen on
 
 Open it once while the laptop has signal. After that a yard with no internet keeps working from the copy on the device, including a company name, the names on the chairs, and a new bill. When the signal returns, that copy syncs. Do not release a bill that was filed offline until the sync has finished. The practice bills stay so a new team can see the rules. The seat stays signed in for seven days so a week at a site does not kick them out. The seven chairs are still the ones in this build. A second company on its own server is a new install, not a switch inside this one.
 
-Oasward checks that a face or fingerprint was done on the registered device. It does not match a face to an identity card. The record key still lives with the server, not in a hardware security module. There is no outside security certificate. The page says so.
+Oasward checks that a face or fingerprint was done on the registered device. It does not match a face to an identity card. The record key still lives with the server, not in a hardware security module. The security certificate is this server's signature on one book. An outside auditor has not signed that key. The page says so.
 
 Set `MAVREN_ORIGIN` to the exact https address before a production deploy, or the owner's face step will not open.
 

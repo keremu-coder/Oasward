@@ -1,5 +1,6 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "crypto";
 import { BRAND } from "@/lib/brand";
+import { siteOrigin } from "./site";
 import { readFileSync, writeFileSync } from "fs";
 import { mkdir, readFile, writeFile } from "fs/promises";
 import path from "path";
@@ -1104,16 +1105,11 @@ async function writeKeys(keys: Passkey[]): Promise<void> {
 }
 
 export function relyingParty(request: Request): { origin: string; rpID: string } {
-  const pinned = (process.env.MAVREN_ORIGIN || "").trim();
-  if (pinned) {
-    const url = new URL(pinned);
-    if (process.env.NODE_ENV === "production" && url.protocol !== "https:") {
-      throw new Error("MAVREN_ORIGIN must start with https.");
-    }
-    return { origin: url.origin, rpID: url.hostname };
+  void request;
+  const url = new URL(siteOrigin());
+  if (process.env.NODE_ENV === "production" && url.protocol !== "https:") {
+    throw new Error("MAVREN_ORIGIN must start with https.");
   }
-  if (process.env.NODE_ENV === "production") throw new Error("MAVREN_ORIGIN is not set. Nothing was opened.");
-  const url = new URL(request.url);
   return { origin: url.origin, rpID: url.hostname };
 }
 

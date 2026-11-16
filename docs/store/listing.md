@@ -18,7 +18,7 @@ It works at a yard after one open with signal. It does not claim theft is gone.
 
 For companies, not for children. You must be 18 or older.
 
-Support: support@amanaija.vercel.app
+Support: hello@oasward.com
 
 ## Do not write in the listing
 

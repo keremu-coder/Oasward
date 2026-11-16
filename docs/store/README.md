@@ -2,7 +2,7 @@
 
 Apple App Store and Samsung Galaxy Store. Same shape as AmaNaija: the website is the book, the store binary is a shell, and the policies are pages on that website.
 
-Support email, same as AmaNaija: support@amanaija.vercel.app
+Support email: hello@oasward.com
 Privacy URL: `https://YOUR-HOST/privacy`
 Support URL: `https://YOUR-HOST/support`
 Account deletion: in the app (header, “Delete this seat”) and `https://YOUR-HOST/delete-account`

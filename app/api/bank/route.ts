@@ -1,10 +1,9 @@
 import { alertCompany, confirmOwnerPhone, liveSeat, readBankLink, readCookie, refuseCrossSite, writeBankLink } from "@/lib/door.server";
 import { feedReady, pullAccount, startLink } from "@/lib/feed.server";
+import { siteOrigin } from "@/lib/site";
 
-function originOf(request: Request): string {
-  const set = process.env.MAVREN_ORIGIN?.replace(/\/$/, "");
-  if (set) return set;
-  return new URL(request.url).origin;
+function originOf(_request: Request): string {
+  return siteOrigin();
 }
 
 export async function GET(request: Request) {

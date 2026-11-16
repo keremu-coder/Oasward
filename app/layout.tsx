@@ -3,8 +3,10 @@ import Boot from "./boot";
 import ThemeToggle from "./theme-toggle";
 import "./globals.css";
 import { BRAND } from "@/lib/brand";
+import { SITE_ORIGIN } from "@/lib/site";
 
 export const metadata: Metadata = {
+  metadataBase: new URL(SITE_ORIGIN),
   title: BRAND,
   description: "Payment control. One person cannot raise a vendor and pay that vendor.",
   manifest: "/manifest.webmanifest",

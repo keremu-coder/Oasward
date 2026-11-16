@@ -1,5 +1,5 @@
 import { trailBroken } from "./chain";
-import { lineMoney, reflect, sealFor, type CashPicture } from "./bank";
+import { billMoney, lineMoney, PAY_CURRENCIES, reflect, sealFor, type CashPicture, type PayCurrency } from "./bank";
 import {
   OFFICERS,
   chainFor,
@@ -15,6 +15,7 @@ import {
   provenPrice,
   statusOf,
   supplierChecks,
+  todayStamp,
   vendorById,
   type Audit,
   type Ledger,
@@ -49,6 +50,70 @@ export function moneyBoard(ledger: Ledger): { atRisk: number; stopped: number; h
 
 export function cashPicture(ledger: Ledger): CashPicture {
   return reflect(ledger.bankLines, listedPayments(), listedVendors(), ledger);
+}
+
+export type TodayCard = {
+  id: string;
+  title: string;
+  line: string;
+  action: "open" | "seal" | "bank" | "lift" | "wait";
+  billId?: string;
+  currency?: PayCurrency;
+};
+
+/** One thing for this seat. The rest of the book stays behind it. */
+export function todayCards(ledger: Ledger): TodayCard[] {
+  if (ledger.frozen) {
+    return [{ id: "held", title: "Everything is held", line: "Nothing leaves until this is lifted.", action: ledger.role === "chairman" ? "lift" : "wait" }];
+  }
+  if (ledger.role !== "chairman" && ledger.role !== "finance") return [];
+  if (ledger.watch) {
+    const outside = accountHistory(ledger).find((row) => row.tone === "alert");
+    if (outside) {
+      return [{ id: outside.id, title: "One payment was not in your file", line: "Open the account. Call the bank if it should not have left.", action: "bank" }];
+    }
+  }
+  const waitingBill = ceoAlerts(ledger).find((row) => listedPayments().some((payment) => payment.id === row.id));
+  if (waitingBill) {
+    const payment = listedPayments().find((item) => item.id === waitingBill.id);
+    const large = Boolean(payment && payment.amount >= ledger.line);
+    return [{
+      id: waitingBill.id,
+      title: large ? "A large bill is waiting" : "A bill needs a look",
+      line: payment ? vendorById(payment.vendorId).name : "Open it when you are ready.",
+      action: "open",
+      billId: waitingBill.id,
+    }];
+  }
+  const canSeal = ledger.role === "chairman" || (ledger.role === "finance" && ledger.deputySeal);
+  if (canSeal) {
+    for (const code of PAY_CURRENCIES) {
+      const ready = listedPayments().filter(
+        (payment) => ledger.released[payment.id] && !ledger.rejected[payment.id] && !ledger.paid?.[payment.id] && billMoney(payment, ledger.currency) === code,
+      );
+      const sealed = new Set(sealFor(ledger, code)?.ids ?? []);
+      const missing = ready.filter((payment) => !sealed.has(payment.id));
+      if (missing.length === 0) continue;
+      const big = missing.find((payment) => payment.amount > ledger.line);
+      if (big) {
+        return [{ id: big.id, title: "A large payment needs your seal", line: vendorById(big.vendorId).name, action: "open", billId: big.id }];
+      }
+      return [{
+        id: `seal-${code}`,
+        title: "The file is ready",
+        line: missing.length === 1 ? "One payment, under the line." : `${missing.length} payments, all under the line.`,
+        action: "seal",
+        currency: code,
+      }];
+    }
+  }
+  if (ledger.watch) {
+    const newest = (ledger.bankLines ?? []).reduce((max, row) => (row.date > max ? row.date : max), "");
+    if (newest < todayStamp()) {
+      return [{ id: "dark", title: "The account has not been seen today", line: "Paste the statement. One step.", action: "bank" }];
+    }
+  }
+  return [];
 }
 
 export function threatLevel(ledger: Ledger): { level: Level; title: string; sentence: string } {

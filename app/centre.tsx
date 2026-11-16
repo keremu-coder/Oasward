@@ -15,6 +15,7 @@ import {
   recordSentence,
   recordState,
   threatLevel,
+  todayCards,
   threeWay,
   topThreats,
   weeklyLines,
@@ -65,6 +66,7 @@ export function Centre({
   onOpened?: (data: { ledger?: Ledger; company?: { name: string; seats?: Record<string, string>; vendors?: Vendor[]; payments?: { id: string }[]; live?: boolean } }) => void;
 }) {
   const [panel, setPanel] = useState<Panel>("command");
+  const [today, setToday] = useState(true);
   const [mail, setMail] = useState("");
   const [seen, setSeen] = useState<string[] | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -130,6 +132,21 @@ export function Centre({
 
   return (
     <section className="centre">
+      {today ? (
+        <Today
+          ledger={ledger}
+          onOpen={onOpen}
+          onChange={onChange}
+          onFreeze={onFreeze}
+          onBook={() => setToday(false)}
+          onBank={() => {
+            setToday(false);
+            setPanel("bank");
+          }}
+        />
+      ) : (
+        <>
+      <button type="button" className="today-back" onClick={() => setToday(true)}>Today</button>
       <div className={`threat-band level-${level.level}`}>
         <div>
           <p className="kicker">{offline ? "On this device · no signal" : "On this device · signal is up"}</p>
@@ -207,6 +224,58 @@ export function Centre({
       {panel === "gates" ? <Gates ledger={ledger} onChange={onChange} onOpened={onOpened} /> : null}
       {panel === "bank" ? <BankPanel ledger={ledger} company={company} onChange={onChange} /> : null}
       {panel === "lock" ? <Lock ledger={ledger} onFreeze={onFreeze} /> : null}
+        </>
+      )}
+    </section>
+  );
+}
+
+function Today({
+  ledger,
+  onOpen,
+  onChange,
+  onFreeze,
+  onBook,
+  onBank,
+}: {
+  ledger: Ledger;
+  onOpen: (id: string) => void;
+  onChange: (next: Ledger, message: string) => void;
+  onFreeze: (on: boolean) => void;
+  onBook: () => void;
+  onBank: () => void;
+}) {
+  const card = todayCards(ledger)[0];
+  if (!card) {
+    return (
+      <section className="today">
+        <p className="kicker">Today</p>
+        <h3>Nothing needs you.</h3>
+        <p>The book is quiet.</p>
+        <button type="button" className="ghost" onClick={onBook}>Open the book</button>
+      </section>
+    );
+  }
+  return (
+    <section className="today">
+      <p className="kicker">Today</p>
+      <h3>{card.title}</h3>
+      <p>{card.line}</p>
+      {card.action === "open" && card.billId ? (
+        <button type="button" className="primary" onClick={() => onOpen(card.billId!)}>Open it</button>
+      ) : null}
+      {card.action === "seal" && card.currency ? (
+        <button type="button" className="primary" onClick={() => onChange({ ...ledger, issue: true, issueCurrency: card.currency }, "The file is sealed.")}>
+          Seal the file
+        </button>
+      ) : null}
+      {card.action === "bank" ? (
+        <button type="button" className="primary" onClick={onBank}>Open the account</button>
+      ) : null}
+      {card.action === "lift" ? (
+        <button type="button" className="primary" onClick={() => onFreeze(false)}>Lift it</button>
+      ) : null}
+      <button type="button" className="ghost" onClick={onBook}>The book</button>
     </section>
   );
 }

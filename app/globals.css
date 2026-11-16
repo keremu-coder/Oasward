@@ -516,6 +516,26 @@ textarea { min-height: 96px; resize: vertical; margin: 8px 0; }
   color: var(--on-alert);
   font-weight: 650;
 }
+.today {
+  min-height: 62vh;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 10px;
+  padding: 8px 0 28px;
+}
+.today h3 {
+  margin: 0;
+  max-width: 12ch;
+  font-size: 40px;
+  line-height: 1.05;
+  letter-spacing: -0.04em;
+  font-weight: 650;
+}
+.today p { margin: 0; max-width: 26ch; font-size: 18px; color: var(--soft); }
+.today .primary { margin-top: 18px; min-height: 56px; border-radius: 16px; font-size: 17px; }
+.today .ghost { align-self: flex-start; min-height: 44px; padding: 0; border: 0; background: transparent; color: var(--soft); }
+.today-back { margin: 0 0 12px; padding: 0; border: 0; background: transparent; color: var(--soft); min-height: 36px; }
 .threat-band {
   display: flex;
   justify-content: space-between;

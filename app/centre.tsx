@@ -695,7 +695,7 @@ function Books({ onOpened }: { onOpened: (data: { ledger?: Ledger; company?: { n
       }}
     >
       <span>Companies on this install</span>
-      <p className="muted">Each company has its own bills, its own vendors and its own payment file. Opening one does not mix it with another. The first book stays.</p>
+      <p className="muted">Each company has its own bills, its own chairs and its own codes. A code for one company does not open another.</p>
       <button type="button" onClick={() => void send({ open: "home" })}>{open === "home" ? "First book, open now" : "Open the first book"}</button>
       {rows.map((row) => (
         <button key={row.id} type="button" onClick={() => void send({ open: row.id })}>

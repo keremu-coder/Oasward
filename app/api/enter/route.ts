@@ -5,7 +5,8 @@ export async function GET(request: Request) {
   const foreign = refuseCrossSite(request);
   if (foreign) return foreign;
   const person = await liveSeat(readCookie(request));
-  const door = await doorState(Boolean(person));
+  const asked = new URL(request.url).searchParams.get("company") || "home";
+  const door = await doorState(Boolean(person), person?.company || asked);
   const named = person ? door.people.find((item) => item.id === person.id) : null;
   return Response.json({ ...door, person: person && named ? { ...person, name: named.name } : person });
 }
@@ -13,8 +14,8 @@ export async function GET(request: Request) {
 export const POST = serial(async (request: Request) => {
   const foreign = refuseCrossSite(request);
   if (foreign) return foreign;
-  const body = (await request.json().catch(() => null)) as { id?: string; code?: string } | null;
-  const result = await beginSignIn(body?.id ?? "", body?.code ?? "", clientSource(request));
+  const body = (await request.json().catch(() => null)) as { id?: string; code?: string; company?: string } | null;
+  const result = await beginSignIn(body?.id ?? "", body?.code ?? "", clientSource(request), body?.company || "home");
   if ("error" in result) return Response.json({ error: result.error }, { status: result.locked ? 429 : 401 });
   if (result.step === "in") {
     const headers = new Headers();

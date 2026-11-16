@@ -104,6 +104,8 @@ export default function Desk() {
   const [addName, setAddName] = useState("");
   const [addRole, setAddRole] = useState("finance");
   const [seatUse, setSeatUse] = useState({ used: 7, included: 60 });
+  const [doorList, setDoorList] = useState<{ id: string; name: string }[]>([]);
+  const [doorCompany, setDoorCompany] = useState("home");
   const [setupKey, setSetupKey] = useState("");
   const [who, setWho] = useState("owner");
   const [code, setCode] = useState("");
@@ -347,6 +349,8 @@ export default function Desk() {
       if (!doorRes.ok) throw new Error("door");
       const door = await doorRes.json();
       setPeople(door.people ?? []);
+      if (Array.isArray(door.companies)) setDoorList(door.companies);
+      if (typeof door.companyId === "string") setDoorCompany(door.companyId);
       if (door.seats && typeof door.seats.used === "number" && typeof door.seats.included === "number") setSeatUse(door.seats);
       setNeedsOwnerCode(Boolean(door.needsOwnerCode));
       rememberCompany(door.company);
@@ -837,7 +841,7 @@ export default function Desk() {
       const res = await fetch("/api/enter", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ id: who, code }),
+        body: JSON.stringify({ id: who, code, company: doorCompany }),
         signal: within(8000),
       });
       const data = await res.json();
@@ -1400,6 +1404,32 @@ export default function Desk() {
           ) : null}
           {step === "code" && !needsOwnerCode ? (
             <div className="actions">
+              {doorList.length > 1 ? (
+                <label className="field">
+                  <span>Which company?</span>
+                  <select
+                    value={doorCompany}
+                    onChange={(event) => {
+                      const id = event.target.value;
+                      setDoorCompany(id);
+                      void fetch(`/api/enter?company=${encodeURIComponent(id)}`)
+                        .then((response) => response.json())
+                        .then((door) => {
+                          setPeople(door.people ?? []);
+                          if (door.seats && typeof door.seats.used === "number") setSeatUse(door.seats);
+                        })
+                        .catch(() => undefined);
+                    }}
+                    aria-label="Company"
+                  >
+                    {doorList.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : null}
               <label className="field">
                 <span>Who are you?</span>
                 <select value={who} onChange={(event) => setWho(event.target.value)} aria-label="Person">
@@ -1725,7 +1755,14 @@ export default function Desk() {
               rememberCompany(data.company as YardCompany);
               setCompanyName(data.company.name);
             }
-            setNotice(data.company?.name ? `${data.company.name} is the open book. Its bills are not the other company's.` : "The book is open.");
+            setNotice(data.company?.name ? `${data.company.name} is the open book. Its chairs and codes do not open another company.` : "The book is open.");
+            void fetch("/api/enter")
+              .then((response) => response.json())
+              .then((door) => {
+                if (Array.isArray(door.people)) setPeople(door.people);
+                if (door.seats && typeof door.seats.used === "number") setSeatUse(door.seats);
+              })
+              .catch(() => undefined);
           }}
         />
       ) : null}
@@ -2565,7 +2602,7 @@ function RecordView({
       </div>
       {canRead ? (
         <div className="actions">
-          <p>Add the next person. They take finance, procurement, site, the gate, or witness. They are not a second owner. {seatsUsed} of {seatsIncluded} chairs are in use. Chairs past {seatsIncluded} are on the licence.</p>
+          <p>Add the next person to the company that is open. They take finance, procurement, site, the gate, or witness. They are not a second owner. {seatsUsed} of {seatsIncluded} chairs are in use here. This code does not open another company.</p>
           <input className="counter" value={addName} onChange={(event) => onAddName(event.target.value)} placeholder="Full name" aria-label="Name of the person to add" />
           <select value={addRole} onChange={(event) => onAddRole(event.target.value)} aria-label="Chair for the new person">
             <option value="finance">Finance</option>

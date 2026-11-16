@@ -24,7 +24,7 @@ export const VOLUME: { id: Volume; name: string }[] = [
 export const MOVES = [
   "How many sites are open.",
   "How many companies are in the group.",
-  "How many people hold a chair. The first install includes 60. Further chairs are on the licence.",
+  "How many people hold a chair. Each company has its own chairs and its own codes. The first install includes 60 chairs for a company. Further chairs are on the licence.",
   "How much money moves in a year, as a band.",
   "Which other books must be joined.",
   "How much help is needed to put it in and keep it.",

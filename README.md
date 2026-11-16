@@ -40,6 +40,18 @@ The same invoice number on two bills is one bill. The owner can freeze every pay
 
 The company pays an annual fee. A small industrial company pays one fee. A medium oil contractor pays the fee and the work to put it in. A large oil company takes a contract. A group with many sites takes one licence. The fee moves with sites, companies in the group, the band of money that moves in a year, books that must be joined, and the help to put it in. It is not a cut of money stopped. Workers are not charged. Oasward does not claim fraud is gone.
 
+Pace stays off until the owner turns it on. Then finance may release a clean bill under the line the same day. A red bill still waits for the owner, and the note is kept. A typed count is still not the goods. The owner names each way money can leave: the bank app, a branch, a card, a cheque. A way left open is said on the week. It does not freeze every bill. Until a bank confirms in writing that the account pays only the sealed file, a person can still pay around it.
+
+## What you still do by hand
+
+These are not in the app. Nothing in the book can invent them.
+
+- **Mail.** A free Resend key (it starts with `re_`) or a free Brevo key, plus the address it may send from. Set `OASWARD_MAIL_KEY` and `OASWARD_ALERT_FROM` on the host. In the app, keep the address the mail should reach. Until both are set, a red bill is not emailed.
+- **Text.** A free Termii trial key and a sender name. Set `TERMII_API_KEY` and `TERMII_SENDER`. In the app, keep the phone number. Until both are set, a red bill is not sent as a text. WhatsApp is not connected.
+- **The phone banner.** Open the app on the phone, as the owner, and tap Alert this phone. iPhone needs the site on the home screen. The banner does not include the amount.
+- **The bank.** Copy the mandate and take it to the bank. Ask them to confirm in writing that the account pays only a sealed file. A reference they write back is not that promise.
+- **The stores.** A signed App Store or Galaxy Store binary needs your Apple and Samsung seller accounts. This build does not include one.
+
 Gate counters sign in with a personal code only, so no phone is needed. They can file counts and nothing else, and a count is always recorded under the name they signed in with. The site seat can no longer file a count.
 
 A hard stop can be overridden only by the owner. The override stays in the record. A witness note stores no name. Only the owner can read it.

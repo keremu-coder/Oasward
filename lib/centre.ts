@@ -3,6 +3,7 @@ import { billMoney, coverMap, dueRows, excusedNaira, lineMoney, outsideLines, PA
 import {
   OFFICERS,
   chainFor,
+  doorsLeftOpen,
   flagsFor,
   goodsOf,
   hasRealCount,
@@ -135,6 +136,52 @@ export function todayCards(ledger: Ledger): TodayCard[] {
   return [];
 }
 
+/** The one sentence for a quiet morning. It is a count from this book, not a promise about the bank. */
+export function growthLine(ledger: Ledger): string {
+  const cash = cashPicture(ledger);
+  const excused = excusedNaira(ledger.bankLines, listedPayments(), listedVendors(), ledger, ledger.exits, ledger.passes);
+  const outside = Math.max(0, cash.leftWithoutBookNaira + cash.leftAfterNoNaira + cash.untiedNaira + cash.unresolvedNaira + cash.openNaira + cash.besideNaira - excused);
+  if (cash.brought && outside > 0) {
+    return `${nairaFull(outside)} on this paste is not one released bill. Call the bank about that. This is the paste, not the bank.`;
+  }
+  const openDoor = doorsLeftOpen(ledger);
+  if (openDoor) return `${openDoor} Take the bank the letter that asks it to pay only the sealed file. Until the bank writes back that it will, this book cannot stop that.`;
+  if (!ledger.pace && ledger.role === "chairman") {
+    return "Every live bill waits for you, including a clean one. Let finance move a clean bill under the line. A red bill still waits. The truck is still not seen.";
+  }
+  if (ledger.pace) {
+    return "Pace is on. A clean bill under the line can move the same day. A red bill still waits for you. No bank pays only this file until it confirms the letter.";
+  }
+  return "Nothing in this book is waiting on you. No bank pays only this file yet.";
+}
+
+export function growthLines(ledger: Ledger): string[] {
+  const board = moneyBoard(ledger);
+  const released = listedPayments().filter((payment) => ledger.released[payment.id] && !ledger.rejected[payment.id] && payment.amount < ledger.line);
+  const days = released
+    .map((payment) => dayGap(payment.date, ledger.released[payment.id]?.at ?? ""))
+    .filter((gap): gap is number => gap !== null)
+    .sort((a, b) => a - b);
+  const median = days.length ? days[Math.floor((days.length - 1) / 2)] : null;
+  return [
+    growthLine(ledger),
+    released.length
+      ? `${released.length} ${released.length === 1 ? "bill" : "bills"} under the line ${released.length === 1 ? "is" : "are"} released here${median === null ? "" : `, the middle one ${median} ${median === 1 ? "day" : "days"} after its date`}.`
+      : "No bill under the line has been released in this book yet.",
+    `${nairaFull(board.atRisk)} is still waiting on a red bill or an officer’s bill.`,
+    ledger.bankAck?.ref
+      ? `The bank wrote ${ledger.bankAck.ref}. That reference is not an agreement to refuse every other debit.`
+      : "No bank has agreed to pay only the sealed file.",
+  ];
+}
+
+function dayGap(from: string, to: string): number | null {
+  const left = Date.parse(`${from.slice(0, 10)}T00:00:00Z`);
+  const right = Date.parse(`${to.slice(0, 10)}T00:00:00Z`);
+  if (!Number.isFinite(left) || !Number.isFinite(right)) return null;
+  return Math.round(Math.abs(left - right) / 86400000);
+}
+
 export function threatLevel(ledger: Ledger): { level: Level; title: string; sentence: string } {
   if (ledger.frozen) {
     return {
@@ -146,7 +193,7 @@ export function threatLevel(ledger: Ledger): { level: Level; title: string; sent
   const board = moneyBoard(ledger);
   const cash = cashPicture(ledger);
   const excused = excusedNaira(ledger.bankLines, listedPayments(), listedVendors(), ledger, ledger.exits, ledger.passes);
-  const unknown = Math.max(0, cash.leftWithoutBookNaira + cash.leftAfterNoNaira + cash.untiedNaira + cash.unresolvedNaira + cash.openNaira - excused);
+  const unknown = Math.max(0, cash.leftWithoutBookNaira + cash.leftAfterNoNaira + cash.untiedNaira + cash.unresolvedNaira + cash.openNaira + cash.besideNaira - excused);
   const cashHigh = cash.brought && (cash.leftAfterNoNaira > 0 || unknown >= ledger.line);
   const cashWatch = cash.brought && unknown > 0;
   const cashSentence = cash.brought
@@ -321,6 +368,8 @@ export function accountHistory(ledger: Ledger): HistoryRow[] {
   const unseen = new Set(cash.unseen.map((line) => line.id));
   const after = new Set(cash.afterNo.map((match) => match.lineId));
   const matched = new Map(cash.matches.map((match) => [match.lineId, match.billId]));
+  const beside = new Set(cash.beside.map((line) => line.id));
+  const standing = new Set(cash.standing.map((line) => line.id));
   const untied = new Set(cash.untied.map((line) => line.id));
   const cover = coverMap(lines, ledger.exits, ledger.passes);
   return [...lines]
@@ -360,6 +409,12 @@ export function accountHistory(ledger: Ledger): HistoryRow[] {
       }
       if (untied.has(line.id)) {
         return { id: line.id, date: line.date, amount: line.amount, title: "Call the bank", detail: `${name}. This debit has no account this book knows. It still left. Ask the bank to stop it or recall it.`, tone: "alert" as const };
+      }
+      if (beside.has(line.id)) {
+        return { id: line.id, date: line.date, amount: line.amount, title: "Call the bank", detail: `${name}. The amount fits a bill. The reference is not that bill. Ask the bank which payment this was.`, tone: "alert" as const };
+      }
+      if (standing.has(line.id)) {
+        return { id: line.id, date: line.date, amount: line.amount, title: "Named, not this door", detail: `${name}. This matches a payment you named. It did not pass this book.`, tone: "mute" as const };
       }
       if (line.direction === "open") {
         return { id: line.id, date: line.date, amount: line.amount, title: "Call the bank", detail: `${name}. The statement does not say whether this left. Ask the bank which it was.`, tone: "alert" as const };
@@ -450,6 +505,7 @@ export function weeklyLines(ledger: Ledger, company: string): string[] {
     ...cashLines(ledger),
     `Confirmed extra against a proven unit price: ${nairaFull(above)}. A larger total with no quantity is not included.`,
     threats.length === 0 ? "No open hard stop." : `Top threats: ${threats.map((row) => `${row.id} ${row.title}`).join("; ")}.`,
+    ...growthLines(ledger),
     ledger.frozen ? "Lockdown is on." : "Lockdown is off.",
     "This page is the book on this device. It works with no signal. It does not move money.",
   ];
@@ -465,6 +521,7 @@ function cashLines(ledger: Ledger): string[] {
     `Left with no account this book knows: ${nairaFull(cash.untiedNaira)}.`,
     `Left and not tied to one bill: ${nairaFull(cash.unresolvedNaira)}.`,
     `A line that does not say whether it left: ${nairaFull(cash.openNaira)}.`,
+    `The amount fits a bill, and the reference is not that bill: ${nairaFull(cash.besideNaira)}.`,
     `Left although this book had not released it: ${nairaFull(cash.leftAfterNoNaira)}.`,
     `Released here and seen on the statement: ${nairaFull(cash.seenNaira)}.`,
     `Released here and not on the statement yet: ${nairaFull(cash.releasedNotSeenNaira)}. This is not yet a loss. It is not proof the money is still there.`,

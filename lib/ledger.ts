@@ -3,7 +3,7 @@ export type Role = "chairman" | "finance" | "procurement" | "site" | "witness" |
 import { BRAND } from "./brand";
 import { accountFits, billMoney, keepAnswer, keepExit, keepPass, makeExit, makePass, orderFlag, outsideLines, PAY_CURRENCIES, payCurrency, payFilePain, referenceFits, sealFor, statementCoversBill, cleanBankLines, cleanOrders, reflect, type BankAnswer, type BankLine, type Exit, type OrderLine, type Pass, type PayCurrency, type PayInstruction } from "./bank";
 import { priceCreep, registerNote, sameLegalName, unitLeak, type WorldHit } from "./world";
-export type Severity = "hard" | "proof";
+export type Severity = "hard" | "proof" | "note";
 
 export type Flag = {
   code: string;
@@ -102,16 +102,47 @@ export type Ledger = {
   currency?: PayCurrency;
   issued?: IssuedFile;
   seals?: Partial<Record<PayCurrency, IssuedFile>>;
+  /** Each way money can leave without this file. Shut or left open on purpose. */
+  ways?: Partial<Record<Way, "shut" | "open">>;
+  standing?: StandingOrder[];
+  /** The reference the bank wrote back. Not proof the account obeys it. */
+  bankAck?: { ref: string; at: string };
+  /** The other seat marks the sealed file as handed to the bank. */
+  handRef?: string;
+  handCurrency?: PayCurrency;
   issue?: boolean;
   issueCurrency?: PayCurrency;
   deputySeal?: boolean;
+  /** When on, finance may release a clean bill under the line. A red bill still waits. Default off. */
+  pace?: boolean;
 };
 
 export type Plant = { id: string; name: string; account: string; bic?: string };
 export type Ceiling = { goods: string; unitNaira: number; currency?: PayCurrency };
 export type Ticket = { id: string; by: string };
 export type RegistryMark = { rc: string; at: string };
-export type IssuedFile = { at: string; ids: string[]; total: number; currency: PayCurrency };
+export type IssuedFile = { at: string; ids: string[]; total: number; currency: PayCurrency; by?: Role; hand?: { at: string; ref: string; by: Role } };
+export type Way = "app" | "branch" | "card" | "cheque";
+export type StandingOrder = { id: string; name: string; account: string; amount: number; currency?: PayCurrency };
+
+const WAYS: Way[] = ["app", "branch", "card", "cheque"];
+const WAY_NAME: Record<Way, string> = { app: "the bank app", branch: "a branch", card: "a card", cheque: "a cheque" };
+
+/** What is still unnamed. An open way is a fact, not a freeze: the owner already said it stays. */
+export function doorGap(ledger: Ledger): string | null {
+  const ways = ledger.ways ?? {};
+  const missing = WAYS.filter((way) => ways[way] !== "shut" && ways[way] !== "open");
+  if (missing.length) return "The bank app, a branch, a card, and a cheque are not named. Each can still pay.";
+  return null;
+}
+
+/** Ways the owner left open on purpose. Naming them does not close them. */
+export function doorsLeftOpen(ledger: Ledger): string | null {
+  const ways = ledger.ways ?? {};
+  const open = WAYS.filter((way) => ways[way] === "open");
+  if (!open.length) return null;
+  return `${open.map((way) => WAY_NAME[way]).join(", ")} can still pay without this file.`;
+}
 
 export const LINES = [20_000_000, 50_000_000, 100_000_000] as const;
 export const SAMPLE_GONE = 10_400_000_000;
@@ -1504,11 +1535,14 @@ export function liveFlags(p: Payment, ledger: Ledger): Flag[] {
   }
   const order = orderFlag(p, ledger.orders, vendor.accountNumber);
   if (order) flags.push(order);
+  const standing = ledger.pace === true;
   flags.push({
     code: "arrival",
-    severity: "hard",
-    title: "Typed numbers are not the goods",
-    detail: "The invoice, the price, the quantity, and any gate count were typed by people at this company. Marking the bill as not arriving does not change that. Two people agreeing does not show the goods are there. Only the owner can release this, and the note is kept.",
+    severity: standing ? "note" : "hard",
+    title: standing ? "The truck was not seen" : "Typed numbers are not the goods",
+    detail: standing
+      ? "Pace is on. Two matching counts are not the goods. Finance may release this under the line when nothing else is red. A second fast match, a different count, a price jump, a family name, or a register that did not answer still waits for the owner."
+      : "The invoice, the price, the quantity, and any gate count were typed by people at this company. Marking the bill as not arriving does not change that. Two people agreeing does not show the goods are there. Only the owner can release this, and the note is kept.",
   });
   const signed = ledger.vendorOk?.[vendor.id];
   if (!signed?.family || !signed.papers || !signed.invoice || !signed.account) {
@@ -1661,11 +1695,13 @@ export function liveFlags(p: Payment, ledger: Ledger): Flag[] {
     if (!ticket || ticket.by === p.requestedBy || reused) {
       flags.push({
         code: "yard",
-        severity: "hard",
-        title: "No gate ticket",
-        detail: reused
-          ? "This gate ticket is already on another bill."
-          : "Two people can count and still agree on goods that are not there. File the weighbridge or gate ticket. The counter types a number this screen does not show them.",
+        severity: standing ? "note" : "hard",
+        title: standing ? "No gate ticket, and pace is on" : "No gate ticket",
+        detail: standing
+          ? "There is no weighbridge or gate ticket from someone else. Pace lets finance release this under the line. This book did not see the goods."
+          : reused
+            ? "This gate ticket is already on another bill."
+            : "Two people can count and still agree on goods that are not there. File the weighbridge or gate ticket. The counter types a number this screen does not show them.",
       });
     }
   }
@@ -2101,6 +2137,7 @@ export function seatChange(prev: Ledger, next: Ledger, role: Role): string | nul
     if (!sameJson(next.plants, prev.plants) || !sameJson(next.ceilings, prev.ceilings) || !sameJson(next.registry, prev.registry)) return ownerOnly(role);
     if ((next.currency ?? "NGN") !== (prev.currency ?? "NGN") || !sameJson(next.issued, prev.issued)) return ownerOnly(role);
     if (Boolean(next.deputySeal) !== Boolean(prev.deputySeal)) return ownerOnly(role);
+    if (Boolean(next.pace) !== Boolean(prev.pace)) return ownerOnly(role);
     if (!sameJson(next.bankList, prev.bankList) || !sameJson(next.vendorOk, prev.vendorOk)) return ownerOnly(role);
     if (!sameJson(next.related, prev.related) || Boolean(next.relatedSet) !== Boolean(prev.relatedSet)) return ownerOnly(role);
     if (!sameJson(next.goods, prev.goods) || !sameJson(next.witness, prev.witness)) return ownerOnly(role);
@@ -2568,6 +2605,17 @@ export function authorChange(prev: Ledger, next: Ledger, role: Role, today: stri
       "ok",
     );
   }
+  if (Boolean(sent.pace) !== Boolean(prev.pace)) {
+    out = { ...out, pace: Boolean(sent.pace) };
+    note(
+      "pace",
+      "Chairman",
+      out.pace
+        ? "Pace is on. Finance may release a clean bill under the line. A red bill still waits. The truck was still not seen."
+        : "Pace is off. Every live bill waits for the owner, including a clean one.",
+      "ok",
+    );
+  }
   if (role === "chairman") {
     const gated = applyOwnerGates(out, sent, today, note);
     if ("error" in gated) return gated;
@@ -2810,6 +2858,7 @@ export function loadLedger(raw: string | null): Ledger {
       ...(Array.isArray(parsed.passes) ? { passes: parsed.passes.map((item) => keepPass(item)).filter((item): item is Pass => item !== null).slice(0, 200) } : {}),
       ...(parsed.answers && typeof parsed.answers === "object" ? { answers: keepAnswers(parsed.answers) } : {}),
       deputySeal: parsed.deputySeal === true,
+      pace: parsed.pace === true,
       ...(typeof parsed.currency === "string" && (PAY_CURRENCIES as readonly string[]).includes(parsed.currency) ? { currency: parsed.currency as PayCurrency } : {}),
       ...(parsed.issued && Array.isArray(parsed.issued.ids) && typeof parsed.issued.total === "number" && typeof parsed.issued.at === "string" && (PAY_CURRENCIES as readonly string[]).includes(parsed.issued.currency) ? { issued: { at: parsed.issued.at, ids: parsed.issued.ids.filter((id) => typeof id === "string"), total: parsed.issued.total, currency: parsed.issued.currency } } : {}),
       ...(keptSeals(parsed.seals) ? { seals: keptSeals(parsed.seals) } : {}),

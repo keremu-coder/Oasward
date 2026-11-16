@@ -45,6 +45,16 @@ export type CashPicture = {
   /** A line that does not say whether the money left. */
   openNaira: number;
   openCount: number;
+  /** A debit of the same amount whose reference is not the bill number. */
+  besideNaira: number;
+  besideCount: number;
+  beside: BankLine[];
+  /** A debit that matches a standing order the owner named. It did not pass this door. */
+  standingNaira: number;
+  standingCount: number;
+  standing: BankLine[];
+  /** Matches on amount and account where the bill number was not on the line. */
+  looseCount: number;
   /** True only when every line has a balance and each one follows the line before it. */
   proved: boolean;
   matches: BankMatch[];
@@ -528,6 +538,13 @@ function emptyPicture(): CashPicture {
     unresolvedCount: 0,
     openNaira: 0,
     openCount: 0,
+    besideNaira: 0,
+    besideCount: 0,
+    beside: [],
+    standingNaira: 0,
+    standingCount: 0,
+    standing: [],
+    looseCount: 0,
     proved: false,
     matches: [],
     unseen: [],
@@ -548,6 +565,7 @@ export function reflect(
   payments: Payment[],
   vendors: Vendor[],
   decided: { released: Record<string, unknown>; rejected: Record<string, unknown>; currency?: string },
+  standing: { account: string; amount: number; currency?: string }[] = [],
 ): CashPicture {
   if (!lines || lines.length === 0) return emptyPicture();
   const picture = emptyPicture();
@@ -577,6 +595,13 @@ export function reflect(
   for (const item of outs) {
     const same = payments.filter((payment) => payment.amount === item.line.amount && vendorAccount(vendors, payment.vendorId) === item.account && billMoney(payment, book) === lineMoney(item.line));
     if (same.length === 0) {
+      const named = standing.filter((row) => accountKey(row.account) === item.account && row.amount === item.line.amount && payCurrency(row.currency) === lineMoney(item.line));
+      if (named.length === 1) {
+        picture.standing.push(item.line);
+        picture.standingNaira += item.line.amount;
+        picture.standingCount += 1;
+        continue;
+      }
       picture.unseen.push(item.line);
       picture.leftWithoutBookNaira += item.line.amount;
       picture.leftWithoutBookCount += 1;
@@ -613,6 +638,14 @@ export function reflect(
       continue;
     }
     const bill = bills[0];
+    const hay = `${item.line.reference}\n${item.line.narration}`.toUpperCase();
+    if (item.line.reference.trim().length >= 4 && !hay.includes(bill.id.toUpperCase())) {
+      picture.beside.push(item.line);
+      picture.besideNaira += item.line.amount;
+      picture.besideCount += 1;
+      continue;
+    }
+    if (!hay.includes(bill.id.toUpperCase())) picture.looseCount += 1;
     matchedBills.add(bill.id);
     const match = { lineId: item.line.id, billId: bill.id };
     picture.matches.push(match);

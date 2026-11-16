@@ -14,6 +14,7 @@ import {
   todayCards,
   threeWay,
   weeklyLines,
+  growthLine,
 } from "./centre";
 import { initialLedger, shelfFromDates, supplierChecks, vendorById, type Audit, type Vendor } from "./ledger";
 
@@ -126,7 +127,11 @@ test("the week can be read aloud and does not claim the bank was stopped", () =>
   const lines = weeklyLines(initialLedger(), "Bonny Reach Energy");
   assert.match(lines.join(" "), /Bonny Reach Energy/);
   assert.match(lines.join(" "), /does not move money/);
+  assert.match(lines.join(" "), /No bank has agreed/);
   assert.equal(/fraud is gone|balance is safe/.test(lines.join(" ")), false);
+  const owner = growthLine({ ...initialLedger(), role: "chairman" });
+  assert.match(owner, /clean bill/);
+  assert.equal(/cannot lose|fraud is gone/.test(owner), false);
 });
 
 test("tamper check tells an unsealed book from a broken one", () => {

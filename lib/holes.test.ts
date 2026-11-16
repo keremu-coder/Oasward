@@ -9,6 +9,7 @@ import {
   releaseBlock,
   supplierChecks,
   useCompanyBooks,
+  authorChange,
   type Ledger,
   type Payment,
   type Vendor,
@@ -84,6 +85,7 @@ test("a live bill is shut on every open hole, and it opens when each fact is fil
       witness: { c: "WR-1000" },
       tickets: { c: { id: "WB-100", by: "Bola Ade" } },
       registry: { "co-1": { rc: "RC100200", at: "2026-11-15" } },
+      ways: { app: "shut", branch: "shut", card: "shut", cheque: "shut" },
     };
     const confirmed: Vendor = {
       ...vendor,
@@ -136,9 +138,24 @@ test("a live bill is shut on every open hole, and it opens when each fact is fil
       bankLines: [{ id: "bnk-1", seq: 0, date: "2026-11-15", amount: 1, direction: "in", account: "0123456789", narration: "", reference: "" }],
     });
     assert.deepEqual(named.map((flag) => flag.code), ["arrival"]);
+    const paced = liveFlags(bare, { ...closedLedger, pace: true });
+    assert.equal(paced.find((flag) => flag.code === "arrival")?.severity, "note");
+    assert.equal(releaseBlock(bare, { ...closedLedger, pace: true, role: "finance" }), null);
+    const redPace = liveFlags(bare, { ...closedLedger, pace: true, vendorOk: {} });
+    assert.equal(redPace.find((flag) => flag.code === "signed")?.severity, "hard");
+    assert.match(releaseBlock(bare, { ...closedLedger, pace: true, vendorOk: {}, role: "finance" }) ?? "", /Hard stop/);
   } finally {
     useCompanyBooks([], [], false);
   }
+});
+
+test("only the owner turns pace on, and a way left open is not a freeze", () => {
+  const prev = { ...initialLedger(), role: "chairman" as const };
+  const on = authorChange(prev, { ...prev, pace: true }, "chairman", "2026-11-16");
+  assert.equal("ok" in on && on.ok.pace, true);
+  assert.match("ok" in on ? on.ok.audit[0].text : "", /Pace is on/);
+  const blocked = authorChange({ ...("ok" in on ? on.ok : prev), role: "finance" }, { ...("ok" in on ? on.ok : prev), role: "finance", pace: false }, "finance", "2026-11-16");
+  assert.equal("error" in blocked, true);
 });
 
 test("a count that copies the invoice is caught, and the first fast match is not a story", () => {

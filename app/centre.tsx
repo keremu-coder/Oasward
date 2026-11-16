@@ -80,6 +80,7 @@ export function Centre({
   onFreeze,
   onChange,
   onOpened,
+  opened,
 }: {
   ledger: Ledger;
   offline: boolean;
@@ -88,9 +89,10 @@ export function Centre({
   onFreeze: (on: boolean) => void;
   onChange: (next: Ledger, message: string) => void;
   onOpened?: (data: { ledger?: Ledger; company?: { name: string; seats?: Record<string, string>; vendors?: Vendor[]; payments?: { id: string }[]; live?: boolean } }) => void;
+  opened?: { today?: boolean; panel?: Panel };
 }) {
-  const [panel, setPanel] = useState<Panel>("command");
-  const [today, setToday] = useState(true);
+  const [panel, setPanel] = useState<Panel>(opened?.panel ?? "command");
+  const [today, setToday] = useState(opened?.today !== false);
   const [mail, setMail] = useState("");
   const [sms, setSms] = useState("");
   const [six, setSix] = useState("");

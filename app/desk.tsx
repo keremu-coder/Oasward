@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, 
 import { BRAND } from "@/lib/brand";
 import { within } from "@/lib/within";
 import { LegalLinks } from "./legal";
-import dynamic from "next/dynamic";
+import { BankPanel, Centre } from "./centre";
 import {
   DEPARTMENTS,
   HISTORY,
@@ -57,9 +57,6 @@ import {
 import { BILLING, CUSTOMERS, MOVES, NOT_A_CUT, PROMISE, SCALE, VOLUME, offerLine, type Billing, type Customer, type Volume } from "@/lib/offer";
 import { validPin } from "@/lib/devicelock";
 import { clearYard, deviceState, hasUnsent, isUnlocked, loadYard, lockYard, saveYard, setPin, syncOutbox, unlock, type CompanyDraft, type SyncOutcome, type YardCompany } from "@/lib/yard";
-
-const Centre = dynamic(() => import("./centre").then((mod) => mod.Centre));
-const BankPanel = dynamic(() => import("./centre").then((mod) => mod.BankPanel));
 
 const DOOR_NAMES = [
   { id: "owner", name: "The owner", hasCode: true },
@@ -1936,7 +1933,7 @@ function matches(payment: Payment, ledger: Ledger, filter: Filter): boolean {
   return status === "released" || status === "rejected";
 }
 
-function OwnerLocks({
+export function OwnerLocks({
   ledger,
   vendorId,
   sentence,
@@ -2001,7 +1998,7 @@ function OwnerLocks({
   );
 }
 
-function TodayView({
+export function TodayView({
   ledger,
   onOpen,
   onIndustry,
@@ -2065,7 +2062,7 @@ function TodayView({
   );
 }
 
-function DepartmentsView({ ledger, onOpen }: { ledger: Ledger; onOpen: (id: string) => void }) {
+export function DepartmentsView({ ledger, onOpen }: { ledger: Ledger; onOpen: (id: string) => void }) {
   const [dept, setDept] = useState<Department | "All">("All");
   const rows = listedPayments().filter((payment) => {
     const status = statusOf(payment, ledger);
@@ -2099,7 +2096,7 @@ function DepartmentsView({ ledger, onOpen }: { ledger: Ledger; onOpen: (id: stri
   );
 }
 
-function DeskView({
+export function DeskView({
   ledger,
   hard,
   ready,
@@ -2223,7 +2220,7 @@ function DeskView({
   );
 }
 
-function HoldCard({
+export function HoldCard({
   payment,
   ledger,
   open,
@@ -2375,7 +2372,7 @@ function HoldCard({
   );
 }
 
-function ChannelView({ ledger }: { ledger: Ledger }) {
+export function ChannelView({ ledger }: { ledger: Ledger }) {
   const rows = listedPayments().filter((payment) => {
     const status = statusOf(payment, ledger);
     return status !== "released" && status !== "rejected";
@@ -2418,7 +2415,11 @@ function ChannelView({ ledger }: { ledger: Ledger }) {
   );
 }
 
-function VendorList({ ledger }: { ledger: Ledger }) {
+export function VendorList({ ledger }: { ledger: Ledger }) {
+  const vendors = listedVendors();
+  if (vendors.length === 0) {
+    return <p className="muted">No supplier is on this book yet. A bill files one when it is saved.</p>;
+  }
   return (
     <div className="vendors">
       {listedVendors().map((vendor) => {
@@ -2449,7 +2450,7 @@ function VendorList({ ledger }: { ledger: Ledger }) {
   );
 }
 
-function OfferView({
+export function OfferView({
   buyer,
   sites,
   companies,
@@ -2540,7 +2541,7 @@ function OfferView({
   );
 }
 
-function RecordView({
+export function RecordView({
   ledger,
   note,
   people,

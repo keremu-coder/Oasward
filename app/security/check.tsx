@@ -5,6 +5,21 @@ import { useState } from "react";
 export function CheckCertificate() {
   const [text, setText] = useState("");
   const [result, setResult] = useState<string | null>(null);
+  async function issue() {
+    setResult(null);
+    try {
+      const res = await fetch("/api/certificate");
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setResult(data.error ?? "The certificate was not signed.");
+        return;
+      }
+      setText(data.text ?? "");
+      setResult("Signed. A changed line will not pass the check below.");
+    } catch {
+      setResult("The certificate was not signed.");
+    }
+  }
   async function check() {
     setResult(null);
     try {
@@ -21,8 +36,11 @@ export function CheckCertificate() {
   }
   return (
     <div className="actions">
-      <textarea value={text} onChange={(event) => setText(event.target.value)} placeholder="Paste a certificate" aria-label="Certificate to check" />
-      <button type="button" className="primary" onClick={() => void check()}>
+      <button type="button" className="primary" onClick={() => void issue()}>
+        Issue the certificate
+      </button>
+      <textarea value={text} onChange={(event) => setText(event.target.value)} placeholder="The certificate appears here. Paste one to check it." aria-label="Security certificate" />
+      <button type="button" onClick={() => void check()} disabled={text.length < 40}>
         Check this certificate
       </button>
       {result ? <p className="notice">{result}</p> : null}

@@ -24,7 +24,7 @@ export default function Security() {
       <p className="mark">{BRAND}</p>
       <Link href="/" className="back">Back to the book</Link>
       <h1>Security certificate</h1>
-      <p>The owner issues a certificate from the book. It names the company, the time, and whether every line of the history matches the one before it. This server signs it.</p>
+      <p>Sign in as the owner, then issue the certificate on this page. It names the company, the time, and whether every line of the history matches the one before it. This server signs it.</p>
       <p>Match the public key on the certificate with the key below. Then check the signature. If either one fails, the paper was changed, or it was not signed here.</p>
       {key ? <p className="notice" style={{ wordBreak: "break-all" }}>{key}</p> : <p className="notice">{missing}</p>}
       <CheckCertificate />

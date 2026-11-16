@@ -75,7 +75,7 @@ test("the owner can add people past the seven chairs, and a removed sign-in stop
   const gateIn = await giveCode(owner, gate.person.id, "bola-17");
   assert.equal("ok" in gateIn, true);
   const counted = await beginSignIn(gate.person.id, "bola-17");
-  assert.equal("step" in counted && counted.step, "in");
+  assert.equal("step" in counted && counted.step, "setup");
 
   const token = await issueSeat(added.person.id);
   const seat = await liveSeat(token);

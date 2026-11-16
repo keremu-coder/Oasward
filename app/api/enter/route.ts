@@ -6,7 +6,7 @@ export async function GET(request: Request) {
   if (foreign) return foreign;
   const person = await liveSeat(readCookie(request));
   const asked = new URL(request.url).searchParams.get("company") || "home";
-  const door = await doorState(Boolean(person), person?.company || asked);
+  const door = await doorState(Boolean(person), person?.company || asked, person?.role === "chairman");
   const named = person ? door.people.find((item) => item.id === person.id) : null;
   return Response.json({ ...door, person: person && named ? { ...person, name: named.name } : person });
 }

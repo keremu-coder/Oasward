@@ -80,3 +80,31 @@ test("a gate seat is not given a bank account, and finance cannot open the compa
   assert.equal(response.status, 403);
 });
 
+test("a signed-in gate does not learn the other companies, and a bank code without the ticket is refused", async () => {
+  const { addCompany, doorState, issueSeat } = await import("./door.server");
+  const { bankTicketOk } = await import("./feed.server");
+  const added = await addCompany("Harbour Private Ltd");
+  assert.equal("ok" in added, true);
+  const gate = await doorState(true, "home", false);
+  assert.equal(JSON.stringify(gate).includes("Harbour"), false);
+  const owner = await doorState(true, "home", true);
+  assert.equal(JSON.stringify(owner).includes("Harbour"), true);
+  const { GET } = await import("../app/api/company/route");
+  const { GET: bankBack } = await import("../app/api/bank/back/route");
+  const token = await issueSeat("ibrahim");
+  const company = await GET(new Request("http://localhost/api/company", {
+    headers: { cookie: `mavren-seat=${encodeURIComponent(token)}` },
+  }));
+  const body = await company.json();
+  assert.equal(JSON.stringify(body).includes("Harbour"), false);
+  assert.equal(body.group?.openBy, undefined);
+  const ownerToken = await issueSeat("owner");
+  const stolen = await bankBack(new Request("https://evil.example/api/bank/back?code=abcdefghijklmnop&state=not-the-ticket-1", {
+    headers: { cookie: `mavren-seat=${encodeURIComponent(ownerToken)}` },
+  }));
+  assert.equal(stolen.status, 302);
+  assert.equal(stolen.headers.get("location"), "https://oasward.com/?bank=closed");
+  assert.equal(bankTicketOk("a".repeat(16), "b".repeat(16)), false);
+  assert.equal(bankTicketOk("a".repeat(16), "a".repeat(16)), true);
+});
+

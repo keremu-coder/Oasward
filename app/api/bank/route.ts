@@ -6,6 +6,11 @@ function originOf(_request: Request): string {
   return siteOrigin();
 }
 
+function bankCookie(state: string): string {
+  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+  return `mavren-bank=${encodeURIComponent(state)}; HttpOnly; Path=/; SameSite=Strict; Max-Age=600${secure}`;
+}
+
 export async function GET(request: Request) {
   const foreign = refuseCrossSite(request);
   if (foreign) return foreign;
@@ -44,5 +49,5 @@ export async function POST(request: Request) {
   if (!email.includes("@") || email.length > 80) return Response.json({ error: "Write the email the bank knows." }, { status: 400 });
   const opened = await startLink(originOf(request), "Owner", email, company);
   if ("error" in opened) return Response.json({ error: opened.error }, { status: 502 });
-  return Response.json({ url: opened.url });
+  return Response.json({ url: opened.url }, { headers: { "set-cookie": bankCookie(opened.state) } });
 }

@@ -10,7 +10,7 @@ import {
   verifyRegistrationResponse,
 } from "@simplewebauthn/server";
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simplewebauthn/server";
-import { authorChange, bindCompany, companyLedger, initialLedger, nowStamp, todayStamp, type Ledger, type Payment, type Role, type Vendor } from "./ledger";
+import { authorChange, bindCompany, companyLedger, initialLedger, nowStamp, todayStamp, useLiveNames, type Ledger, type Payment, type Role, type Vendor } from "./ledger";
 import { sealTrail, trailBroken } from "./chain";
 import { codeOk, codeProblem, hashSecretCode, isHashed } from "./codehash";
 import { exclusive } from "./exclusive";
@@ -31,6 +31,7 @@ const KEYS = path.join(process.cwd(), "data", "keys.json");
 const STRIKES = path.join(process.cwd(), "data", "strikes.json");
 const GENS = path.join(process.cwd(), "data", "gens.json");
 const COMPANY = path.join(process.cwd(), "data", "company.json");
+const PEOPLE = path.join(process.cwd(), "data", "people.json");
 const GROUP = path.join(process.cwd(), "data", "group.json");
 const DATA_KEY = process.env.MAVREN_DATA_KEY_FILE || path.join(process.cwd(), ".mavren-key");
 const SESSION_FILE = path.join(process.cwd(), ".mavren-session");
@@ -71,6 +72,81 @@ export const DOOR: { id: string; name: string; role: Role }[] = [
   { id: "witness", name: "A witness", role: "witness" },
 ];
 
+/** People the owner adds. The seven chairs stay. These take the same roles, and none of them is a second owner. */
+const EXTRA_ROLES: Role[] = ["finance", "procurement", "site", "counter", "witness"];
+const EXTRA_ID = /^s[a-f0-9]{8}$/;
+const ROLE_LINE: Record<Role, string> = {
+  chairman: "owner",
+  finance: "finance",
+  procurement: "procurement",
+  site: "site",
+  counter: "gate counter",
+  witness: "witness",
+};
+
+export type DoorPerson = { id: string; name: string; role: Role };
+
+function cleanExtra(value: unknown): DoorPerson | null {
+  if (!value || typeof value !== "object") return null;
+  const raw = value as { id?: unknown; name?: unknown; role?: unknown };
+  if (typeof raw.id !== "string" || !EXTRA_ID.test(raw.id)) return null;
+  if (typeof raw.name !== "string") return null;
+  const name = raw.name.replace(/[\r\n]+/g, " ").trim().slice(0, 60);
+  if (name.length < 2) return null;
+  if (typeof raw.role !== "string" || !EXTRA_ROLES.includes(raw.role as Role)) return null;
+  return { id: raw.id, name, role: raw.role as Role };
+}
+
+async function readExtras(): Promise<DoorPerson[]> {
+  const raw = await readSealed<unknown>(PEOPLE, []);
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const extras: DoorPerson[] = [];
+  for (const item of raw) {
+    const person = cleanExtra(item);
+    if (!person || seen.has(person.id)) continue;
+    seen.add(person.id);
+    extras.push(person);
+  }
+  return extras.slice(0, 2000);
+}
+
+async function doorList(): Promise<DoorPerson[]> {
+  return [...DOOR, ...(await readExtras())];
+}
+
+export async function doorPeople(): Promise<DoorPerson[]> {
+  return doorList();
+}
+
+async function personById(id: string): Promise<DoorPerson | null> {
+  return (await doorList()).find((item) => item.id === id) ?? null;
+}
+
+function hiddenLabel(person: DoorPerson, seen: Record<string, number>): string {
+  seen[person.role] = (seen[person.role] ?? 0) + 1;
+  if (DOOR.some((item) => item.id === person.id)) {
+    if (person.role === "chairman") return "The owner";
+    if (person.role === "finance") return "Finance";
+    if (person.role === "procurement") return "Procurement";
+    if (person.role === "site") return "Site";
+    if (person.role === "counter") return "Gate";
+    return "Witness";
+  }
+  const word = person.role === "counter" ? "Gate" : person.role === "finance" ? "Finance" : person.role === "procurement" ? "Procurement" : person.role === "site" ? "Site" : "Witness";
+  return `${word} ${seen[person.role]}`;
+}
+
+async function publicDoor(id: string): Promise<string> {
+  const seen: Record<string, number> = {};
+  let label = "";
+  for (const person of await doorList()) {
+    const next = hiddenLabel(person, seen);
+    if (person.id === id) label = next;
+  }
+  return label;
+}
+
 type Factor = { secret: string; backup: string[] };
 type Wait =
   | { id: string; exp: number; kind: "factor" }
@@ -80,7 +156,7 @@ type Wait =
   | { id: string; exp: number; kind: "recover"; challenge?: string };
 
 export async function signIn(id: string, code: string): Promise<{ id: string; name: string; role: Role } | null> {
-  const person = DOOR.find((item) => item.id === id);
+  const person = await personById(id);
   if (!person) return null;
   const codes = await readCodes();
   if (!codeOk(codes[id], code)) return null;
@@ -145,7 +221,7 @@ export function openSeal(token: string | null): { id: string; name: string; role
 export async function liveSeat(token: string | null): Promise<{ id: string; name: string; role: Role } | null> {
   const parsed = openBody<{ id: string; v?: number }>("seat", token);
   if (!parsed) return null;
-  const person = DOOR.find((item) => item.id === parsed.id);
+  const person = await personById(parsed.id);
   if (!person) return null;
   const gens = await readGens();
   if ((parsed.v ?? 0) !== (gens[parsed.id] ?? 0)) return null;
@@ -273,9 +349,9 @@ function asCompany(value: unknown): CompanyBook {
   const raw = value as Partial<CompanyBook>;
   const seats: Record<string, string> = {};
   if (raw.seats && typeof raw.seats === "object") {
-    for (const person of DOOR) {
-      const name = raw.seats[person.id];
-      if (typeof name === "string" && name.trim()) seats[person.id] = name.trim().slice(0, 60);
+    for (const [id, value] of Object.entries(raw.seats)) {
+      if (!DOOR.some((person) => person.id === id) && !EXTRA_ID.test(id)) continue;
+      if (typeof value === "string" && value.trim()) seats[id] = value.trim().slice(0, 60);
     }
   }
   return {
@@ -434,9 +510,9 @@ export async function openCompany(id: string, personId = "owner"): Promise<{ ok:
 export async function readCompany(forPerson?: string): Promise<CompanyBook> {
   const group = await readGroup();
   const open = forPerson ? (group.openBy[forPerson] ?? "home") : group.open;
-  if (open === "home") return readHomeCompany();
-  const packed = await readPacked(open);
-  return opened(packed.company);
+  const book = open === "home" ? await readHomeCompany() : opened((await readPacked(open)).company);
+  await paintExtras(book);
+  return book;
 }
 
 async function readHomeCompany(): Promise<CompanyBook> {
@@ -454,15 +530,26 @@ function opened(book: CompanyBook): CompanyBook {
   return book;
 }
 
+/** The seven chairs are named on the company. People added later count in the same rules, under the name on their chair. */
+async function paintExtras(book: CompanyBook): Promise<void> {
+  if (!book.live) return;
+  const extras = await readExtras();
+  if (!extras.length) return;
+  const nameOf = (person: DoorPerson) => (book.seats[person.id] || person.name).trim();
+  useLiveNames(
+    [book.seats.amaka, book.seats.chinedu, book.seats.tunde, ...extras.filter((person) => person.role === "finance" || person.role === "procurement" || person.role === "site").map(nameOf)].filter(
+      (name): name is string => Boolean(name && name.trim()),
+    ),
+    [book.seats.ibrahim, book.seats.fatima, ...extras.filter((person) => person.role === "counter").map(nameOf)].filter((name): name is string => Boolean(name && name.trim())),
+  );
+}
+
 export async function writeCompany(book: CompanyBook): Promise<void> {
   const group = await readGroup();
-  if (group.open === "home") {
-    await writeSealed(COMPANY, book);
-    bindCompany(book);
-    return;
-  }
-  await savePacked(group.open, { company: book });
+  if (group.open === "home") await writeSealed(COMPANY, book);
+  else await savePacked(group.open, { company: book });
   bindCompany(book);
+  await paintExtras(book);
 }
 
 /** Strict (default): the device must check a face or fingerprint. Set MAVREN_DEVICE_CHECK=relaxed for older phones that cannot. */
@@ -473,12 +560,17 @@ function strictDevice(): boolean {
 export async function doorState(signedIn = false) {
   const codes = await readCodes();
   const company = signedIn ? await readCompany() : null;
-  const people = DOOR.map((person) => ({
-    id: person.id,
-    name: signedIn ? company?.seats[person.id] || person.name : person.role === "chairman" ? "The owner" : person.role === "finance" ? "Finance" : person.role === "procurement" ? "Procurement" : person.role === "site" ? "Site" : person.role === "counter" ? "Gate" : "Witness",
-    hasCode: signedIn ? Boolean(codes[person.id]) : true,
-    role: person.role,
-  }));
+  const seen: Record<string, number> = {};
+  const people = (await doorList()).map((person) => {
+    const added = !DOOR.some((item) => item.id === person.id);
+    return {
+      id: person.id,
+      name: signedIn ? company?.seats[person.id] || person.name : hiddenLabel(person, seen),
+      hasCode: signedIn ? Boolean(codes[person.id]) : !added || Boolean(codes[person.id]),
+      role: person.role,
+      added,
+    };
+  });
   return {
     people,
     needsOwnerCode: !codes.owner,
@@ -532,7 +624,7 @@ export function beginSignIn(id: string, code: string, source = "here"): Promise<
 }
 
 async function beginSignInNow(id: string, code: string, source: string): Promise<Begun> {
-  const known = DOOR.some((item) => item.id === id);
+  const known = Boolean(await personById(id));
   if (known) {
     const left = await lockedFor("code", id, source);
     if (left > 0) return { error: tooMany(left), locked: true };
@@ -589,13 +681,80 @@ async function claimOwnerNow(code: string, setupKey: string): Promise<{ error: s
 export async function giveCode(request: Request, id: string, code: string): Promise<{ error: string } | { ok: true }> {
   const person = await liveSeat(readCookie(request));
   if (!person || person.role !== "chairman") return { error: "Only the owner can give a code." };
-  const target = DOOR.find((item) => item.id === id);
+  const target = await personById(id);
   if (!target) return { error: "That person is not on the door." };
   const weak = codeProblem(id === "owner" ? "owner" : "other", code);
   if (weak) return { error: weak };
   await saveCode(id, code.trim());
   await bumpGen(id);
   await recordInAudit(`A new code was set for ${target.name}.`);
+  return { ok: true };
+}
+
+export async function addSeat(request: Request, name: string, role: string): Promise<{ error: string } | { ok: true; person: DoorPerson; door: string }> {
+  const actor = await liveSeat(readCookie(request));
+  if (!actor || actor.role !== "chairman") return { error: "Only the owner can add a person." };
+  const cleanName = name.replace(/[\r\n]+/g, " ").trim().slice(0, 60);
+  if (cleanName.length < 2) return { error: "Write the person's name." };
+  if (!EXTRA_ROLES.includes(role as Role)) return { error: "There is one owner. This person takes finance, procurement, site, the gate, or witness." };
+  const made = await exclusive("people", async (): Promise<{ error: string } | { ok: true; person: DoorPerson }> => {
+    const extras = await readExtras();
+    if (extras.length >= 2000) return { error: "This install holds 2000 people. Another one was not added." };
+    const company = await readCompany();
+    const want = cleanName.toLowerCase();
+    const taken = [...DOOR, ...extras].some((person) => (company.seats[person.id] || person.name).trim().toLowerCase() === want);
+    if (taken) return { error: "That name is already on a chair. One person does not hold two keys." };
+    const person: DoorPerson = { id: `s${randomBytes(4).toString("hex")}`, name: cleanName, role: role as Role };
+    await writeSealed(PEOPLE, [...extras, person]);
+    return { ok: true, person };
+  });
+  if ("error" in made) return made;
+  await recordInAudit(`${made.person.name} was added as ${ROLE_LINE[made.person.role]}.`);
+  return { ok: true, person: made.person, door: await publicDoor(made.person.id) };
+}
+
+export async function dropSeat(request: Request, id: string): Promise<{ error: string } | { ok: true }> {
+  const actor = await liveSeat(readCookie(request));
+  if (!actor || actor.role !== "chairman") return { error: "Only the owner can remove a person." };
+  if (DOOR.some((item) => item.id === id)) return { error: "That chair opened with the company. Change the code, or add another person." };
+  const target = (await readExtras()).find((item) => item.id === id);
+  if (!target) return { error: "That person is not on the door." };
+  await exclusive("people", async () => {
+    const extras = (await readExtras()).filter((item) => item.id !== id);
+    await writeSealed(PEOPLE, extras);
+  });
+  await exclusive(`erase:${id}`, async () => {
+    const codes = await readCodes();
+    if (codes[id]) {
+      delete codes[id];
+      await writeCodes(codes);
+    }
+    const factors = await readFactors();
+    if (factors[id]) {
+      delete factors[id];
+      await writeFactors(factors);
+    }
+    const keys = await readKeys();
+    const left = keys.filter((key) => key.person !== id);
+    if (left.length !== keys.length) await writeKeys(left);
+    const strikes = await readSealed<StrikeBook>(STRIKES, {});
+    let changed = false;
+    for (const key of Object.keys(strikes)) {
+      if (key.split(":")[1] === id) {
+        delete strikes[key];
+        changed = true;
+      }
+    }
+    if (changed) await writeSealed(STRIKES, strikes);
+    await bumpGen(id);
+    const company = await readCompany();
+    if (company.seats[id]) {
+      const seats = { ...company.seats };
+      delete seats[id];
+      await writeCompany({ ...company, seats });
+    }
+  });
+  await recordInAudit(`${target.name} was taken off the door. The old sign-in no longer opens.`);
   return { ok: true };
 }
 
@@ -692,7 +851,7 @@ export async function finishSignIn(
 ): Promise<{ error: string; locked?: boolean } | { person: { id: string; name: string; role: Role }; cookies: string[] } | { step: "face" | "face-setup"; cookies: string[] }> {
   const wait = openBody<Wait>("wait", token);
   if (!wait || (wait.kind !== "setup" && wait.kind !== "factor")) return { error: "Enter your code again, then the six numbers." };
-  const person = personFrom(wait.id);
+  const person = await personById(wait.id);
   if (!person) return { error: "That person is not on the door." };
   if (wait.kind === "setup") {
     const refused = await exclusive("factors", async (): Promise<{ error: string; locked?: boolean } | null> => {

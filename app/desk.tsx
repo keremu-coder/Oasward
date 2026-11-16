@@ -4,8 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, 
 import { BRAND } from "@/lib/brand";
 import { within } from "@/lib/within";
 import { LegalLinks } from "./legal";
-import { Centre, BankPanel } from "./centre";
-import { startAuthentication, startRegistration } from "@simplewebauthn/browser";
+import dynamic from "next/dynamic";
 import {
   DEPARTMENTS,
   HISTORY,
@@ -59,6 +58,19 @@ import { BILLING, CUSTOMERS, MOVES, NOT_A_CUT, PROMISE, SCALE, VOLUME, offerLine
 import { validPin } from "@/lib/devicelock";
 import { clearYard, deviceState, hasUnsent, isUnlocked, loadYard, lockYard, saveYard, setPin, syncOutbox, unlock, type CompanyDraft, type SyncOutcome, type YardCompany } from "@/lib/yard";
 
+const Centre = dynamic(() => import("./centre").then((mod) => mod.Centre));
+const BankPanel = dynamic(() => import("./centre").then((mod) => mod.BankPanel));
+
+const DOOR_NAMES = [
+  { id: "owner", name: "The owner", hasCode: true },
+  { id: "amaka", name: "Finance", hasCode: true },
+  { id: "chinedu", name: "Procurement", hasCode: true },
+  { id: "tunde", name: "Site", hasCode: true },
+  { id: "ibrahim", name: "Gate counter", hasCode: true },
+  { id: "fatima", name: "Second counter", hasCode: true },
+  { id: "witness", name: "A witness", hasCode: true },
+];
+
 type View = "centre" | "today" | "departments" | "desk" | "channel" | "holds" | "vendors" | "record" | "offer" | "yard" | "bank";
 type Filter = "open" | "hard" | "proof" | "owner" | "ready" | "decided";
 
@@ -81,7 +93,7 @@ function PasswordInput(props: InputHTMLAttributes<HTMLInputElement>) {
 export default function Desk() {
   const [ledger, setLedger] = useState<Ledger | null>(null);
   const [person, setPerson] = useState<{ id: string; name: string; role?: string } | null>(null);
-  const [people, setPeople] = useState<{ id: string; name: string; hasCode?: boolean; role?: string }[]>([]);
+  const [people, setPeople] = useState<{ id: string; name: string; hasCode?: boolean; role?: string }[]>(DOOR_NAMES);
   const [needsOwnerCode, setNeedsOwnerCode] = useState(false);
   const [intro, setIntro] = useState(true);
   const claiming = useRef(false);
@@ -98,7 +110,7 @@ export default function Desk() {
   const [house, setHouse] = useState(true);
   const [spare, setSpare] = useState("");
   const [nextCode, setNextCode] = useState("");
-  const [ready, setReady] = useState(false);
+  const [ready, setReady] = useState(true);
   const [pinReady, setPinReady] = useState(false);
   const [locked, setLocked] = useState(false);
   const [pin, setPinText] = useState("");
@@ -163,13 +175,20 @@ export default function Desk() {
 
   useEffect(() => {
     void (async () => {
-      // A sealed copy on this device has to be opened with its PIN before anything else happens.
       if ((await deviceState()) === "locked") {
         setLocked(true);
-        setReady(true);
         return;
       }
-      await openDesk();
+      const saved = await loadYard();
+      if (saved?.ledger && saved.person) {
+        rememberCompany(saved.company);
+        if (saved.people?.length) setPeople(saved.people);
+        setPerson(saved.person);
+        setLedger(saved.ledger);
+        setOffline(typeof navigator !== "undefined" && !navigator.onLine);
+        setView(saved.person.role === "chairman" ? "centre" : saved.person.role === "witness" ? "record" : "holds");
+      }
+      void openDesk();
     })();
   }, []);
 
@@ -185,7 +204,6 @@ export default function Desk() {
     setPinText("");
     setLocked(false);
     setPinReady(true);
-    setReady(false);
     await openDesk();
   }
 
@@ -196,7 +214,6 @@ export default function Desk() {
     setPinMessage(null);
     setLocked(false);
     setPinReady(false);
-    setReady(false);
     await openDesk();
   }
 
@@ -375,14 +392,16 @@ export default function Desk() {
       const saved = await loadYard();
       if (saved?.ledger && saved.person) {
         rememberCompany(saved.company);
-        setPeople(saved.people ?? []);
+        if (saved.people?.length) setPeople(saved.people);
         setPerson(saved.person);
         setLedger(saved.ledger);
         setOffline(true);
         setNotice("No internet. This yard is using the copy saved on this device. It will sync when the signal is back.");
         setView(saved.person.role === "chairman" ? "today" : saved.person.role === "witness" ? "record" : "holds");
-      } else {
+      } else if (people.length === 0) {
         setNotice(`Open ${BRAND} once while you have signal. After that this yard works with no internet.`);
+      } else {
+        setNotice("The signal is slow. The form is here. It will send when the signal answers.");
       }
       setReady(true);
     }
@@ -768,65 +787,86 @@ export default function Desk() {
 
   async function enter(event: FormEvent) {
     event.preventDefault();
-    const res = await fetch("/api/enter", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ id: who, code }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setNotice(data.error ?? "That code does not match that person.");
-      return;
-    }
-    setCode("");
-    setSecond("");
-    setNotice(null);
-    if (data.step === "in") {
-      const book = await fetch("/api/ledger").then((response) => response.json());
-      setPerson(data.person);
-      setLedger(book.ledger);
+    try {
+      const res = await fetch("/api/enter", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ id: who, code }),
+        signal: within(8000),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setNotice(data.error ?? "That code does not match that person.");
+        return;
+      }
+      setCode("");
+      setSecond("");
+      setNotice(null);
+      if (data.step === "in") {
+        const bookRes = await fetch("/api/ledger", { signal: within(8000) });
+        const book = await bookRes.json();
+        if (!bookRes.ok || !book.ledger) {
+          setNotice("The book did not open. Try again. Nothing was changed.");
+          return;
+        }
+        setPerson(data.person);
+        setLedger(book.ledger);
+        setSetup(null);
+        setStep("code");
+        setView("holds");
+        return;
+      }
+      if (data.step === "setup") {
+        setSetup({ secret: data.secret, backups: data.backups });
+        setStep("setup");
+        return;
+      }
       setSetup(null);
-      setStep("code");
-      setView("holds");
-      return;
+      setStep("factor");
+    } catch {
+      setNotice("The signal is slow. Try again. Nothing was changed.");
     }
-    if (data.step === "setup") {
-      setSetup({ secret: data.secret, backups: data.backups });
-      setStep("setup");
-      return;
-    }
-    setSetup(null);
-    setStep("factor");
   }
 
   async function finish(event: FormEvent) {
     event.preventDefault();
-    const res = await fetch("/api/enter/factor", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ code: second }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setNotice(data.error ?? "Those six numbers are wrong.");
-      return;
-    }
-    if (data.step === "face" || data.step === "face-setup") {
-      setStep(data.step);
+    try {
+      const res = await fetch("/api/enter/factor", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ code: second }),
+        signal: within(8000),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setNotice(data.error ?? "Those six numbers are wrong.");
+        return;
+      }
+      if (data.step === "face" || data.step === "face-setup") {
+        setStep(data.step);
+        setNotice(null);
+        return;
+      }
+      const bookRes = await fetch("/api/ledger", { signal: within(8000) });
+      const book = await bookRes.json();
+      if (!bookRes.ok || !book.ledger) {
+        setNotice("The book did not open. Try again. Nothing was changed.");
+        return;
+      }
+      setPerson(data.person);
+      setLedger(book.ledger);
+      setSecond("");
+      setSetup(null);
+      setStep("code");
       setNotice(null);
-      return;
+      setView(data.person.role === "chairman" ? "centre" : data.person.role === "witness" ? "record" : "holds");
+    } catch {
+      setNotice("The signal is slow. Try again. Nothing was changed.");
     }
-    const book = await fetch("/api/ledger").then((response) => response.json());
-    setPerson(data.person);
-    setLedger(book.ledger);
-    setSecond("");
-    setSetup(null);
-    setStep("code");
-    setNotice(null);
-    setView(data.person.role === "chairman" ? "centre" : data.person.role === "witness" ? "record" : "holds");
   }
 
   async function useFace() {
+    const { startAuthentication, startRegistration } = await import("@simplewebauthn/browser");
     const opt = await fetch("/api/enter/face").then((res) => res.json());
     if (!opt.options) {
       setNotice(opt.error ?? "This device did not check your face or fingerprint.");
@@ -899,6 +939,7 @@ export default function Desk() {
   }
 
   async function recover() {
+    const { startAuthentication } = await import("@simplewebauthn/browser");
     const opt = await fetch("/api/enter/recover").then((res) => res.json());
     if (!opt.options) {
       setNotice(opt.error ?? "The company cannot open this seat.");
@@ -927,6 +968,7 @@ export default function Desk() {
   }
 
   async function addAway() {
+    const { startRegistration } = await import("@simplewebauthn/browser");
     const opt = await fetch("/api/enter/away");
     const data = await opt.json();
     if (!opt.ok) {
@@ -1114,14 +1156,6 @@ export default function Desk() {
     setView("today");
   }
 
-  if (!ready) {
-    return (
-      <main className="shell">
-        <p className="mark">{BRAND}</p>
-      </main>
-    );
-  }
-
   if (locked) {
     return (
       <main className="shell">
@@ -1209,7 +1243,7 @@ export default function Desk() {
               The connection is poor or the service is starting up. Nothing is lost. Try again in a moment.
             </p>
             <div className="actions">
-              <button type="button" className="primary" onClick={() => { setNotice(null); setReady(false); void openDesk(); }}>
+              <button type="button" className="primary" onClick={() => { setNotice(null); void openDesk(); }}>
                 Try again
               </button>
             </div>

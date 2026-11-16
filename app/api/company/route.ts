@@ -1,7 +1,7 @@
 import { randomBytes } from "crypto";
 import { addCompany, doorPeople, groupBrief, liveSeat, openCompany, readCompany, readCookie, readGroup, refuseCrossSite, writeCompany, writeLedger, type CompanyBook } from "@/lib/door.server";
 import { exclusive } from "@/lib/exclusive";
-import { companyLedger, goodsWords, shelfFromDates, todayStamp, type Payment, type Vendor } from "@/lib/ledger";
+import { companyLedger, goodsWords, hideInvoiceNumbers, nowStamp, shelfFromDates, todayStamp, type Payment, type Vendor } from "@/lib/ledger";
 import { sameLegalName, lookupLegalEntity, type WorldHit } from "@/lib/world";
 import { lookupNigeria, type NgHit } from "@/lib/nigeria";
 import { readLedger } from "@/lib/door.server";
@@ -22,7 +22,7 @@ export async function GET(request: Request) {
   const company = await readCompany(person.id, scope);
   const group = await readGroup();
   const brief = person.role === "chairman" ? await groupBrief() : [];
-  return Response.json({ company, group, brief });
+  return Response.json({ company: hideInvoiceNumbers(company, person.role), group, brief });
 }
 
 export async function POST(request: Request) {
@@ -81,7 +81,7 @@ export async function POST(request: Request) {
       await writeCompany(next, scope);
       return next;
     }));
-    return Response.json({ company: saved, checked: ng });
+    return Response.json({ company: hideInvoiceNumbers(saved, person.role), checked: ng });
   }
   const writingBill = typeof body.invoices === "string" || Boolean(body.bill);
   if (writingBill && !filing) return Response.json({ error: "This seat cannot file a bill." }, { status: 403 });
@@ -93,13 +93,20 @@ export async function POST(request: Request) {
       const saved = await hold(() => exclusive("company", async () => {
         const book = await readCompany(person.id, scope);
         const ledger = await readLedger(scope);
+        const before = new Set(book.payments.map((item) => item.id));
         const added = addInvoiceList(book, parsed.ok, ledger.goods ?? [], person.name);
         if ("error" in added) return added;
+        const billAt = { ...(ledger.billAt ?? {}) };
+        const at = nowStamp();
+        for (const payment of added.ok.payments) {
+          if (!before.has(payment.id)) billAt[payment.id] = at;
+        }
+        await writeLedger({ ...ledger, billAt }, scope);
         await writeCompany(added.ok, scope);
         return { book: added.ok, count: added.count };
       }));
       if ("error" in saved) return Response.json({ error: saved.error }, { status: 400 });
-      return Response.json({ company: saved.book, count: saved.count });
+      return Response.json({ company: hideInvoiceNumbers(saved.book, person.role), count: saved.count });
     } catch (error) {
       const message = error instanceof Error ? error.message : "The invoices were not brought in.";
       if (message.startsWith("The record")) return Response.json({ error: message }, { status: 503 });
@@ -109,13 +116,13 @@ export async function POST(request: Request) {
   if (typeof body.newCompany === "string") {
     const added = await addCompany(clean(body.newCompany, 80));
     if ("error" in added) return Response.json({ error: added.error }, { status: 400 });
-    return Response.json({ company: await readCompany(person.id, scope), ledger: await readLedger(scope), group: await readGroup() });
+    return Response.json({ company: hideInvoiceNumbers(await readCompany(person.id, scope), person.role), ledger: await readLedger(scope), group: await readGroup() });
   }
   if (typeof body.open === "string") {
     if (person.role !== "chairman") return Response.json({ error: "Only the owner moves between companies." }, { status: 403 });
     const switched = await openCompany(clean(body.open, 20), person.id);
     if ("error" in switched) return Response.json({ error: switched.error }, { status: 400 });
-    return Response.json({ company: await readCompany(person.id, scope), ledger: await readLedger(scope), group: await readGroup() });
+    return Response.json({ company: hideInvoiceNumbers(await readCompany(person.id, scope), person.role), ledger: await readLedger(scope), group: await readGroup() });
   }
   const [checked, ng] = await Promise.all([
     body.bill?.vendorName ? lookupLegalEntity(body.bill.vendorName) : Promise.resolve(null),
@@ -135,28 +142,38 @@ export async function POST(request: Request) {
         const seatNames = roster.map((seat) => book.seats[seat.id]?.trim().toLowerCase()).filter((name) => name);
         if (new Set(seatNames).size !== seatNames.length) return { error: "Two seats cannot use the same name. One person does not hold two keys." };
       }
+      let carried: Record<string, string> | undefined;
       if (body.bill) {
         const ledger = await readLedger(scope);
+        const before = new Set(book.payments.map((item) => item.id));
         const added = addBill(book, body.bill, checked, ledger.goods ?? [], person.role === "chairman" ? "" : person.name, ng);
         if ("error" in added) return added;
         book.vendors = added.ok.vendors;
         book.payments = added.ok.payments;
+        const billAt = { ...(ledger.billAt ?? {}) };
+        const at = nowStamp();
+        for (const payment of added.ok.payments) {
+          if (!before.has(payment.id)) billAt[payment.id] = at;
+        }
+        carried = billAt;
+        if (!(body.live === true && !book.live)) await writeLedger({ ...ledger, billAt }, scope);
       }
-      let ledger = null;
+      let ledgerOut = null;
       if (body.live === true && !book.live) {
         if (!book.name || book.name === "Bonny Reach Energy") return { error: "Write your company's name. The practice name is not a company." };
         book.live = true;
         const opened = companyLedger(book.name, Number(body.line), String(body.industry ?? ""));
         if (body.watch === true) opened.watch = true;
+        if (carried) opened.billAt = carried;
         opened.audit = sealTrail(opened.audit);
         await writeLedger(opened, scope);
-        ledger = opened;
+        ledgerOut = opened;
       }
       await writeCompany(book, scope);
-      return { book, ledger };
+      return { book, ledger: ledgerOut };
     }));
     if ("error" in company) return Response.json({ error: company.error }, { status: 400 });
-    return Response.json({ company: company.book, ledger: company.ledger, checked });
+    return Response.json({ company: hideInvoiceNumbers(company.book, person.role), ledger: company.ledger, checked });
   } catch (error) {
     const message = error instanceof Error ? error.message : "The record did not open.";
     if (message.startsWith("The record")) return Response.json({ error: message }, { status: 503 });

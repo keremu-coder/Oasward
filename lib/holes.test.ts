@@ -72,7 +72,14 @@ test("a live bill is shut on every open hole, and it opens when each fact is fil
       related: [],
       vendorOk: { "co-1": { family: true, papers: true, invoice: true, account: true } },
       counts: { c: ["Sani Bello", "Bola Ade"] },
-      proofs: { c: { at: "2026-11-15", by: "Bola Ade" } },
+      measured: {
+        c: [
+          { by: "Sani Bello", qty: 10, at: "2026-11-14T08:00" },
+          { by: "Bola Ade", qty: 10, at: "2026-11-14T09:00" },
+        ],
+      },
+      billAt: { c: "2026-11-13T08:00" },
+      proofs: { c: { at: "2026-11-15", by: "Bola Ade", qty: 10 } },
       witness: { c: "WR-1000" },
       tickets: { c: { id: "WB-100", by: "Bola Ade" } },
       registry: { "co-1": { rc: "RC100200", at: "2026-11-15" } },
@@ -123,6 +130,80 @@ test("a live bill is shut on every open hole, and it opens when each fact is fil
       bankLines: [{ id: "bnk-1", seq: 0, date: "2026-11-15", amount: 1, direction: "in", account: "0123456789", narration: "", reference: "" }],
     });
     assert.equal(named.length, 0);
+  } finally {
+    useCompanyBooks([], [], false);
+  }
+});
+
+test("a count that copies the invoice is caught, and the first fast match is not a story", () => {
+  const vendor: Vendor = {
+    id: "co-1",
+    name: "Prime Supplies Ltd",
+    cac: "RC 100",
+    tin: "12345678-0001",
+    tinValid: false,
+    incorporated: "2010",
+    firstPaid: "2026-11-01",
+    shelf: false,
+    bank: "GTBank",
+    accountName: "Prime Supplies Ltd",
+    accountNumber: "0123456789",
+    directors: "Ada Okon",
+    historicalPaid: 1,
+  };
+  const bill = (id: string): Payment => ({
+    id,
+    vendorId: vendor.id,
+    amount: 100_000,
+    purpose: "Diesel for the pump house",
+    requestedBy: "Tari John",
+    site: "Yard",
+    po: "PO-9",
+    poAmount: 100_000,
+    invoice: id,
+    needsField: true,
+    splitGroup: null,
+    date: "2026-11-15",
+    qty: 10,
+  });
+  const hands = (id: string) => ({
+    [id]: [
+      { by: "Sani Bello", qty: 10, at: "2026-11-15T10:01" },
+      { by: "Bola Ade", qty: 10, at: "2026-11-15T10:02" },
+    ],
+  });
+  try {
+    bindCompany({ name: "Harbour and Sons", live: true, vendors: [vendor], payments: [bill("one")], seats: { chinedu: "Tari John", ibrahim: "Sani Bello", fatima: "Bola Ade" } });
+    const once: Ledger = {
+      ...initialLedger(),
+      counts: { one: ["Sani Bello", "Bola Ade"] },
+      measured: hands("one"),
+      billAt: { one: "2026-11-15T10:00" },
+      proofs: { one: { at: "2026-11-15", by: "Bola Ade", qty: 10 } },
+    };
+    assert.equal(liveFlags(bill("one"), once).some((flag) => flag.title.includes("typed together")), false);
+    const wrong: Ledger = { ...once, measured: { one: [{ by: "Sani Bello", qty: 8, at: "2026-11-15T10:01" }, { by: "Bola Ade", qty: 10, at: "2026-11-15T10:02" }] } };
+    assert.ok(liveFlags(bill("one"), wrong).some((flag) => flag.title.includes("different number")));
+    bindCompany({ name: "Harbour and Sons", live: true, vendors: [vendor], payments: [bill("one"), bill("two")], seats: { chinedu: "Tari John", ibrahim: "Sani Bello", fatima: "Bola Ade" } });
+    const twice: Ledger = {
+      ...once,
+      counts: { one: ["Sani Bello", "Bola Ade"], two: ["Sani Bello", "Bola Ade"] },
+      measured: { ...hands("one"), ...hands("two") },
+      billAt: { one: "2026-11-15T10:00", two: "2026-11-15T10:00" },
+      proofs: { one: { at: "2026-11-15", by: "Bola Ade", qty: 10 }, two: { at: "2026-11-15", by: "Bola Ade", qty: 10 } },
+    };
+    assert.ok(liveFlags(bill("two"), twice).some((flag) => flag.title.includes("typed together")));
+    const later: Ledger = {
+      ...twice,
+      measured: {
+        ...hands("one"),
+        two: [
+          { by: "Sani Bello", qty: 10, at: "2026-11-15T14:00" },
+          { by: "Bola Ade", qty: 10, at: "2026-11-15T15:00" },
+        ],
+      },
+    };
+    assert.equal(liveFlags(bill("two"), later).some((flag) => flag.title.includes("typed together")), false);
   } finally {
     useCompanyBooks([], [], false);
   }

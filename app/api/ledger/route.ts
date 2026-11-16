@@ -1,6 +1,6 @@
 import { exclusive } from "@/lib/exclusive";
 import { acceptLedger, forPerson, liveSeat, readCompany, readCookie, readLedger, refuseCrossSite, writeLedger } from "@/lib/door.server";
-import { initialLedger, keepStoredNotes, redactNotes, todayStamp, type Ledger } from "@/lib/ledger";
+import { initialLedger, hideInvoiceNumbers, keepStoredNotes, redactNotes, todayStamp, type Ledger } from "@/lib/ledger";
 import { serial } from "@/lib/store";
 
 function locked(error: unknown) {
@@ -18,7 +18,7 @@ export async function GET(request: Request) {
   try {
     const company = await readCompany(person.id, scope);
     const ledger = redactNotes(forPerson(await readLedger(scope), person.role), person.role);
-    return Response.json({ ledger, person, company });
+    return Response.json({ ledger, person, company: hideInvoiceNumbers(company, person.role) });
   } catch (error) {
     return locked(error);
   }
@@ -42,7 +42,7 @@ export const POST = serial(async (request: Request) => {
       if ("error" in result) return Response.json({ error: result.error }, { status: 403 });
       await writeLedger(result.ok, scope);
       const company = await readCompany(person.id, scope);
-      return Response.json({ ledger: redactNotes(result.ok, person.role), person, company });
+      return Response.json({ ledger: redactNotes(forPerson(result.ok, person.role), person.role), person, company: hideInvoiceNumbers(company, person.role) });
     });
   } catch (error) {
     return locked(error);

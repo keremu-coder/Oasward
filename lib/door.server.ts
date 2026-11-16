@@ -1234,7 +1234,16 @@ export async function writeLedger(ledger: Ledger, forced?: string): Promise<void
 }
 
 export function forPerson(ledger: Ledger, role: Role): Ledger {
-  return { ...ledger, role };
+  const next = { ...ledger, role };
+  if (role !== "counter") return next;
+  const proofs: Ledger["proofs"] = {};
+  for (const [id, proof] of Object.entries(ledger.proofs)) {
+    proofs[id] = { at: proof.at, by: proof.by, enteredBy: proof.enteredBy };
+  }
+  const { measured, billAt, ...rest } = next;
+  void measured;
+  void billAt;
+  return { ...rest, proofs };
 }
 
 export function acceptLedger(prev: Ledger, next: Ledger, role: Role, who = ""): { ok: Ledger } | { error: string } {

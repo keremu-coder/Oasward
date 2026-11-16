@@ -28,6 +28,11 @@ test("passkeys stay on MAVREN_ORIGIN and another site is refused", () => {
       headers: { origin: "https://pay.example.com", "sec-fetch-site": "same-origin" },
     });
     assert.equal(crossSite(ok), false);
+    const forged = new Request("https://pay.example.com/api/ledger", {
+      method: "POST",
+      headers: { origin: "https://evil.example", "sec-fetch-site": "same-origin" },
+    });
+    assert.equal(crossSite(forged), true);
     assert.throws(() => assertSealed("{"), /not sealed/);
   } finally {
     if (prevOrigin === undefined) delete env.MAVREN_ORIGIN;

@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { enterShelf } from "./ledger";
 import { randomUUID } from "node:crypto";
 import { mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import path from "node:path";
@@ -158,10 +159,10 @@ export function store(): Store {
 
 /** Runs one request as one change, for a store shared by several servers. A one-server store needs nothing here. */
 export function serial<A extends unknown[], R>(handler: (...args: A) => Promise<R>): (...args: A) => Promise<R> {
-  return (...args: A) => {
+  return (...args: A) => enterShelf(() => {
     const shared = store();
     return shared.critical ? shared.critical(() => handler(...args)) : handler(...args);
-  };
+  });
 }
 
 /** For tests, and for the day a database store is switched on. */

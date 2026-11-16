@@ -87,6 +87,8 @@ export async function POST(request: Request) {
     return Response.json({ company: hideInvoiceNumbers(saved, person.role), checked: ng });
   }
   const writingBill = typeof body.invoices === "string" || Boolean(body.bill);
+  const ownerChange = body.live !== undefined || typeof body.name === "string" || Boolean(body.seats) || body.line !== undefined || body.industry !== undefined || body.watch !== undefined;
+  if (ownerChange && person.role !== "chairman") return Response.json({ error: "Only the owner can change the company." }, { status: 403 });
   if (writingBill && !filing) return Response.json({ error: "This seat cannot file a bill." }, { status: 403 });
   if (!writingBill && person.role !== "chairman") return Response.json({ error: "Only the owner can change the company." }, { status: 403 });
   if (typeof body.invoices === "string") {

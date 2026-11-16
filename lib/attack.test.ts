@@ -36,3 +36,46 @@ test("the open page does not name the company, a new address does not reset the 
   const right = await beginSignIn("amaka", "5521", "another-net");
   assert.ok("error" in right && right.locked === true);
 });
+
+test("two companies judged at the same moment do not swap bills", async () => {
+  const { bindCompany, enterShelf, listedPayments } = await import("./ledger");
+  const [left, right] = await Promise.all([
+    enterShelf(async () => {
+      bindCompany({ name: "Alpha Yard", live: true, vendors: [], payments: [{ id: "bill-alpha" } as never] });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return listedPayments().map((item) => item.id);
+    }),
+    enterShelf(async () => {
+      bindCompany({ name: "Beta Yard", live: true, vendors: [], payments: [{ id: "bill-beta" } as never] });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return listedPayments().map((item) => item.id);
+    }),
+  ]);
+  assert.deepEqual(left, ["bill-alpha"]);
+  assert.deepEqual(right, ["bill-beta"]);
+});
+
+test("a gate seat is not given a bank account, and finance cannot open the company", async () => {
+  const { hideInvoiceNumbers } = await import("./ledger");
+  const hidden = hideInvoiceNumbers(
+    {
+      payments: [{ id: "b", vendorId: "v", amount: 50, purpose: "diesel", requestedBy: "A", site: "Y", po: null, poAmount: null, invoice: "INV-1", needsField: true, splitGroup: null, date: "2026-01-01", qty: 4 }],
+      vendors: [{ id: "v", name: "Creek", cac: "RC1", tin: "12345678", tinValid: false, incorporated: "", firstPaid: "", shelf: false, bank: "GTBank", accountName: "Creek", accountNumber: "0123456789", directors: "Ada", historicalPaid: 0 }],
+    },
+    "counter",
+  );
+  assert.equal(hidden.payments[0].amount, 0);
+  assert.equal(hidden.payments[0].invoice, "");
+  assert.equal(hidden.vendors[0].accountNumber, "");
+  assert.equal(hidden.vendors[0].name, "Creek");
+  const { issueSeat } = await import("./door.server");
+  const { POST } = await import("../app/api/company/route");
+  const token = await issueSeat("amaka");
+  const response = await POST(new Request("http://localhost/api/company", {
+    method: "POST",
+    headers: { cookie: `mavren-seat=${encodeURIComponent(token)}`, "content-type": "application/json", origin: "http://localhost" },
+    body: JSON.stringify({ live: true, line: 9_000_000_000, bill: { vendorName: "Creek Diesel" } }),
+  }));
+  assert.equal(response.status, 403);
+});
+

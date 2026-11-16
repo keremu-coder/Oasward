@@ -1,5 +1,6 @@
 export type Role = "chairman" | "finance" | "procurement" | "site" | "witness" | "counter";
 
+import { AsyncLocalStorage } from "node:async_hooks";
 import { BRAND } from "./brand";
 import { accountFits, billMoney, keepAnswer, keepExit, keepPass, makeExit, makePass, orderFlag, outsideLines, PAY_CURRENCIES, payCurrency, payFilePain, referenceFits, sealFor, statementCoversBill, cleanBankLines, cleanOrders, reflect, type BankAnswer, type BankLine, type Exit, type OrderLine, type Pass, type PayCurrency, type PayInstruction } from "./bank";
 import { priceCreep, registerNote, sameLegalName, unitLeak, type WorldHit } from "./world";
@@ -210,7 +211,7 @@ export const OFFICERS: { name: string; seat: string }[] = [
 ];
 
 export function isOfficer(name: string): boolean {
-  if (liveBook) return liveOfficerNames.includes(name);
+  if (box().live) return box().officers.includes(name);
   return OFFICERS.some((officer) => officer.name === name);
 }
 
@@ -220,7 +221,7 @@ export const COUNTERS: { name: string; seat: string }[] = [
 ];
 
 export function isCounter(name: string): boolean {
-  if (liveBook) return liveCounterNames.includes(name);
+  if (box().live) return box().counters.includes(name);
   return COUNTERS.some((counter) => counter.name === name);
 }
 
@@ -902,7 +903,7 @@ function weekSide(p: Payment, ledger: Ledger, kind: "vendor" | "department"): { 
   const week = weekOf(p.date);
   const group = listedPayments().filter((other) => {
     if (ledger.rejected[other.id]) return false;
-    if (liveBook) {
+    if (box().live) {
       const gap = daysBetween(other.date, p.date);
       if (gap === null || gap > 6) return false;
     } else if (weekOf(other.date) !== week) return false;
@@ -974,7 +975,7 @@ export function sameGoods(p: Payment, ledger: Ledger): Payment[] {
   const group = listedPayments().filter((other) => {
     if (ledger.rejected[other.id]) return false;
     if (goodsOf(other, ledger) !== goods) return false;
-    if (liveBook) {
+    if (box().live) {
       const gap = daysBetween(other.date, p.date);
       return gap !== null && gap <= 6;
     }
@@ -991,7 +992,7 @@ export function goodsLine(p: Payment, ledger: Ledger): string {
   const vendors = new Set(group.map((item) => item.vendorId));
   if (group.length < 2 || vendors.size < 2) return plainLine(p, ledger);
   const sum = group.reduce((total, item) => total + item.amount, 0);
-  const span = liveBook ? "seven days" : "one week";
+  const span = box().live ? "seven days" : "one week";
   return `${departmentOf(p)}. ${naira(sum)}. Same ${goodsOf(p, ledger)}, ${vendors.size} companies, ${span}.`;
 }
 
@@ -1134,40 +1135,55 @@ function trim(x: number): string {
     .replace(/(\.\d)0$/, "$1");
 }
 
-const addedVendors: Vendor[] = [];
-const addedPayments: Payment[] = [];
-let liveBook = false;
-const liveOfficerNames: string[] = [];
-const liveCounterNames: string[] = [];
+type Shelf = {
+  live: boolean;
+  name: string;
+  vendors: Vendor[];
+  payments: Payment[];
+  officers: string[];
+  counters: string[];
+};
 
-let liveCompanyName = "";
+const shelves = new AsyncLocalStorage<Shelf>();
+const shared: Shelf = { live: false, name: "", vendors: [], payments: [], officers: [], counters: [] };
+
+function box(): Shelf {
+  return shelves.getStore() ?? shared;
+}
+
+/** One request, one company. A second request cannot swap the bills this request is judging. */
+export function enterShelf<T>(job: () => Promise<T>): Promise<T> {
+  return shelves.run({ live: false, name: "", vendors: [], payments: [], officers: [], counters: [] }, job);
+}
 
 export function isLiveBook(): boolean {
-  return liveBook;
+  return box().live;
 }
 
 /** Practice bills stay in the tour. A company that has started sees only its own bills, even when there are none yet. */
 export function useCompanyBooks(vendors: Vendor[], payments: Payment[], live = false) {
-  liveBook = live;
-  if (!live) liveCompanyName = "";
-  addedVendors.splice(0, addedVendors.length, ...vendors);
-  addedPayments.splice(0, addedPayments.length, ...payments);
+  const held = box();
+  held.live = live;
+  if (!live) held.name = "";
+  held.vendors = [...vendors];
+  held.payments = [...payments];
   if (!live) {
-    liveOfficerNames.splice(0, liveOfficerNames.length);
-    liveCounterNames.splice(0, liveCounterNames.length);
+    held.officers = [];
+    held.counters = [];
   }
 }
 
 export function useLiveNames(officers: string[], counters: string[]) {
-  liveOfficerNames.splice(0, liveOfficerNames.length, ...officers.filter(Boolean));
-  liveCounterNames.splice(0, liveCounterNames.length, ...counters.filter(Boolean));
+  const held = box();
+  held.officers = officers.filter(Boolean);
+  held.counters = counters.filter(Boolean);
 }
 
 /** Loads one company into the rules. Seat ids match the door: finance, procurement, site, two counters. */
 export function bindCompany(book: { name?: string; vendors?: Vendor[]; payments?: Payment[]; live?: boolean; seats?: Record<string, string> }) {
   const live = book.live === true;
   useCompanyBooks(book.vendors ?? [], book.payments ?? [], live);
-  liveCompanyName = live ? book.name?.trim() ?? "" : "";
+  box().name = live ? book.name?.trim() ?? "" : "";
   if (!live) return;
   const seats = book.seats ?? {};
   useLiveNames(
@@ -1177,13 +1193,15 @@ export function bindCompany(book: { name?: string; vendors?: Vendor[]; payments?
 }
 
 export function listedVendors(): Vendor[] {
-  if (liveBook) return [...addedVendors];
-  return addedVendors.length ? [...VENDORS, ...addedVendors] : VENDORS;
+  const held = box();
+  if (held.live) return [...held.vendors];
+  return held.vendors.length ? [...VENDORS, ...held.vendors] : VENDORS;
 }
 
 export function listedPayments(): Payment[] {
-  if (liveBook) return [...addedPayments];
-  return addedPayments.length ? [...PAYMENTS, ...addedPayments] : PAYMENTS;
+  const held = box();
+  if (held.live) return [...held.payments];
+  return held.payments.length ? [...PAYMENTS, ...held.payments] : PAYMENTS;
 }
 
 export function vendorById(id: string): Vendor {
@@ -1205,7 +1223,7 @@ function namesMatch(legal: string, account: string): boolean {
 export type Band = "blocked" | "watch" | "cleared";
 
 function kinOf(id: string, ledger?: Ledger): string | undefined {
-  return ledger?.kin?.[id] || (liveBook ? undefined : KIN[id]);
+  return ledger?.kin?.[id] || (box().live ? undefined : KIN[id]);
 }
 
 function tinWritten(tin: string): boolean {
@@ -1238,9 +1256,9 @@ export function shelfFromDates(incorporated: string, firstPaid: string): boolean
 }
 
 function staffNamedIn(directors: string): string | null {
-  if (!liveBook) return null;
+  if (!box().live) return null;
   const text = directors.toLowerCase();
-  for (const name of liveOfficerNames) {
+  for (const name of box().officers) {
     const person = name.trim();
     if (!person.includes(" ") || person.length < 5) continue;
     const needle = person.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -1263,10 +1281,10 @@ export function vendorSignals(v: Vendor, ledger?: Ledger): { band: Band; lines: 
     lines.push(`Pays into the same ${v.bank} account as ${twins.map((t) => t.name).join(", ")}.`);
     blocked = true;
   }
-  const young = shelfFromDates(liveBook ? (v.ng?.opened ?? "") : v.incorporated, v.firstPaid);
-  if ((!liveBook && v.shelf) || young === true) {
+  const young = shelfFromDates(box().live ? (v.ng?.opened ?? "") : v.incorporated, v.firstPaid);
+  if ((!box().live && v.shelf) || young === true) {
     lines.push(
-      liveBook && v.ng?.opened
+      box().live && v.ng?.opened
         ? `The register opened this name on ${v.ng.opened}. First invoice ${v.firstPaid}.`
         : `Incorporated ${v.incorporated}. First invoice ${v.firstPaid}.`,
     );
@@ -1285,7 +1303,7 @@ export function vendorSignals(v: Vendor, ledger?: Ledger): { band: Band; lines: 
     lines.push(`${staff} is named among the directors.`);
     blocked = true;
   }
-  if (!liveBook && tinWritten(v.tin) && !v.tinValid) {
+  if (!box().live && tinWritten(v.tin) && !v.tinValid) {
     lines.push("On this book the TIN is marked not valid. This program did not call the tax office.");
     watch = true;
   }
@@ -1294,7 +1312,7 @@ export function vendorSignals(v: Vendor, ledger?: Ledger): { band: Band; lines: 
 }
 
 export function broughtFresh(p: Payment, ledger: Ledger): boolean {
-  if (!liveBook && !isOfficer(p.requestedBy)) return false;
+  if (!box().live && !isOfficer(p.requestedBy)) return false;
   const vendor = vendorById(p.vendorId);
   if (vendor.historicalPaid > 0) return false;
   return !listedPayments().some((other) => other.id !== p.id && other.vendorId === vendor.id && ledger.released[other.id]);
@@ -1411,7 +1429,7 @@ export function flagsFor(p: Payment, ledger: Ledger): Flag[] {
       code: "goods",
       severity: "hard",
       title: "Same goods, split across names",
-      detail: `${names.size} companies billed ${goodsOf(p, ledger)} at ${p.site} ${liveBook ? "in seven days" : "this week"}. Together ${nairaFull(together)}. A new invoice number does not reset the line. Only the owner releases them.`,
+      detail: `${names.size} companies billed ${goodsOf(p, ledger)} at ${p.site} ${box().live ? "in seven days" : "this week"}. Together ${nairaFull(together)}. A new invoice number does not reset the line. Only the owner releases them.`,
     });
   }
   const week = weekCeiling(p, ledger);
@@ -1420,10 +1438,10 @@ export function flagsFor(p: Payment, ledger: Ledger): Flag[] {
       code: "week",
       severity: "hard",
       title: week.kind === "vendor" ? "This vendor's week is over the line" : "This department's week is over the line",
-      detail: `${week.name} is ${nairaFull(week.sum)} ${liveBook ? "in seven days" : "this week"} across ${week.count} bills. Each bill can sit under the line. The week does not. Only the owner releases this one.`,
+      detail: `${week.name} is ${nairaFull(week.sum)} ${box().live ? "in seven days" : "this week"} across ${week.count} bills. Each bill can sit under the line. The week does not. Only the owner releases this one.`,
     });
   }
-  if (liveBook) flags.push(...liveFlags(p, ledger));
+  if (box().live) flags.push(...liveFlags(p, ledger));
   return flags;
 }
 
@@ -1464,7 +1482,7 @@ function writtenTogether(p: Payment, ledger: Ledger): boolean {
 
 /** The fifteen holes, on a live company only. A missing fact is a hard stop. It is not called a finding. */
 export function liveFlags(p: Payment, ledger: Ledger): Flag[] {
-  if (!liveBook) return [];
+  if (!box().live) return [];
   const flags: Flag[] = [];
   const vendor = vendorById(p.vendorId);
   const goods = goodsOf(p, ledger);
@@ -1586,7 +1604,7 @@ export function liveFlags(p: Payment, ledger: Ledger): Flag[] {
       detail: "The account must be the bank's number, unchanged. A missing account, or one that had to be shortened, does not get paid.",
     });
   }
-  if (liveOfficerNames.includes(p.requestedBy) && liveCounterNames.includes(p.requestedBy)) {
+  if (box().officers.includes(p.requestedBy) && box().counters.includes(p.requestedBy)) {
     flags.push({
       code: "shared",
       severity: "hard",
@@ -1602,7 +1620,7 @@ export function liveFlags(p: Payment, ledger: Ledger): Flag[] {
       detail: "The owner writes the other companies that pay people, or signs that there are none. A bill paid from another book is not watched from here.",
     });
   }
-  const own = [liveCompanyName, ...(ledger.related ?? [])].find((name) => name && sameLegalName(name, vendor.name));
+  const own = [box().name, ...(ledger.related ?? [])].find((name) => name && sameLegalName(name, vendor.name));
   if (own) {
     flags.push({
       code: "books",
@@ -1781,7 +1799,7 @@ export function countFault(p: Payment, ledger: Ledger): string | null {
   if (isOfficer(p.requestedBy) && officerCountIndex(p, ledger) >= 2) {
     return `${proof.by} has already counted two officer bills this month. This one needs someone else.`;
   }
-  if (liveBook) {
+  if (box().live) {
     const names = [...new Set(ledger.counts?.[p.id] ?? [])];
     if (names.length < 2) return "One count is not enough. A second person on the owner's list has to count it too.";
   }
@@ -1854,7 +1872,7 @@ export function releaseBlock(p: Payment, ledger: Ledger): string | null {
   const hard = flags.some((f) => f.severity === "hard");
   if (hard && role !== "chairman") return "Hard stop. Only the chairman can override, and the override is kept.";
   if (hard && role === "chairman") {
-    if (liveBook && !ledger.witness?.[p.id]) return "A red bill needs a note that names this bill before the owner can release it. The note is the second pair of eyes.";
+    if (box().live && !ledger.witness?.[p.id]) return "A red bill needs a note that names this bill before the owner can release it. The note is the second pair of eyes.";
     return null;
   }
   if (p.amount >= ledger.line && role !== "chairman") return `Over ${nairaFull(ledger.line)}. This needs the chairman’s key.`;
@@ -1869,7 +1887,7 @@ export function confirmBlock(p: Payment, ledger: Ledger): string | null {
   if (ledger.role !== "counter" && ledger.role !== "chairman") {
     return "Only a gate counter files a count, under their own name. Only the owner can replace a count that does not stand.";
   }
-  if (ledger.role === "counter" && proof && !(liveBook && (ledger.counts?.[p.id]?.length ?? 1) < 2)) {
+  if (ledger.role === "counter" && proof && !(box().live && (ledger.counts?.[p.id]?.length ?? 1) < 2)) {
     return "This count does not stand. Only the owner can replace it.";
   }
   return null;
@@ -1972,8 +1990,8 @@ export function supplierChecks(v: Vendor, ledger?: Ledger): { band: Band; checks
   const kin = kinOf(v.id, ledger);
   const twins = listedVendors().filter((o) => o.id !== v.id && o.accountNumber === v.accountNumber);
   const named = namesMatch(v.name, v.accountName);
-  const young = shelfFromDates(liveBook ? (v.ng?.opened ?? "") : v.incorporated, v.firstPaid);
-  const shelf = liveBook ? young === true : v.shelf || young === true;
+  const young = shelfFromDates(box().live ? (v.ng?.opened ?? "") : v.incorporated, v.firstPaid);
+  const shelf = box().live ? young === true : v.shelf || young === true;
   const tinDigits = v.tin.replace(/\D/g, "");
   const registerTin = v.ng?.tin?.replace(/\D/g, "") ?? "";
   const tinFromRegister = registerTin.length >= 6 && tinDigits.length >= 6 && registerTin === tinDigits;
@@ -1982,9 +2000,9 @@ export function supplierChecks(v: Vendor, ledger?: Ledger): { band: Band; checks
   const checks: SupplierCheck[] = [
     {
       name: "Not tied to staff",
-      passed: !kin && !staff && !liveBook,
-      state: kin || staff ? "fail" : liveBook ? "open" : "pass",
-      detail: kin || (staff ? `${staff} is named among the directors.` : liveBook ? "The directors were typed, or left blank. Neither is a clear. The public search does not return directors." : "No director on this company matches a staff family."),
+      passed: !kin && !staff && !box().live,
+      state: kin || staff ? "fail" : box().live ? "open" : "pass",
+      detail: kin || (staff ? `${staff} is named among the directors.` : box().live ? "The directors were typed, or left blank. Neither is a clear. The public search does not return directors." : "No director on this company matches a staff family."),
     },
     {
       name: "Its own bank account",
@@ -1997,12 +2015,12 @@ export function supplierChecks(v: Vendor, ledger?: Ledger): { band: Band; checks
       passed: young === false && !v.shelf,
       state: shelf ? "fail" : young === false ? "pass" : "open",
       detail: shelf
-        ? liveBook && v.ng?.opened
+        ? box().live && v.ng?.opened
           ? `The register opened this name on ${v.ng.opened}. First invoice ${v.firstPaid}. A company billed within 30 days of opening does not pass.`
           : `Incorporated ${v.incorporated}. First invoice ${v.firstPaid}. A company billed within 30 days of opening does not pass.`
         : young === false
           ? "The first invoice is well after the company opened."
-          : liveBook
+          : box().live
             ? "The public search did not return an opening date. A year typed on the bill is not a check."
             : "A full opening date and a full first-invoice date are not both on file, so this is not called old.",
     },
@@ -2390,7 +2408,7 @@ function fileInstructions(ledger: Ledger, currency: PayCurrency): PayInstruction
       return {
         id: payment.id,
         debtorAccount: plant?.account ?? "",
-        debtorName: plant?.name || liveCompanyName || "Company",
+        debtorName: plant?.name || box().name || "Company",
         debtorBic: plant?.bic,
         creditorAccount: vendor.accountNumber,
         creditorName: vendor.accountName,
@@ -2641,7 +2659,7 @@ export function authorChange(prev: Ledger, next: Ledger, role: Role, today: stri
     if (role !== "chairman" && !(role === "finance" && out.deputySeal && !over)) {
       return { error: over && out.deputySeal ? "A bill over the line is sealed by the owner." : "Only the owner seals the payment file." };
     }
-    const made = payFilePain(liveCompanyName || "Company", today, rows, currency);
+    const made = payFilePain(box().name || "Company", today, rows, currency);
     if (made.leftOut.length > 0) return { error: `Not sealed. ${made.leftOut[0]}` };
     if (made.count === 0) return { error: "Nothing in that currency fit the payment file. A released bill needs the plant account before it can be sealed." };
     const previous = sealFor(out, currency);
@@ -2691,20 +2709,20 @@ export function authorChange(prev: Ledger, next: Ledger, role: Role, today: stri
   for (const id of Object.keys(sent.proofs)) {
     if (JSON.stringify(sent.proofs[id]) === JSON.stringify(prev.proofs[id])) continue;
     const payment = paymentById(id);
-    if (liveBook && role !== "counter") return { error: "On a live company only a gate counter counts, under their own name." };
+    if (box().live && role !== "counter") return { error: "On a live company only a gate counter counts, under their own name." };
     // A counter's count is always under their own sign-in. Nobody can name them.
     const by = role === "counter" ? who.trim() : cleanText(sent.proofs[id]?.by, 80);
     if (!isCounter(by)) return { error: "Choose a person from the owner's list. A typed name is not a count." };
-    if (liveBook && by === payment.requestedBy) return { error: `${by} asked for this bill. They cannot count it.` };
-    if (liveBook && (out.counts?.[id] ?? []).includes(by)) return { error: "You already counted this." };
+    if (box().live && by === payment.requestedBy) return { error: `${by} asked for this bill. They cannot count it.` };
+    if (box().live && (out.counts?.[id] ?? []).includes(by)) return { error: "You already counted this." };
     const rawQty = Number(sent.proofs[id]?.qty);
     const qty = Number.isInteger(rawQty) && rawQty > 0 && rawQty <= 1_000_000_000 ? rawQty : 0;
-    if (liveBook && !qty) return { error: "Type how many you counted. The invoice number is not on this screen." };
-    const counts = liveBook ? { ...out.counts, [id]: [...new Set([...(out.counts?.[id] ?? []), by])] } : out.counts;
-    const measured = liveBook
+    if (box().live && !qty) return { error: "Type how many you counted. The invoice number is not on this screen." };
+    const counts = box().live ? { ...out.counts, [id]: [...new Set([...(out.counts?.[id] ?? []), by])] } : out.counts;
+    const measured = box().live
       ? { ...(out.measured ?? {}), [id]: [...(out.measured?.[id] ?? []), { by, qty, at: today.includes("T") ? today.slice(0, 16) : nowStamp() }] }
       : out.measured;
-    out = { ...out, proofs: { ...out.proofs, [id]: { at: today.slice(0, 10), by, enteredBy: role, ...(qty ? { qty } : {}) } }, ...(liveBook ? { counts, measured } : {}) };
+    out = { ...out, proofs: { ...out.proofs, [id]: { at: today.slice(0, 10), by, enteredBy: role, ...(qty ? { qty } : {}) } }, ...(box().live ? { counts, measured } : {}) };
     const fault = countFault(payment, out);
     note(
       "proof",
@@ -2756,12 +2774,12 @@ export function addKin(ledger: Ledger, vendorId: string, sentence: string): { ok
   const text = sentence.trim();
   if (text.length < 12) return { error: "Write who this company belongs to. A short note is not a record." };
   if (!listedVendors().some((vendor) => vendor.id === vendorId)) return { error: "That company is not on the list." };
-  if ((!liveBook && KIN[vendorId]) || ledger.kin[vendorId]) return { error: "This company is already on the family list." };
+  if ((!box().live && KIN[vendorId]) || ledger.kin[vendorId]) return { error: "This company is already on the family list." };
   return { ok: { ...ledger, kin: { ...ledger.kin, [vendorId]: text } } };
 }
 
 export function familyLines(ledger: Ledger): { id: string; name: string; line: string }[] {
-  const ids = new Set<string>([...Object.keys(ledger.kin), ...(liveBook ? [] : Object.keys(KIN))]);
+  const ids = new Set<string>([...Object.keys(ledger.kin), ...(box().live ? [] : Object.keys(KIN))]);
   const rows: { id: string; name: string; line: string }[] = [];
   for (const id of ids) {
     const vendor = listedVendors().find((item) => item.id === id);
@@ -2895,11 +2913,22 @@ export function nowStamp(): string {
   return new Date().toISOString().slice(0, 16);
 }
 
-/** A gate counter is not shown the invoice quantity, the amount, or another counter's number. */
-export function hideInvoiceNumbers<T extends { payments: Payment[] }>(book: T, role: Role): T {
-  if (role !== "counter") return book;
+/** A gate counter is not shown the amount, the invoice, or a bank account. A witness is not shown a bank account. */
+export function hideInvoiceNumbers<T extends { payments: Payment[]; vendors?: Vendor[] }>(book: T, role: Role): T {
+  const counter = role === "counter";
+  const blind = counter || role === "witness";
+  if (!blind) return book;
   return {
     ...book,
-    payments: book.payments.map((payment) => ({ ...payment, qty: undefined, amount: 0, poAmount: null })),
+    payments: book.payments.map((payment) => (counter ? { ...payment, qty: undefined, amount: 0, poAmount: null, invoice: "" } : payment)),
+    vendors: (book.vendors ?? []).map((vendor) => ({
+      ...vendor,
+      accountNumber: "",
+      accountName: "",
+      bank: "",
+      tin: "",
+      cac: "",
+      directors: "",
+    })),
   };
 }

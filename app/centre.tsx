@@ -390,7 +390,7 @@ function Command({ ledger, onOpen }: { ledger: Ledger; onOpen: (id: string) => v
 
 function Suppliers({ ledger }: { ledger: Ledger }) {
   const [picked, setPicked] = useState<string>(knownVendors()[0]?.id ?? "");
-  const [draft, setDraft] = useState({ name: "", tin: "", tinValid: true, accountName: "", accountNumber: "", directors: "", shelf: false });
+  const [draft, setDraft] = useState({ name: "", tin: "", tinValid: false, accountName: "", accountNumber: "", directors: "", shelf: false });
   const [checked, setChecked] = useState<Vendor | null>(null);
   const vendor = knownVendors().find((item) => item.id === picked) ?? knownVendors()[0];
   return (

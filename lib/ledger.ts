@@ -1167,6 +1167,25 @@ function dateWritten(value: string): boolean {
   return /\d{4}/.test(value);
 }
 
+/** A full date, not a year on its own. A year is not enough to call a company old or new. */
+function dayNumber(value: string): number | null {
+  const text = value.trim();
+  if (!/\d{4}/.test(text) || /^\d{4}$/.test(text)) return null;
+  const parsed = Date.parse(text);
+  if (!Number.isFinite(parsed)) return null;
+  return Math.floor(parsed / 86_400_000);
+}
+
+/** True when the first invoice is under 30 days after the company opened, or before it opened. Null when the dates are not full. */
+export function shelfFromDates(incorporated: string, firstPaid: string): boolean | null {
+  const opened = dayNumber(incorporated);
+  const billed = dayNumber(firstPaid);
+  if (opened === null || billed === null) return null;
+  const days = billed - opened;
+  if (days < 0) return true;
+  return days < 30;
+}
+
 function staffNamedIn(directors: string): string | null {
   if (!liveBook) return null;
   const text = directors.toLowerCase();
@@ -1193,7 +1212,8 @@ export function vendorSignals(v: Vendor, ledger?: Ledger): { band: Band; lines: 
     lines.push(`Pays into the same ${v.bank} account as ${twins.map((t) => t.name).join(", ")}.`);
     blocked = true;
   }
-  if (v.shelf) {
+  const young = shelfFromDates(v.incorporated, v.firstPaid);
+  if (v.shelf || young === true) {
     lines.push(`Incorporated ${v.incorporated}. First invoice ${v.firstPaid}.`);
     blocked = true;
   }
@@ -1765,7 +1785,8 @@ export function supplierChecks(v: Vendor, ledger?: Ledger): { band: Band; checks
   const kin = kinOf(v.id, ledger);
   const twins = listedVendors().filter((o) => o.id !== v.id && o.accountNumber === v.accountNumber);
   const named = namesMatch(v.name, v.accountName);
-  const shelfKnown = dateWritten(v.incorporated);
+  const young = shelfFromDates(v.incorporated, v.firstPaid);
+  const shelf = v.shelf || young === true;
   const tinKnown = tinWritten(v.tin);
   const staff = staffNamedIn(v.directors);
   const checks: SupplierCheck[] = [
@@ -1783,13 +1804,13 @@ export function supplierChecks(v: Vendor, ledger?: Ledger): { band: Band; checks
     },
     {
       name: "Not a shelf company",
-      passed: shelfKnown && !v.shelf,
-      state: !shelfKnown ? "open" : v.shelf ? "fail" : "pass",
-      detail: !shelfKnown
-        ? "No incorporation date is on file, so this is not called a shelf company and not called old."
-        : v.shelf
-          ? `Incorporated ${v.incorporated}. First invoice ${v.firstPaid}.`
-          : "The company was not opened and invoiced in the same short window.",
+      passed: young === false && !v.shelf,
+      state: shelf ? "fail" : young === false ? "pass" : "open",
+      detail: shelf
+        ? `Incorporated ${v.incorporated}. First invoice ${v.firstPaid}. A company billed within 30 days of opening does not pass.`
+        : young === false
+          ? "The first invoice is well after the company opened."
+          : "A full opening date and a full first-invoice date are not both on file, so this is not called old.",
     },
     {
       name: "The account is the company",
@@ -2496,4 +2517,8 @@ function kinRecord(value: unknown): Record<string, string> {
 
 export function todayStamp(): string {
   return new Date().toISOString().slice(0, 10);
+}
+
+export function nowStamp(): string {
+  return new Date().toISOString().slice(0, 16);
 }

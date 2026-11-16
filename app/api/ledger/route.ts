@@ -1,5 +1,5 @@
 import { exclusive } from "@/lib/exclusive";
-import { acceptLedger, forPerson, openSeal, readCompany, readCookie, readLedger, refuseCrossSite, writeLedger } from "@/lib/door.server";
+import { acceptLedger, forPerson, liveSeat, readCompany, readCookie, readLedger, refuseCrossSite, writeLedger } from "@/lib/door.server";
 import { initialLedger, keepStoredNotes, redactNotes, todayStamp, type Ledger } from "@/lib/ledger";
 import { serial } from "@/lib/store";
 
@@ -12,10 +12,10 @@ function locked(error: unknown) {
 export async function GET(request: Request) {
   const foreign = refuseCrossSite(request);
   if (foreign) return foreign;
-  const person = openSeal(readCookie(request));
+  const person = await liveSeat(readCookie(request));
   if (!person) return Response.json({ error: "Sign in as yourself." }, { status: 401 });
   try {
-    const company = await readCompany();
+    const company = await readCompany(person.id);
     const ledger = redactNotes(forPerson(await readLedger(), person.role), person.role);
     return Response.json({ ledger, person, company });
   } catch (error) {
@@ -26,20 +26,20 @@ export async function GET(request: Request) {
 export const POST = serial(async (request: Request) => {
   const foreign = refuseCrossSite(request);
   if (foreign) return foreign;
-  const person = openSeal(readCookie(request));
+  const person = await liveSeat(readCookie(request));
   if (!person) return Response.json({ error: "Sign in as yourself." }, { status: 401 });
   const next = (await request.json().catch(() => null)) as Ledger | null;
   if (!next) return Response.json({ error: "Nothing was sent." }, { status: 400 });
   try {
     // One change at a time, so two seats saving together cannot overwrite each other.
     return await exclusive("ledger", async () => {
-      await readCompany();
+      await readCompany(person.id);
       const stored = await readLedger();
       const prev = forPerson(stored, person.role);
       const result = acceptLedger(prev, keepStoredNotes(stored, next, person.role), person.role, person.name);
       if ("error" in result) return Response.json({ error: result.error }, { status: 403 });
       await writeLedger(result.ok);
-      const company = await readCompany();
+      const company = await readCompany(person.id);
       return Response.json({ ledger: redactNotes(result.ok, person.role), person, company });
     });
   } catch (error) {
@@ -50,7 +50,7 @@ export const POST = serial(async (request: Request) => {
 export const PUT = serial(async (request: Request) => {
   const foreign = refuseCrossSite(request);
   if (foreign) return foreign;
-  const person = openSeal(readCookie(request));
+  const person = await liveSeat(readCookie(request));
   if (!person) return Response.json({ error: "Sign in as yourself." }, { status: 401 });
   if (person.role !== "chairman") {
     return Response.json({ error: "Only the owner can restore the sample. A decision cannot be wiped." }, { status: 403 });

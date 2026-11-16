@@ -15,7 +15,7 @@ function asRequest(token: string | null): Request {
 }
 
 test("deleting a seat removes that sign-in and leaves the payment record", async () => {
-  const { beginSignIn, claimOwner, eraseAccount, giveCode, readLedger, seal } = await import("./door.server");
+  const { beginSignIn, claimOwner, eraseAccount, giveCode, issueSeat, readLedger } = await import("./door.server");
   const ownerCode = "yard-gate-19";
   const claimed = await claimOwner(ownerCode, "");
   assert.equal("error" in claimed, false);
@@ -23,16 +23,16 @@ test("deleting a seat removes that sign-in and leaves the payment record", async
   const gone = await eraseAccount(asRequest(null), "DELETE", false);
   assert.equal("error" in gone && gone.error.includes("Sign in"), true);
 
-  const wrong = await eraseAccount(asRequest(seal("owner")), "no", false);
+  const wrong = await eraseAccount(asRequest(await issueSeat("owner")), "no", false);
   assert.equal("error" in wrong && wrong.status, 400);
 
-  const officer = await giveCode(asRequest(seal("owner")), "amaka", "gate-44");
+  const officer = await giveCode(asRequest(await issueSeat("owner")), "amaka", "gate-44");
   assert.equal("ok" in officer, true);
-  const blocked = await eraseAccount(asRequest(seal("amaka")), "DELETE", true);
+  const blocked = await eraseAccount(asRequest(await issueSeat("amaka")), "DELETE", true);
   assert.equal("error" in blocked && blocked.status, 403);
 
   const before = await readLedger();
-  const removed = await eraseAccount(asRequest(seal("owner")), "delete", true);
+  const removed = await eraseAccount(asRequest(await issueSeat("owner")), "delete", true);
   assert.equal("ok" in removed, true);
   if (!("ok" in removed)) return;
   assert.match(removed.kept, /payment record stays/);

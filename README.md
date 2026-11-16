@@ -56,7 +56,7 @@ A worker’s performance, on this door, is not a score. It is whether the work t
 
 ## This build
 
-The ledger in the app starts as a practice book for Bonny Reach Energy. It is not a bank connection, and it does not move money. The company's bank still pays. Release, refusal, field confirmation, and witness notes are decided in Oasward.
+The ledger in the app starts as a practice book for Bonny Reach Energy. It is not a bank connection, and it does not move money. The company's bank still pays. Release, refusal, field confirmation, and witness notes are decided in Oasward. A pasted statement shows every debit, including one with no account and one that fits two bills. A statement with a running balance is refused if a line does not follow the one above it. An account that was not pasted is not seen. This is not a promise that a kobo cannot leave.
 
 The copy kept on a device is sealed with a PIN of six to twelve digits chosen on that device (AES-256-GCM, key from PBKDF2 with 210,000 rounds). The PIN is never sent or stored, and the key lives only in memory, so a lost phone shows nothing. Five wrong tries start a wait that doubles to fifteen minutes. That wait is kept on the device, so it slows a person at the screen, but it does not stop someone who copies the stored file and guesses offline; a long PIN is the real defence. Forgetting the PIN means clearing the copy and syncing again, and anything made without signal that had not synced is lost. Leaving keeps the sealed copy only if something has not synced.
 

@@ -52,6 +52,18 @@ function newestStatement(ledger: Ledger): string {
 
 const MAIL_KEY = "oasward.alert.mail";
 
+let companyFlight: Promise<{ trial?: string; brief?: { id: string; name: string; open: boolean; bills: number; waiting: number; sealed: string[] }[] }> | null = null;
+
+function companyView() {
+  companyFlight ??= fetch("/api/company")
+    .then((response) => (response.ok ? response.json() : {}))
+    .catch(() => ({}))
+    .finally(() => {
+      companyFlight = null;
+    });
+  return companyFlight;
+}
+
 function keyBytes(value: string): Uint8Array {
   const padded = value.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (value.length % 4)) % 4);
   const raw = atob(padded);
@@ -314,8 +326,7 @@ function Today({
   const [trial, setTrial] = useState("");
   useEffect(() => {
     if (ledger.role !== "chairman") return;
-    void fetch("/api/company")
-      .then((response) => response.json())
+    void companyView()
       .then((data) => {
         if (typeof data.trial === "string") setTrial(data.trial);
       })
@@ -393,8 +404,7 @@ function Command({ ledger, onOpen }: { ledger: Ledger; onOpen: (id: string) => v
   const [brief, setBrief] = useState<{ id: string; name: string; open: boolean; bills: number; waiting: number; sealed: string[] }[]>([]);
   useEffect(() => {
     if (ledger.role !== "chairman") return;
-    void fetch("/api/company")
-      .then((res) => res.json())
+    void companyView()
       .then((data) => {
         if (Array.isArray(data.brief)) setBrief(data.brief);
       })

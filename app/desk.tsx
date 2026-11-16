@@ -165,6 +165,9 @@ export default function Desk() {
 
   useEffect(() => {
     setNotice(null);
+    if (step === "factor" || step === "face-setup" || step === "face") {
+      void import("@simplewebauthn/browser");
+    }
     if (step === "face-setup" || step === "face") {
       // Learn up front whether this install lets a phone without a working face or fingerprint continue.
       fetch("/api/enter/face")
@@ -343,7 +346,9 @@ export default function Desk() {
   async function openDesk() {
     try {
       if (typeof navigator !== "undefined" && !navigator.onLine) throw new Error("offline");
-      const doorRes = await fetch("/api/enter", { signal: within(8000) });
+      const doorResPromise = fetch("/api/enter", { signal: within(8000) });
+      const bookResPromise = fetch("/api/ledger", { signal: within(8000) }).catch(() => null);
+      const doorRes = await doorResPromise;
       if (!doorRes.ok) throw new Error("door");
       const door = await doorRes.json();
       setPeople(door.people ?? []);
@@ -375,7 +380,8 @@ export default function Desk() {
           return;
         }
       }
-      const bookRes = await fetch("/api/ledger", { signal: within(8000) });
+      const bookRes = await bookResPromise;
+      if (!bookRes) throw new Error("book");
       const book = await bookRes.json();
       if (!bookRes.ok) throw new Error(book.error || "book");
       setPerson(door.person);

@@ -1169,8 +1169,10 @@ function tinWritten(tin: string): boolean {
   return /\d/.test(tin) && !/not on file|not written|not checked/i.test(tin);
 }
 
-function dateWritten(value: string): boolean {
-  return /\d{4}/.test(value);
+/** True only when the public search returned the RC, the tax number, and the opening date. A typed value is not this. */
+function nigeriaConfirmed(vendor: Vendor): boolean {
+  const ng = vendor.ng;
+  return Boolean(ng && ng.state === "active" && ng.rc && ng.tin && ng.opened);
 }
 
 /** A full date, not a year on its own. A year is not enough to call a company old or new. */
@@ -1495,12 +1497,29 @@ export function liveFlags(p: Payment, ledger: Ledger): Flag[] {
       detail: "The owner signs four things: they asked about family, they saw the papers, they know this invoice is from this company, and they know this bank account. An unsigned vendor does not get paid.",
     });
   }
-  if (!tinWritten(vendor.tin) || !dateWritten(vendor.incorporated) || vendor.directors.trim().split(/\s+/).length < 2) {
+  if (!nigeriaConfirmed(vendor)) {
+    const ng = vendor.ng;
     flags.push({
       code: "papers",
       severity: "hard",
-      title: "The papers are not written",
-      detail: "Write the tax number, the year the company opened, and a director's full name. This program does not call the tax office. A blank is not a pass.",
+      title: "The register has not returned the papers",
+      detail:
+        ng?.state === "unreachable"
+          ? "The public search did not answer. A typed tax number, year, or director was not counted."
+          : ng?.state === "absent"
+            ? "This exact name is not on the public search. What was typed does not put it there."
+            : ng?.state === "inactive"
+              ? "The public search returned this name and it is not active."
+              : ng?.state === "active"
+                ? "The public search returned the name, but not the RC, the tax number, and the opening date. A typed value does not fill the gap."
+                : "A typed tax number, year, or director is not a check. The public search has to return them.",
+    });
+  } else if (vendor.tin.replace(/\D/g, "") && vendor.ng?.tin && vendor.tin.replace(/\D/g, "") !== vendor.ng.tin.replace(/\D/g, "")) {
+    flags.push({
+      code: "papers",
+      severity: "hard",
+      title: "The typed tax number is not the register's",
+      detail: `The bill says ${vendor.tin}. The register returned ${vendor.ng.tin}. They are not the same.`,
     });
   }
   if (!accountFits(vendor.accountNumber)) {
@@ -1563,15 +1582,29 @@ export function liveFlags(p: Payment, ledger: Ledger): Flag[] {
       detail: `The unit price is ${Math.round(p.amount / p.qty)} ${billMoney(p, ledger.currency)}. The ceiling for ${goods} is ${ceiling.unitNaira} ${payCurrency(ceiling.currency)}. This is the owner's number, not a live market.`,
     });
   }
-  if (vendor.world?.state !== "active" && !ledger.registry?.[vendor.id]) {
+  const onRegister = vendor.world?.state === "active" || (vendor.ng?.state === "active" && Boolean(vendor.ng.rc));
+  if (!onRegister) {
     flags.push({
       code: "registry",
       severity: "hard",
-      title: "Not on a register you have checked",
-      detail: "There is no active global number, and the owner has not recorded a CAC check. This program does not call CAC.",
+      title: "No register has returned this name",
+      detail:
+        vendor.ng?.state === "unreachable"
+          ? "The public search did not answer. A typed CAC number was not counted."
+          : vendor.ng?.state === "absent"
+            ? "This exact name is not on the public search. What was typed does not put it there."
+            : vendor.ng?.state === "inactive"
+              ? "The public search returned this name and it is not active."
+              : "A typed CAC number is not a check. The public search has to return this exact name as active.",
     });
   }
   if (p.needsField) {
+    flags.push({
+      code: "arrival",
+      severity: "hard",
+      title: "Typed numbers are not the goods",
+      detail: "The invoice, the price, and the gate counts were typed by people at this company. Two of them agreeing does not show the goods are there. Only the owner can release this, and the note is kept.",
+    });
     const measures = ledger.measured?.[p.id] ?? [];
     const counted = [...new Set(ledger.counts?.[p.id] ?? [])];
     for (const name of counted) {
@@ -1857,7 +1890,6 @@ export function supplierChecks(v: Vendor, ledger?: Ledger): { band: Band; checks
   const named = namesMatch(v.name, v.accountName);
   const young = shelfFromDates(v.incorporated, v.firstPaid);
   const shelf = v.shelf || young === true;
-  const tinKnown = tinWritten(v.tin);
   const tinDigits = v.tin.replace(/\D/g, "");
   const registerTin = v.ng?.tin?.replace(/\D/g, "") ?? "";
   const tinFromRegister = registerTin.length >= 6 && tinDigits.length >= 6 && registerTin === tinDigits;
@@ -1900,17 +1932,13 @@ export function supplierChecks(v: Vendor, ledger?: Ledger): { band: Band; checks
     },
     {
       name: "TIN on the book",
-      passed: tinFromRegister || (!tinDisagrees && tinKnown && v.tinValid),
-      state: tinFromRegister ? "pass" : tinDisagrees ? "fail" : !tinKnown ? "open" : v.tinValid ? "pass" : "fail",
+      passed: tinFromRegister,
+      state: tinFromRegister ? "pass" : tinDisagrees ? "fail" : "open",
       detail: tinFromRegister
-        ? `The tax number on the bill is the one the register holds for this RC (${v.ng?.tin}).`
+        ? `The tax number matches the one the register returned (${v.ng?.tin}).`
         : tinDisagrees
-          ? `The bill says ${v.tin}. The register holds ${v.ng?.tin} for this company. They are not the same.`
-          : !tinKnown
-            ? "No TIN is on file. That is not a failed tax check, and this program does not call the tax office unless the public register returns one."
-            : v.tinValid
-              ? "On this book the TIN is marked valid. The public register has not returned a tax number for this company."
-              : "On this book the TIN is marked not valid. The public register has not returned a tax number for this company.",
+          ? `The bill says ${v.tin}. The register returned ${v.ng?.tin}. They are not the same.`
+          : "No tax number has come back from the register. A number typed on the bill is not a check.",
     },
     {
       name: "Global legal-entity register",
@@ -2176,16 +2204,10 @@ function applyOwnerGates(
     next = { ...next, ceilings };
   }
   if (sent.registry && !sameJson(sent.registry, next.registry)) {
-    const registry = { ...(next.registry ?? {}) };
     for (const id of Object.keys(sent.registry)) {
-      if (registry[id]) continue;
-      if (!listedVendors().some((vendor) => vendor.id === id)) return { error: "That vendor is not on this company." };
-      const rc = cleanText(sent.registry[id]?.rc, 20).toUpperCase();
-      if (!/^RC[0-9A-Z]{3,16}$/.test(rc.replace(/\s+/g, ""))) return { error: "Write the CAC number as RC followed by the digits." };
-      registry[id] = { rc: rc.replace(/\s+/g, ""), at: today };
-      note("registry", "Chairman", `CAC ${registry[id].rc} recorded for ${vendorById(id).name}. This program did not call CAC.`, "ok");
+      if (next.registry?.[id]) continue;
+      return { error: "A typed CAC number is not a check and was not saved." };
     }
-    next = { ...next, registry };
   }
   return { ok: next };
 }

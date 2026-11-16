@@ -897,7 +897,6 @@ function Gates({ ledger, onChange, onOpened }: { ledger: Ledger; onChange: (next
   const [invoiceList, setInvoiceList] = useState("");
   const [ceilingGoods, setCeilingGoods] = useState("");
   const [ceilingNaira, setCeilingNaira] = useState("");
-  const [rc, setRc] = useState("");
   const [note, setNote] = useState<string | null>(null);
   const vendors = knownVendors();
   const waiting = Object.keys(ledger.released).filter((id) => !ledger.paid?.[id]);
@@ -1010,29 +1009,7 @@ function Gates({ ledger, onChange, onOpened }: { ledger: Ledger; onChange: (next
         </form>
       ) : null}
       {owner && vendors.length > 0 ? (
-        <form
-          className="card"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (!vendorId || rc.trim().length < 5) return;
-            onChange(
-              { ...ledger, registry: { ...ledger.registry, [vendorId]: { rc: rc.trim(), at: todayStamp() } } },
-              "The CAC number is on the vendor. Use Look this name up on the public register for the live check.",
-            );
-            setRc("");
-          }}
-        >
-          <span>CAC check you did yourself</span>
-          <select value={vendorId} onChange={(event) => setVendorId(event.target.value)} aria-label="Vendor to record">
-            {vendors.map((vendor) => (
-              <option key={vendor.id} value={vendor.id}>
-                {vendor.name}
-              </option>
-            ))}
-          </select>
-          <input className="counter" value={rc} onChange={(event) => setRc(event.target.value)} placeholder="RC number" aria-label="CAC number" />
-          <button type="submit" className="primary">Record the check</button>
-        </form>
+        <p className="muted">A CAC number, a tax number, or a director typed here is not a check. Look the company name up. Only what the public search returns can pass.</p>
       ) : null}
       {owner ? (
         <form

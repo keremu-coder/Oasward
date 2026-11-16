@@ -1,0 +1,35 @@
+import Link from "next/link";
+import { certificateKey } from "@/lib/cert";
+import { BRAND } from "@/lib/brand";
+import { LegalLinks } from "../legal";
+import { CheckCertificate } from "./check";
+
+export const dynamic = "force-dynamic";
+
+export const metadata = {
+  title: `Security certificate | ${BRAND}`,
+  description: "The public key that signs an Oasward security certificate, and a place to check one.",
+};
+
+export default function Security() {
+  let key = "";
+  let missing = "";
+  try {
+    key = certificateKey();
+  } catch (error) {
+    missing = error instanceof Error ? error.message : "This server has no signing key.";
+  }
+  return (
+    <main className="paper-page">
+      <p className="mark">{BRAND}</p>
+      <Link href="/" className="back">Back to the book</Link>
+      <h1>Security certificate</h1>
+      <p>The owner issues a certificate from the book. It names the company, the time, and whether every line of the history matches the one before it. This server signs it.</p>
+      <p>Match the public key on the certificate with the key below. Then check the signature. If either one fails, the paper was changed, or it was not signed here.</p>
+      {key ? <p className="notice" style={{ wordBreak: "break-all" }}>{key}</p> : <p className="notice">{missing}</p>}
+      <CheckCertificate />
+      <p className="muted">The padlock on this site is the host's certificate. The certificate above is this server's signature on one book. An outside auditor has not signed this key.</p>
+      <LegalLinks />
+    </main>
+  );
+}

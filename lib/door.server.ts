@@ -108,7 +108,14 @@ async function readExtras(): Promise<DoorPerson[]> {
     seen.add(person.id);
     extras.push(person);
   }
-  return extras.slice(0, 2000);
+  return extras.slice(0, 500);
+}
+
+/** Chairs included on this install. The owner cannot raise it. A signed licence sets MAVREN_SEAT_CAP. */
+export function seatCap(): number {
+  const raw = Number(process.env.MAVREN_SEAT_CAP);
+  const chosen = Number.isFinite(raw) && raw >= DOOR.length ? Math.floor(raw) : 60;
+  return Math.min(500, Math.max(DOOR.length, chosen));
 }
 
 async function doorList(): Promise<DoorPerson[]> {
@@ -573,6 +580,7 @@ export async function doorState(signedIn = false) {
   });
   return {
     people,
+    seats: { used: people.length, included: seatCap() },
     needsOwnerCode: !codes.owner,
     company: signedIn && company ? { name: company.name, seats: company.seats, ownBills: company.payments.length, live: company.live } : null,
   };
@@ -699,7 +707,9 @@ export async function addSeat(request: Request, name: string, role: string): Pro
   if (!EXTRA_ROLES.includes(role as Role)) return { error: "There is one owner. This person takes finance, procurement, site, the gate, or witness." };
   const made = await exclusive("people", async (): Promise<{ error: string } | { ok: true; person: DoorPerson }> => {
     const extras = await readExtras();
-    if (extras.length >= 2000) return { error: "This install holds 2000 people. Another one was not added." };
+    const cap = seatCap();
+    if (DOOR.length + extras.length >= cap) return { error: `${cap} chairs are included on this install. The next person is on the licence.` };
+    if (extras.length >= 500) return { error: "This install cannot hold another person." };
     const company = await readCompany();
     const want = cleanName.toLowerCase();
     const taken = [...DOOR, ...extras].some((person) => (company.seats[person.id] || person.name).trim().toLowerCase() === want);

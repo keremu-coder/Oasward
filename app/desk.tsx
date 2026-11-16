@@ -103,6 +103,7 @@ export default function Desk() {
   const [seatCode, setSeatCode] = useState("");
   const [addName, setAddName] = useState("");
   const [addRole, setAddRole] = useState("finance");
+  const [seatUse, setSeatUse] = useState({ used: 7, included: 60 });
   const [setupKey, setSetupKey] = useState("");
   const [who, setWho] = useState("owner");
   const [code, setCode] = useState("");
@@ -346,6 +347,7 @@ export default function Desk() {
       if (!doorRes.ok) throw new Error("door");
       const door = await doorRes.json();
       setPeople(door.people ?? []);
+      if (door.seats && typeof door.seats.used === "number" && typeof door.seats.included === "number") setSeatUse(door.seats);
       setNeedsOwnerCode(Boolean(door.needsOwnerCode));
       rememberCompany(door.company);
       if (!door.person) {
@@ -784,6 +786,7 @@ export default function Desk() {
     setSeatCode("");
     const door = await fetch("/api/enter").then((response) => response.json());
     setPeople(door.people ?? []);
+    if (door.seats && typeof door.seats.used === "number" && typeof door.seats.included === "number") setSeatUse(door.seats);
     setNotice("The code is set. It is not stored anywhere in the system.");
   }
 
@@ -807,6 +810,7 @@ export default function Desk() {
     if (data.person?.id) setSeatWho(data.person.id);
     const door = await fetch("/api/enter").then((response) => response.json());
     setPeople(door.people ?? []);
+    if (door.seats && typeof door.seats.used === "number" && typeof door.seats.included === "number") setSeatUse(door.seats);
     setNotice(`${data.person?.name ?? name} is on the door as ${data.door ?? addRole}. Set a code, then tell them that door.`);
   }
 
@@ -823,6 +827,7 @@ export default function Desk() {
     }
     const door = await fetch("/api/enter").then((response) => response.json());
     setPeople(door.people ?? []);
+    if (door.seats && typeof door.seats.used === "number" && typeof door.seats.included === "number") setSeatUse(door.seats);
     setNotice("That person is off the door. The old sign-in no longer opens. The payment record stays.");
   }
 
@@ -1840,6 +1845,8 @@ export default function Desk() {
           seatCode={seatCode}
           addName={addName}
           addRole={addRole}
+          seatsUsed={seatUse.used}
+          seatsIncluded={seatUse.included}
           onSeatWho={setSeatWho}
           onSeatCode={setSeatCode}
           onAddName={setAddName}
@@ -2497,6 +2504,8 @@ function RecordView({
   seatCode,
   addName,
   addRole,
+  seatsUsed,
+  seatsIncluded,
   onSeatWho,
   onSeatCode,
   onAddName,
@@ -2516,6 +2525,8 @@ function RecordView({
   seatCode: string;
   addName: string;
   addRole: string;
+  seatsUsed: number;
+  seatsIncluded: number;
   onSeatWho: (value: string) => void;
   onSeatCode: (value: string) => void;
   onAddName: (value: string) => void;
@@ -2554,7 +2565,7 @@ function RecordView({
       </div>
       {canRead ? (
         <div className="actions">
-          <p>Add the next person. They take finance, procurement, site, the gate, or witness. They are not a second owner.</p>
+          <p>Add the next person. They take finance, procurement, site, the gate, or witness. They are not a second owner. {seatsUsed} of {seatsIncluded} chairs are in use. Chairs past {seatsIncluded} are on the licence.</p>
           <input className="counter" value={addName} onChange={(event) => onAddName(event.target.value)} placeholder="Full name" aria-label="Name of the person to add" />
           <select value={addRole} onChange={(event) => onAddRole(event.target.value)} aria-label="Chair for the new person">
             <option value="finance">Finance</option>

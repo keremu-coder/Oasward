@@ -1220,9 +1220,13 @@ export function vendorSignals(v: Vendor, ledger?: Ledger): { band: Band; lines: 
     lines.push(`Pays into the same ${v.bank} account as ${twins.map((t) => t.name).join(", ")}.`);
     blocked = true;
   }
-  const young = shelfFromDates(v.incorporated, v.firstPaid);
-  if (v.shelf || young === true) {
-    lines.push(`Incorporated ${v.incorporated}. First invoice ${v.firstPaid}.`);
+  const young = shelfFromDates(liveBook ? (v.ng?.opened ?? "") : v.incorporated, v.firstPaid);
+  if ((!liveBook && v.shelf) || young === true) {
+    lines.push(
+      liveBook && v.ng?.opened
+        ? `The register opened this name on ${v.ng.opened}. First invoice ${v.firstPaid}.`
+        : `Incorporated ${v.incorporated}. First invoice ${v.firstPaid}.`,
+    );
     blocked = true;
   }
   if (v.ng?.state === "inactive" || v.ng?.state === "absent") {
@@ -1488,6 +1492,12 @@ export function liveFlags(p: Payment, ledger: Ledger): Flag[] {
   }
   const order = orderFlag(p, ledger.orders, vendor.accountNumber);
   if (order) flags.push(order);
+  flags.push({
+    code: "arrival",
+    severity: "hard",
+    title: "Typed numbers are not the goods",
+    detail: "The invoice, the price, the quantity, and any gate count were typed by people at this company. Marking the bill as not arriving does not change that. Two people agreeing does not show the goods are there. Only the owner can release this, and the note is kept.",
+  });
   const signed = ledger.vendorOk?.[vendor.id];
   if (!signed?.family || !signed.papers || !signed.invoice || !signed.account) {
     flags.push({
@@ -1599,12 +1609,6 @@ export function liveFlags(p: Payment, ledger: Ledger): Flag[] {
     });
   }
   if (p.needsField) {
-    flags.push({
-      code: "arrival",
-      severity: "hard",
-      title: "Typed numbers are not the goods",
-      detail: "The invoice, the price, and the gate counts were typed by people at this company. Two of them agreeing does not show the goods are there. Only the owner can release this, and the note is kept.",
-    });
     const measures = ledger.measured?.[p.id] ?? [];
     const counted = [...new Set(ledger.counts?.[p.id] ?? [])];
     for (const name of counted) {
@@ -1888,8 +1892,8 @@ export function supplierChecks(v: Vendor, ledger?: Ledger): { band: Band; checks
   const kin = kinOf(v.id, ledger);
   const twins = listedVendors().filter((o) => o.id !== v.id && o.accountNumber === v.accountNumber);
   const named = namesMatch(v.name, v.accountName);
-  const young = shelfFromDates(v.incorporated, v.firstPaid);
-  const shelf = v.shelf || young === true;
+  const young = shelfFromDates(liveBook ? (v.ng?.opened ?? "") : v.incorporated, v.firstPaid);
+  const shelf = liveBook ? young === true : v.shelf || young === true;
   const tinDigits = v.tin.replace(/\D/g, "");
   const registerTin = v.ng?.tin?.replace(/\D/g, "") ?? "";
   const tinFromRegister = registerTin.length >= 6 && tinDigits.length >= 6 && registerTin === tinDigits;
@@ -1898,9 +1902,9 @@ export function supplierChecks(v: Vendor, ledger?: Ledger): { band: Band; checks
   const checks: SupplierCheck[] = [
     {
       name: "Not tied to staff",
-      passed: !kin && !staff,
-      state: kin || staff ? "fail" : "pass",
-      detail: kin || (staff ? `${staff} is named among the directors.` : "No director on this company matches a staff family."),
+      passed: !kin && !staff && !liveBook,
+      state: kin || staff ? "fail" : liveBook ? "open" : "pass",
+      detail: kin || (staff ? `${staff} is named among the directors.` : liveBook ? "The directors were typed, or left blank. Neither is a clear. The public search does not return directors." : "No director on this company matches a staff family."),
     },
     {
       name: "Its own bank account",
@@ -1913,10 +1917,14 @@ export function supplierChecks(v: Vendor, ledger?: Ledger): { band: Band; checks
       passed: young === false && !v.shelf,
       state: shelf ? "fail" : young === false ? "pass" : "open",
       detail: shelf
-        ? `Incorporated ${v.incorporated}. First invoice ${v.firstPaid}. A company billed within 30 days of opening does not pass.`
+        ? liveBook && v.ng?.opened
+          ? `The register opened this name on ${v.ng.opened}. First invoice ${v.firstPaid}. A company billed within 30 days of opening does not pass.`
+          : `Incorporated ${v.incorporated}. First invoice ${v.firstPaid}. A company billed within 30 days of opening does not pass.`
         : young === false
           ? "The first invoice is well after the company opened."
-          : "A full opening date and a full first-invoice date are not both on file, so this is not called old.",
+          : liveBook
+            ? "The public search did not return an opening date. A year typed on the bill is not a check."
+            : "A full opening date and a full first-invoice date are not both on file, so this is not called old.",
     },
     {
       name: "Corporate Affairs Commission",

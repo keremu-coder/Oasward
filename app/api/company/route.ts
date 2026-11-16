@@ -278,25 +278,20 @@ function addBill(book: CompanyBook, bill: NonNullable<{
   if (!words.some((word) => word.length >= 3 && purpose.toLowerCase().includes(word.toLowerCase()))) {
     return { error: `Name the goods with one of these words: ${words.join(", ")}.` };
   }
-  const directors = clean(bill.directors, 80);
-  const tin = clean(bill.tin, 20);
-  const incorporated = clean(bill.incorporated, 20);
   const accountName = clean(bill.accountName, 80);
   const accountNumber = clean(bill.accountNumber, 34).replace(/\s+/g, "").toUpperCase();
   const accountOk = /^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(accountNumber) || /^\d{8,34}$/.test(accountNumber);
-  if (directors.split(/\s+/).filter(Boolean).length < 2) return { error: "Write the director's full name." };
-  if (!/\d{8,}/.test(tin)) return { error: "Write the tax number. A blank is not a pass." };
-  if (!/\d{4}/.test(incorporated)) return { error: "Write the year the company opened." };
+  if (bill.needsField === false) return { error: "A bill cannot be marked as not arriving. That switch was not saved." };
   if (accountName.length < 2) return { error: "Write the name on the bank account." };
   if (!accountOk) return { error: "Write the account as the bank has it. An account that does not fit is not shortened." };
   if (sameLegalName(vendorName, book.name)) return { error: "This vendor is your own company. That payment stays out." };
   const id = randomBytes(4).toString("hex");
-  const openedOn = ng?.opened || incorporated;
+  const openedOn = ng?.opened || "";
   const vendor: Vendor = {
     id: `co-${id}`,
     name: vendorName,
     cac: ng?.rc || "Not on file",
-    tin,
+    tin: ng?.tin || "",
     tinValid: false,
     incorporated: openedOn,
     firstPaid: todayStamp(),
@@ -304,7 +299,7 @@ function addBill(book: CompanyBook, bill: NonNullable<{
     bank: clean(bill.bank, 40) || "Not on file",
     accountName,
     accountNumber,
-    directors,
+    directors: "",
     historicalPaid: 0,
     world: checked ?? { state: "unreachable", note: "The global register did not answer. Nothing was assumed." },
     ...(ng ? { ng } : {}),
@@ -319,7 +314,7 @@ function addBill(book: CompanyBook, bill: NonNullable<{
     po: null,
     poAmount: null,
     invoice,
-    needsField: bill.needsField !== false,
+    needsField: true,
     splitGroup: null,
     date: todayStamp(),
     qty,

@@ -41,7 +41,7 @@ export const SCALE = [
   "A. One gate, for two weeks. The owner opens the next gate. An officer cannot.",
   "B. The payment file contains only a released bill, in that bill's currency, in the form a bank already uploads. Finance may seal it when every bill is at or under the line. A bill over the line is sealed by the owner. The account pays only that file once the bank confirms it. This build does not plug into the bank.",
   "C. Each company is its own book. The owner sees every company on one list. Finance works in the company that is open.",
-  "A typed CAC number, tax number, director, or gate count does not pass. Only a name the public search returned as active passes. Two people agreeing on a count does not show the goods are there. Only the owner releases that bill.",
+  "A typed CAC number, tax number, director, year, or gate count is not saved as a check and does not pass. Only what the public search returned can pass. A bill cannot be marked as not arriving. Two people agreeing on a count does not show the goods are there. Only the owner releases that bill, and the note is kept.",
 ];
 
 export function offerLine(customer: Customer, sites: number, companies: number, volume: Volume, billing: Billing = "year"): string {

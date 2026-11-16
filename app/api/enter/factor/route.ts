@@ -9,6 +9,6 @@ export const POST = serial(async (request: Request) => {
   if ("error" in result) return Response.json({ error: result.error }, { status: result.locked ? 429 : 401 });
   const headers = new Headers();
   for (const cookie of result.cookies) headers.append("set-cookie", cookie);
-  if ("step" in result) return Response.json({ step: result.step }, { headers });
+  if ("step" in result) return Response.json({ step: result.step, canSkip: result.canSkip }, { headers });
   return Response.json({ person: result.person }, { headers });
 });

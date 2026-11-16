@@ -1022,7 +1022,7 @@ async function recordInAudit(text: string, company = "home"): Promise<void> {
 export async function finishSignIn(
   token: string | null,
   digits: string,
-): Promise<{ error: string; locked?: boolean } | { person: { id: string; name: string; role: Role }; cookies: string[] } | { step: "face" | "face-setup"; cookies: string[] }> {
+): Promise<{ error: string; locked?: boolean } | { person: { id: string; name: string; role: Role }; cookies: string[] } | { step: "face" | "face-setup"; canSkip: boolean; cookies: string[] }> {
   const wait = openBody<Wait>("wait", token);
   if (!wait || (wait.kind !== "setup" && wait.kind !== "factor")) return { error: "Enter your code again, then the six numbers." };
   const scope = wait.id === "owner" ? "home" : (await heldCompany(wait.co || "home"));
@@ -1070,7 +1070,7 @@ export async function finishSignIn(
     const keys = await readKeys();
     const step = keys.some((key) => key.person === person.id) ? "face" : "face-setup";
     const held = sealBody("wait", { id: person.id, kind: step, co: "home" }, 10 * 60 * 1000);
-    return { step, cookies: [waitCookie(held)] };
+    return { step, canSkip: !strictDevice(), cookies: [waitCookie(held)] };
   }
   return { person, cookies: [setCookie(await issueSeat(person.id, scope)), clearWait()] };
 }
@@ -1174,7 +1174,7 @@ export async function faceOptions(request: Request): Promise<{ error: string } |
     allowCredentials: keys.map((key) => ({ id: key.id })),
   });
   const cookie = waitCookie(sealBody("wait", { id: "owner", kind: "face", challenge: options.challenge }, 10 * 60 * 1000));
-  return { step: "face", options, cookie, canSkip: false };
+  return { step: "face", options, cookie, canSkip: !strictDevice() };
 }
 
 export async function faceCheck(
@@ -1189,7 +1189,7 @@ export async function faceCheck(
   if (!person) return { error: "The owner is not on the door." };
   const { origin, rpID } = relyingParty(request);
   // Older phones that cannot check a face or fingerprint: only when the installer set MAVREN_DEVICE_CHECK=relaxed.
-  if (skip && wait.kind === "face-setup" && !strictDevice()) return { person, cookies: [setCookie(await issueSeat(person.id)), clearWait()] };
+  if (skip && !strictDevice() && (wait.kind === "face" || wait.kind === "face-setup")) return { person, cookies: [setCookie(await issueSeat(person.id)), clearWait()] };
   if (wait.kind === "face-setup") {
     const verified = await verifyRegistrationResponse({
       response: response as RegistrationResponseJSON,

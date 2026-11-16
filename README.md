@@ -53,6 +53,7 @@ The first 14 days are one company. The bills they file stay. On day 15 a new rel
 These are not in the app. Nothing in the book can invent them.
 
 - **Mail.** A free Resend key (it starts with `re_`) or a free Brevo key, plus the address it may send from. Set `OASWARD_MAIL_KEY` and `OASWARD_ALERT_FROM` on the host. In the app, keep the address the mail should reach. Until both are set, a red bill is not emailed.
+- **The bank.** Excel, Sage, QuickBooks, and a bank file (csv, xlsx, ofx, qbo, iif) can be brought in with no extra key. A live pull needs a Mono secret key, `MONO_SECRET_KEY`, on the host. The owner links the account with the six numbers. A pull is the bank's list at that moment. It is not a hold. The bank can still pay outside it. A line that is not whole naira is refused, not rounded. Mono sends kobo.
 - **Text.** A free Termii trial key and a sender name. Set `TERMII_API_KEY` and `TERMII_SENDER`. In the app, keep the phone number. Until both are set, a red bill is not sent as a text. WhatsApp is not connected.
 - **The phone banner.** Open the app on the phone, as the owner, and tap Alert this phone. iPhone needs the site on the home screen. The banner does not include the amount.
 - **The bank.** Copy the mandate and take it to the bank. Ask them to confirm in writing that the account pays only a sealed file. A reference they write back is not that promise.

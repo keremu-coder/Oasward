@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   openBills,
   activityFeed,
@@ -24,7 +24,8 @@ import {
   accountHistory,
   dueOut,
 } from "@/lib/centre";
-import { billMoney, outsideLines, parseOrders, parseStatement, PAY_CURRENCIES, payFileCsv, payFilePain, recallLetter, sealText, type Exit, type PayCurrency } from "@/lib/bank";
+import { billMoney, outsideLines, parseOrders, parseStatement, PAY_CURRENCIES, payFileCsv, payFilePain, recallLetter, sealText, type BankLine, type Exit, type PayCurrency } from "@/lib/bank";
+import { readBooks } from "@/lib/books";
 import { DEPARTMENTS, departmentOf, listedPayments, listedVendors, mandateText, naira, nairaFull, supplierChecks, todayStamp, vendorById, type Ledger, type Vendor } from "@/lib/ledger";
 
 const PANELS = [
@@ -1356,8 +1357,23 @@ export function BankPanel({ ledger, company, onChange }: { ledger: Ledger; compa
   const [statement, setStatement] = useState("");
   const [orders, setOrders] = useState("");
   const [note, setNote] = useState<string | null>(null);
+  const [bankMail, setBankMail] = useState("");
+  const [bankCode, setBankCode] = useState("");
+  const [feed, setFeed] = useState<{ ready: boolean; linked: boolean; account: string } | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
   const cash = cashPicture(ledger);
   const canBring = ledger.role === "chairman" || ledger.role === "finance";
+  useEffect(() => {
+    if (!canBring) return;
+    void fetch("/api/bank")
+      .then((response) => response.json())
+      .then((data: { ready?: boolean; linked?: boolean; account?: string }) => {
+        setFeed({ ready: Boolean(data.ready), linked: Boolean(data.linked), account: data.account ?? "" });
+      })
+      .catch(() => {});
+    if (typeof window !== "undefined" && window.location.search.includes("bank=linked")) setNote("The account is linked. Pull the list. It is the bank at this moment, not a hold.");
+    if (typeof window !== "undefined" && window.location.search.includes("bank=refused")) setNote("The bank did not confirm the account. Nothing was linked.");
+  }, [canBring]);
   const known = new Map(listedPayments().map((payment) => [payment.id, payment]));
   const seen = new Set(cash.matches.filter((match) => ledger.released[match.billId] && !ledger.rejected[match.billId]).map((match) => match.billId));
   const waitingIds = cash.brought ? cash.notSeen.map((row) => row.id) : Object.keys(ledger.released).filter((id) => !ledger.rejected[id]);
@@ -1508,6 +1524,7 @@ export function BankPanel({ ledger, company, onChange }: { ledger: Ledger; compa
         <p className="muted">No statement yet. Nothing on this screen is a bank balance.</p>
       )}
       {canBring ? (
+        <>
         <form
           className="card"
           onSubmit={(event) => {
@@ -1526,6 +1543,95 @@ export function BankPanel({ ledger, company, onChange }: { ledger: Ledger; compa
           <textarea className="counter" value={statement} onChange={(event) => setStatement(event.target.value)} placeholder={"Date, Debit, Credit, Account, Narration, Balance\n15/11/2026, 1500000, , 0123456789, Diesel, 8500000"} aria-label="Bank statement" />
           <button type="submit" className="primary">Bring in the statement</button>
         </form>
+        <form
+          className="card"
+          onSubmit={(event) => {
+            event.preventDefault();
+            fileRef.current?.click();
+          }}
+        >
+          <span>Excel, Sage, or QuickBooks</span>
+          <p className="muted">Bring in the file the bank or the accounts program already gave you. Excel, Sage, QuickBooks, or a bank file. It is the export, not a hold on the account. A line that is not whole naira is refused, not rounded.</p>
+          <input
+            ref={fileRef}
+            type="file"
+            accept=".csv,.txt,.xlsx,.ofx,.qbo,.qfx,.iif"
+            aria-label="Excel, Sage, or QuickBooks file"
+            hidden
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              if (!file) return;
+              void file.arrayBuffer().then(async (buffer) => {
+                const brought = await readBooks(file.name, new Uint8Array(buffer));
+                if ("error" in brought) {
+                  setNote(brought.error);
+                  return;
+                }
+                if (brought.ok.kind === "orders") {
+                  onChange({ ...ledger, orders: [...(ledger.orders ?? []), ...brought.ok.orders] }, "The order list is on the book. A live bill has to match an order exactly.");
+                } else {
+                  onChange({ ...ledger, bankLines: [...(ledger.bankLines ?? []), ...brought.ok.bank], look: true }, "The file is on the book. It is the export, not a hold on the account.");
+                }
+                setNote(null);
+              });
+            }}
+          />
+          <button type="submit" className="primary">Bring in the file</button>
+        </form>
+        <form
+          className="card"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (feed?.linked) {
+              void fetch("/api/bank", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "pull" }) })
+                .then(async (saved) => {
+                  const body = (await saved.json()) as { error?: string; lines?: BankLine[] };
+                  if (!saved.ok || !body.lines) {
+                    setNote(body.error || "The bank did not answer. Nothing was saved.");
+                    return;
+                  }
+                  onChange({ ...ledger, bankLines: [...(ledger.bankLines ?? []), ...body.lines], look: true }, "This list was pulled from the linked account just now. It is not a hold. The bank can still pay outside it.");
+                  setNote(null);
+                })
+                .catch(() => setNote("The bank did not answer. Nothing was saved."));
+              return;
+            }
+            void fetch("/api/bank", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ action: "link", email: bankMail, code: bankCode }),
+            })
+              .then(async (saved) => {
+                const body = (await saved.json()) as { error?: string; url?: string };
+                if (!saved.ok || !body.url) {
+                  setNote(body.error || "The bank did not open.");
+                  return;
+                }
+                window.location.href = body.url;
+              })
+              .catch(() => setNote("The bank did not open."));
+          }}
+        >
+          <span>The live account</span>
+          {feed?.ready && feed.linked ? (
+            <p className="muted">Account {feed.account || "linked"}. A pull is the bank's list at this moment. It does not stop a payment. The bank can still pay from its own app.</p>
+          ) : feed?.ready ? (
+            <p className="muted">The owner links the account once, with the six numbers. After that, finance can pull the list. It is not a hold on the account.</p>
+          ) : (
+            <p className="muted">The live bank is not connected on this server yet. The file above is the way in until then. Set MONO_SECRET_KEY on the host, from a Mono account, then link.</p>
+          )}
+          {feed?.ready && !feed.linked && ledger.role === "chairman" ? (
+            <>
+              <input className="counter" value={bankMail} onChange={(event) => setBankMail(event.target.value)} placeholder="Email the bank knows" aria-label="Email the bank knows" inputMode="email" />
+              <input className="counter" value={bankCode} onChange={(event) => setBankCode(event.target.value)} placeholder="Six numbers from your phone" aria-label="Six numbers to link the bank" inputMode="numeric" autoComplete="one-time-code" />
+            </>
+          ) : null}
+          {feed?.ready && (feed.linked || ledger.role === "chairman") ? (
+            <button type="submit" className="primary">{feed.linked ? "Pull the account" : "Link the account"}</button>
+          ) : null}
+        </form>
+        </>
       ) : (
         <p className="muted">Only finance or the owner can bring a statement in.</p>
       )}

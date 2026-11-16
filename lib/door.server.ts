@@ -34,6 +34,7 @@ const GENS = path.join(process.cwd(), "data", "gens.json");
 const COMPANY = path.join(process.cwd(), "data", "company.json");
 const PEOPLE = path.join(process.cwd(), "data", "people.json");
 const ALERTS = path.join(process.cwd(), "data", "alerts.json");
+const LINKS = path.join(process.cwd(), "data", "bank-link.json");
 const VAPID = path.join(process.cwd(), "data", "vapid.json");
 const GROUP = path.join(process.cwd(), "data", "group.json");
 const DATA_KEY = process.env.MAVREN_DATA_KEY_FILE || path.join(process.cwd(), ".mavren-key");
@@ -400,6 +401,27 @@ export async function readAlertDoor(company = "home"): Promise<AlertDoor> {
 
 export async function writeAlertDoor(door: AlertDoor, company = "home"): Promise<void> {
   await writeSealed(scopePath(ALERTS, company), cleanAlertDoor(door));
+}
+
+export type BankLink = { id: string; account: string };
+
+function cleanLink(value: unknown): BankLink | null {
+  if (!value || typeof value !== "object") return null;
+  const raw = value as Partial<BankLink>;
+  const id = typeof raw.id === "string" && /^[A-Za-z0-9]{16,40}$/.test(raw.id) ? raw.id : "";
+  if (!id) return null;
+  const digits = typeof raw.account === "string" ? raw.account.replace(/\D/g, "") : "";
+  return { id, account: digits.length === 10 ? digits : "" };
+}
+
+export async function readBankLink(company = "home"): Promise<BankLink | null> {
+  return cleanLink(await readSealed(scopePath(LINKS, company), null));
+}
+
+export async function writeBankLink(link: BankLink, company = "home"): Promise<void> {
+  const clean = cleanLink(link);
+  if (!clean) throw new Error("The bank link was not saved.");
+  await writeSealed(scopePath(LINKS, company), clean);
 }
 
 export async function readVapid(): Promise<{ pem: string; raw: string } | null> {

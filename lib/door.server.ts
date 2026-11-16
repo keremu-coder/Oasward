@@ -544,10 +544,15 @@ export function licensedInstall(): boolean {
 /** The day this install started, written once. A licence on the server ends the count. */
 export async function trialView(today = todayStamp()): Promise<{ left: number | null; sentence: string; started: string }> {
   const licensed = licensedInstall();
+  const group = await readGroup();
+  if (group.started) {
+    const left = trialLeft(group.started, today, licensed);
+    return { left, sentence: trialSentence(left), started: group.started };
+  }
   return exclusive("group", async () => {
-    const group = await readGroup();
-    const started = group.started ?? today;
-    if (!group.started) await writeGroup({ ...group, started });
+    const fresh = await readGroup();
+    const started = fresh.started ?? today;
+    if (!fresh.started) await writeGroup({ ...fresh, started });
     const left = trialLeft(started, today, licensed);
     return { left, sentence: trialSentence(left), started };
   });
@@ -707,10 +712,15 @@ function strictDevice(): boolean {
 
 export async function doorState(signedIn = false, company = "home", revealNames = false) {
   const scope = (await heldCompany(company)) || "home";
-  const codes = await readCodes(scope);
+  const [codes, extras, group, homeCodes] = await Promise.all([
+    readCodes(scope),
+    readExtras(scope),
+    readGroup(),
+    scope === "home" ? Promise.resolve(null) : readCodes("home"),
+  ]);
   const book = signedIn ? await readBook(scope) : null;
   const seen: Record<string, number> = {};
-  const people = (await doorList(scope)).map((person) => {
+  const people = [...DOOR, ...extras].map((person) => {
     const added = !DOOR.some((item) => item.id === person.id);
     return {
       id: person.id,
@@ -720,16 +730,15 @@ export async function doorState(signedIn = false, company = "home", revealNames 
       added,
     };
   });
-  const group = await readGroup();
-  const home = await quietHome();
+  const homeName = signedIn && revealNames ? (scope === "home" && book ? book.name : (await readHomeCompany()).name) : "This book";
   return {
     people,
     companies: signedIn && revealNames
-      ? [{ id: "home", name: home.company.name }, ...group.companies.map((item) => ({ id: item.id, name: item.name }))]
+      ? [{ id: "home", name: homeName }, ...group.companies.map((item) => ({ id: item.id, name: item.name }))]
       : [{ id: "home", name: "This book" }, ...group.companies.map((item, index) => ({ id: item.id, name: `Company ${index + 2}` }))],
     companyId: scope,
     seats: { used: people.length, included: seatCap() },
-    needsOwnerCode: !(await readCodes("home")).owner,
+    needsOwnerCode: !(homeCodes ?? codes).owner,
     company: signedIn && book ? { name: book.name, seats: book.seats, ownBills: book.payments.length, live: book.live } : null,
   };
 }
@@ -788,23 +797,22 @@ export function beginSignIn(id: string, code: string, source = "here", company =
 async function beginSignInNow(id: string, code: string, source: string, company: string): Promise<Begun> {
   const scope = id === "owner" ? "home" : await heldCompany(company);
   if (!scope) return { error: "That company is not on this door." };
-  const known = Boolean(await personById(id, scope));
-  if (known) {
-    const left = await lockedFor("code", id, source, scope);
-    if (left > 0) return { error: tooMany(left), locked: true };
-  }
-  const codes = await readCodes(scope);
-  if (!codes[id]) {
-    if (known) await missed("code", id, source, scope);
-    return { error: "The owner has not given you a code." };
-  }
-  const person = await signIn(id, code, scope);
-  if (!person) {
-    if (known) await missed("code", id, source, scope);
+  const [person, left, codes] = await Promise.all([
+    personById(id, scope),
+    lockedFor("code", id, source, scope),
+    readCodes(scope),
+  ]);
+  if (person && left > 0) return { error: tooMany(left), locked: true };
+  if (!person || !codes[id] || !codeOk(codes[id], code)) {
+    if (!codes[id]) {
+      if (person) await missed("code", id, source, scope);
+      return { error: "The owner has not given you a code." };
+    }
+    if (person) await missed("code", id, source, scope);
     return { error: "That code does not match that person." };
   }
-  await forgiven("code", id, source, scope);
-  const factors = await readFactors(scope);
+  if (!isHashed(codes[id])) await saveCode(id, code, scope);
+  const [, factors] = await Promise.all([forgiven("code", id, source, scope), readFactors(scope)]);
   const factor = factors[person.id];
   if (!factor) {
     const secret = randomSecret();

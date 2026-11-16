@@ -18,8 +18,8 @@ export async function GET(request: Request) {
   if (!person) return Response.json({ error: "Sign in as yourself." }, { status: 401 });
   const scope = person.role === "chairman" ? undefined : person.company;
   try {
-    const company = await readCompany(person.id, scope);
-    const ledger = redactNotes(forPerson(await readLedger(scope), person.role), person.role);
+    const [company, storedLedger] = await Promise.all([readCompany(person.id, scope), readLedger(scope)]);
+    const ledger = redactNotes(forPerson(storedLedger, person.role), person.role);
     return Response.json({ ledger, person, company: hideInvoiceNumbers(company, person.role) });
   } catch (error) {
     return locked(error);

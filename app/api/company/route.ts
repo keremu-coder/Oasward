@@ -21,11 +21,12 @@ export async function GET(request: Request) {
   const person = await liveSeat(readCookie(request));
   if (!person) return Response.json({ error: "Sign in as yourself." }, { status: 401 });
   const scope = person.role === "chairman" ? undefined : person.company;
-  const company = await readCompany(person.id, scope);
-  const group = publicGroup(await readGroup(), person.role === "chairman");
-  const brief = person.role === "chairman" ? await groupBrief() : [];
-  const trial = person.role === "chairman" ? (await trialView()).sentence : "";
-  return Response.json({ company: hideInvoiceNumbers(company, person.role), group, brief, trial });
+  const [company, brief, trial] = await Promise.all([
+    readCompany(person.id, scope),
+    person.role === "chairman" ? groupBrief() : Promise.resolve([]),
+    person.role === "chairman" ? trialView().then((view) => view.sentence) : Promise.resolve(""),
+  ]);
+  return Response.json({ company: hideInvoiceNumbers(company, person.role), group: publicGroup(await readGroup(), person.role === "chairman"), brief, trial });
 }
 
 export async function POST(request: Request) {

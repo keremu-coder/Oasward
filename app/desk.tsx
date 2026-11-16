@@ -127,6 +127,7 @@ export default function Desk() {
   const [notice, setNotice] = useState<string | null>(null);
   const [reason, setReason] = useState("");
   const [counter, setCounter] = useState("");
+  const [countQty, setCountQty] = useState("");
   const [ticketNo, setTicketNo] = useState("");
   const [note, setNote] = useState("");
   const [kinVendor, setKinVendor] = useState("brightmop");
@@ -606,18 +607,23 @@ export default function Desk() {
       return;
     }
     // A gate counter always files under their own sign-in. Nobody types a name for them.
+    const qty = Number(countQty);
+    if (live && (!Number.isInteger(qty) || qty <= 0)) {
+      setNotice("Type how many you counted. The invoice number is not on this screen.");
+      return;
+    }
     const by = ledger.role === "counter" ? (person?.name ?? "") : counter.trim();
     if (!COUNTERS.some((item) => item.name === by)) {
       setNotice("Choose a person from the owner's list. A typed name is not a count.");
       return;
     }
     const stamp = todayStamp();
-    const trial = { ...ledger, proofs: { ...ledger.proofs, [id]: { at: stamp, by, enteredBy: ledger.role } } };
+    const trial = { ...ledger, proofs: { ...ledger.proofs, [id]: { at: stamp, by, enteredBy: ledger.role, ...(qty ? { qty } : {}) } } };
     const fault = countFault(payment, trial);
     update(
       {
         ...ledger,
-        proofs: { ...ledger.proofs, [id]: { at: stamp, by, enteredBy: ledger.role } },
+        proofs: { ...ledger.proofs, [id]: { at: stamp, by, enteredBy: ledger.role, ...(qty ? { qty } : {}) } },
         audit: [
           {
             id: `proof-${id}-${stamp}`,
@@ -634,6 +640,7 @@ export default function Desk() {
       fault ? `${id} filed. ${fault}` : `${id} counted at ${payment.site}. The money still follows the chain.`,
     );
     setCounter("");
+    setCountQty("");
   }
 
   function fileTicket(id: string) {
@@ -1855,10 +1862,13 @@ export default function Desk() {
                 open={openId === payment.id}
                 reason={reason}
                 counter={counter}
+                countQty={countQty}
+                live={live}
                 ticketNo={ticketNo}
                 onToggle={() => setOpenId(openId === payment.id ? null : payment.id)}
                 onReason={setReason}
                 onCounter={setCounter}
+                onCountQty={setCountQty}
                 onTicket={setTicketNo}
                 onRelease={() => release(payment.id)}
                 onRefuse={() => refuse(payment.id)}
@@ -2242,10 +2252,13 @@ function HoldCard({
   open,
   reason,
   counter,
+  countQty,
+  live,
   ticketNo,
   onToggle,
   onReason,
   onCounter,
+  onCountQty,
   onTicket,
   onRelease,
   onRefuse,
@@ -2257,10 +2270,13 @@ function HoldCard({
   open: boolean;
   reason: string;
   counter: string;
+  countQty: string;
+  live: boolean;
   ticketNo: string;
   onToggle: () => void;
   onReason: (value: string) => void;
   onCounter: (value: string) => void;
+  onCountQty: (value: string) => void;
   onTicket: (value: string) => void;
   onRelease: () => void;
   onRefuse: () => void;
@@ -2305,6 +2321,10 @@ function HoldCard({
             <span>
               {vendor.bank} {maskAccount(vendor.accountNumber, ledger.role)} · {vendor.accountName}
             </span>
+            {ledger.role !== "counter" && payment.qty ? <span>{payment.qty} on the invoice</span> : null}
+            {(ledger.role !== "counter" ? ledger.measured?.[payment.id] ?? [] : []).map((item) => (
+              <span key={item.by}>{item.by} counted {item.qty}</span>
+            ))}
             {ledger.proofs[payment.id] ? <span>Confirmed by {ledger.proofs[payment.id].by}</span> : null}
             {sameGoods(payment, ledger).length > 1 ? (
               <span>Same goods this week: {sameGoods(payment, ledger).map((item) => item.id).join(", ")}</span>
@@ -2348,6 +2368,16 @@ function HoldCard({
                       </option>
                     ))}
                   </select>
+                ) : null}
+                {live ? (
+                  <input
+                    className="counter"
+                    inputMode="numeric"
+                    value={countQty}
+                    onChange={(event) => onCountQty(event.target.value)}
+                    placeholder="How many did you count"
+                    aria-label="How many did you count"
+                  />
                 ) : null}
                 <button type="button" onClick={onConfirm} disabled={Boolean(proofBlock)}>
                   File the gate

@@ -47,7 +47,8 @@ export type Payment = {
   currency?: PayCurrency;
 };
 
-export type Proof = { at: string; by: string; enteredBy?: Role | "sample" };
+export type Proof = { at: string; by: string; enteredBy?: Role | "sample"; qty?: number };
+export type Measure = { by: string; qty: number; at: string };
 export type Decision = { at: string; by: Role; override: boolean; reason: string };
 export type Audit = { id: string; at: string; actor: string; text: string; tone: "alert" | "ok" | "mute"; link?: string };
 export type Report = { id: string; at: string; body: string; receipt: string };
@@ -76,6 +77,10 @@ export type Ledger = {
   relatedSet?: boolean;
   goods?: string[];
   counts?: Record<string, string[]>;
+  /** What each gate counter typed, without the invoice number in front of them. */
+  measured?: Record<string, Measure[]>;
+  /** The minute the bill was filed. Used only to see whether the count was typed with it. */
+  billAt?: Record<string, string>;
   bankLines?: BankLine[];
   orders?: OrderLine[];
   watch?: boolean;
@@ -1383,6 +1388,31 @@ function bankWindow(ledger: Ledger): Payment[] {
   });
 }
 
+function minutesApart(left: string, right: string): number | null {
+  const asTime = (value: string) => Date.parse(value.length === 16 ? `${value}:00Z` : value);
+  const a = asTime(left);
+  const b = asTime(right);
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
+  return Math.abs(a - b) / 60000;
+}
+
+function sameHands(p: Payment, ledger: Ledger): string {
+  const names = (ledger.measured?.[p.id] ?? []).map((item) => item.by).sort();
+  return [p.requestedBy, ...names].join("|");
+}
+
+/** Both counts match the invoice, and both were typed within three minutes of the bill. */
+function writtenTogether(p: Payment, ledger: Ledger): boolean {
+  const filed = ledger.billAt?.[p.id];
+  const measures = ledger.measured?.[p.id] ?? [];
+  if (!filed || !p.qty || measures.length < 2) return false;
+  if (measures.some((item) => item.qty !== p.qty)) return false;
+  return measures.every((item) => {
+    const gap = minutesApart(filed, item.at);
+    return gap !== null && gap <= 3;
+  });
+}
+
 /** The fifteen holes, on a live company only. A missing fact is a hard stop. It is not called a finding. */
 export function liveFlags(p: Payment, ledger: Ledger): Flag[] {
   if (!liveBook) return [];
@@ -1542,6 +1572,41 @@ export function liveFlags(p: Payment, ledger: Ledger): Flag[] {
     });
   }
   if (p.needsField) {
+    const measures = ledger.measured?.[p.id] ?? [];
+    const counted = [...new Set(ledger.counts?.[p.id] ?? [])];
+    for (const name of counted) {
+      if (!measures.some((item) => item.by === name)) {
+        flags.push({
+          code: "story",
+          severity: "hard",
+          title: "The count has no number",
+          detail: `${name} confirmed the bill without typing how many arrived. A tap is not a count, and the number cannot be added later.`,
+        });
+      }
+    }
+    const wrong = measures.find((item) => p.qty && item.qty !== p.qty);
+    if (wrong && p.qty) {
+      flags.push({
+        code: "story",
+        severity: "hard",
+        title: "The gate counted a different number",
+        detail: `${wrong.by} counted ${wrong.qty}. The invoice says ${p.qty}. The invoice number was not on the counter's screen, and the number cannot be changed.`,
+      });
+    }
+    const told = writtenTogether(p, ledger);
+    if (told) {
+      const again = listedPayments().some((other) => other.id !== p.id && writtenTogether(other, ledger) && sameHands(other, ledger) === sameHands(p, ledger));
+      if (again) {
+        flags.push({
+          code: "story",
+          severity: "hard",
+          title: "The invoice and the count were typed together",
+          detail: `${sameHands(p, ledger).split("|").join(", ")} have done this before. Both counts match the invoice, and both were typed within three minutes of the bill. The first time can be a truck at the gate. The second time is a story.`,
+        });
+      }
+    }
+  }
+  if (p.needsField) {
     const ticket = ledger.tickets?.[p.id];
     const reused = ticket ? Object.entries(ledger.tickets ?? {}).some(([id, item]) => id !== p.id && item.id === ticket.id) : false;
     if (!ticket || ticket.by === p.requestedBy || reused) {
@@ -1551,7 +1616,7 @@ export function liveFlags(p: Payment, ledger: Ledger): Flag[] {
         title: "No gate ticket",
         detail: reused
           ? "This gate ticket is already on another bill."
-          : "Two people can count and still agree on goods that are not there. File the weighbridge or gate ticket. This program does not see the yard.",
+          : "Two people can count and still agree on goods that are not there. File the weighbridge or gate ticket. The counter types a number this screen does not show them.",
       });
     }
   }
@@ -2236,6 +2301,7 @@ export function authorChange(prev: Ledger, next: Ledger, role: Role, today: stri
     if ("error" in cleaned) return cleaned;
     sent = { ...sent, orders: cleaned.ok };
   }
+  sent = { ...sent, measured: prev.measured, billAt: prev.billAt };
   const base: Ledger = { ...prev, role };
   const refused = seatChange(base, sent, role);
   if (refused) return { error: refused };
@@ -2380,8 +2446,14 @@ export function authorChange(prev: Ledger, next: Ledger, role: Role, today: stri
     if (!isCounter(by)) return { error: "Choose a person from the owner's list. A typed name is not a count." };
     if (liveBook && by === payment.requestedBy) return { error: `${by} asked for this bill. They cannot count it.` };
     if (liveBook && (out.counts?.[id] ?? []).includes(by)) return { error: "You already counted this." };
+    const rawQty = Number(sent.proofs[id]?.qty);
+    const qty = Number.isInteger(rawQty) && rawQty > 0 && rawQty <= 1_000_000_000 ? rawQty : 0;
+    if (liveBook && !qty) return { error: "Type how many you counted. The invoice number is not on this screen." };
     const counts = liveBook ? { ...out.counts, [id]: [...new Set([...(out.counts?.[id] ?? []), by])] } : out.counts;
-    out = { ...out, proofs: { ...out.proofs, [id]: { at: today, by, enteredBy: role } }, ...(liveBook ? { counts } : {}) };
+    const measured = liveBook
+      ? { ...(out.measured ?? {}), [id]: [...(out.measured?.[id] ?? []), { by, qty, at: today.includes("T") ? today.slice(0, 16) : nowStamp() }] }
+      : out.measured;
+    out = { ...out, proofs: { ...out.proofs, [id]: { at: today.slice(0, 10), by, enteredBy: role, ...(qty ? { qty } : {}) } }, ...(liveBook ? { counts, measured } : {}) };
     const fault = countFault(payment, out);
     note(
       "proof",
@@ -2540,4 +2612,13 @@ export function todayStamp(): string {
 
 export function nowStamp(): string {
   return new Date().toISOString().slice(0, 16);
+}
+
+/** A gate counter is not shown the invoice quantity, the amount, or another counter's number. */
+export function hideInvoiceNumbers<T extends { payments: Payment[] }>(book: T, role: Role): T {
+  if (role !== "counter") return book;
+  return {
+    ...book,
+    payments: book.payments.map((payment) => ({ ...payment, qty: undefined, amount: 0, poAmount: null })),
+  };
 }

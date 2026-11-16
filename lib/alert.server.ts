@@ -37,23 +37,48 @@ export async function sendPush(endpoint: string, pem: string, raw: string, reque
   return response.ok ? "ok" : "fail";
 }
 
-async function sendMail(to: string, text: string, request: typeof fetch): Promise<void> {
+async function sendMail(to: string, text: string, request: typeof fetch): Promise<{ ok: true } | { error: string }> {
   const key = process.env.OASWARD_MAIL_KEY;
-  const from = process.env.OASWARD_ALERT_FROM;
-  if (!key || !from) return;
-  if (key.startsWith("re_")) {
-    await request("https://api.resend.com/emails", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${key}`, "content-type": "application/json" },
-      body: JSON.stringify({ from, to: [to], subject: "Oasward", text }),
-    });
-    return;
+  const from = fromAddress(process.env.OASWARD_ALERT_FROM ?? "");
+  if (!key || !from) return { error: "Mail is not connected on this server." };
+  const response = key.startsWith("re_")
+    ? await request("https://api.resend.com/emails", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${key}`, "content-type": "application/json" },
+        body: JSON.stringify({ from: `${from.name} <${from.email}>`, to: [to], subject: "Oasward", text }),
+      }).catch(() => null)
+    : await request("https://api.brevo.com/v3/smtp/email", {
+        method: "POST",
+        headers: { "api-key": key, "content-type": "application/json" },
+        body: JSON.stringify({ sender: { email: from.email, name: from.name }, to: [{ email: to }], subject: "Oasward", textContent: text }),
+      }).catch(() => null);
+  if (!response) return { error: "The mail service did not answer." };
+  if (response.ok) return { ok: true };
+  if (response.status === 403 && from.email.endsWith("resend.dev")) {
+    return { error: "This from-address can mail only the Resend account. A company address was not sent." };
   }
-  await request("https://api.brevo.com/v3/smtp/email", {
-    method: "POST",
-    headers: { "api-key": key, "content-type": "application/json" },
-    body: JSON.stringify({ sender: { email: from }, to: [{ email: to }], subject: "Oasward", textContent: text }),
-  });
+  return { error: "The mail was not sent." };
+}
+
+/** A from-address may be `name <box@domain>`. Brevo needs the box alone. */
+export function fromAddress(raw: string): { name: string; email: string } | null {
+  const text = raw.trim();
+  const named = /^(.*?)<([^<>\s]+@[^<>\s]+)>$/.exec(text);
+  const email = (named ? named[2] : text).trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return null;
+  const name = (named?.[1] ?? "").trim().replace(/^"|"$/g, "");
+  return { name: name || "Oasward", email };
+}
+
+export function mailLimit(): string | null {
+  const from = fromAddress(process.env.OASWARD_ALERT_FROM ?? "");
+  if (!from) return null;
+  if (from.email.endsWith("@resend.dev")) return "This from-address can mail only the Resend account. A company address will not get a red bill until you change it.";
+  return null;
+}
+
+export async function tryMail(to: string): Promise<{ ok: true } | { error: string }> {
+  return sendMail(to, "Oasward can reach this address. A red bill will use it. The amount is not in this message.", fetch);
 }
 
 async function sendText(to: string, text: string, request: typeof fetch): Promise<void> {

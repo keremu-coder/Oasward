@@ -82,7 +82,7 @@ export function Centre({
   const [mail, setMail] = useState("");
   const [sms, setSms] = useState("");
   const [six, setSix] = useState("");
-  const [doors, setDoors] = useState({ mail: false, text: false });
+  const [doors, setDoors] = useState<{ mail: boolean; text: boolean; limit: string | null }>({ mail: false, text: false, limit: null });
   const [seen, setSeen] = useState<string[] | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const level = threatLevel(ledger);
@@ -93,11 +93,11 @@ export function Centre({
   useEffect(() => {
     fetch("/api/alert")
       .then((response) => (response.ok ? response.json() : null))
-      .then((data: { email?: string; sms?: string; mail?: boolean; text?: boolean } | null) => {
+      .then((data: { email?: string; sms?: string; mail?: boolean; text?: boolean; limit?: string | null } | null) => {
         if (!data) return;
         if (typeof data.email === "string") setMail(data.email);
         if (typeof data.sms === "string") setSms(data.sms);
-        setDoors({ mail: Boolean(data.mail), text: Boolean(data.text) });
+        setDoors({ mail: Boolean(data.mail), text: Boolean(data.text), limit: typeof data.limit === "string" ? data.limit : null });
       })
       .catch(() => undefined);
   }, []);
@@ -170,8 +170,18 @@ export function Centre({
       setNote(body.error || "The address was not kept.");
       return;
     }
-    setDoors({ mail: Boolean(body.mail), text: Boolean(body.text) });
+    setDoors({ mail: Boolean(body.mail), text: Boolean(body.text), limit: doors.limit });
     setNote(body.mail || body.text ? "Kept. A new red bill will also leave by the door that is connected." : "Kept on this book. Mail and text leave once those doors are connected. This phone is the alert until then.");
+  }
+
+  async function tryDoor() {
+    const saved = await fetch("/api/alert", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ test: true, code: six }),
+    });
+    const body = (await saved.json()) as { error?: string };
+    setNote(saved.ok ? "Sent. Check that inbox, including the spam folder." : body.error || "The test was not sent.");
   }
 
   function mailAlert(title: string, detail: string) {
@@ -268,7 +278,7 @@ export function Centre({
       {panel === "prices" ? <Prices ledger={ledger} onOpen={onOpen} /> : null}
       {panel === "insiders" ? <Insiders ledger={ledger} /> : null}
       {panel === "alerts" ? (
-        <Alerts alerts={alerts} mail={mail} sms={sms} six={six} doors={doors} onMail={saveMail} onSms={setSms} onSix={setSix} onAllow={allowPhone} onKeep={keepDoor} onSend={mailAlert} onOpen={onOpen} />
+        <Alerts alerts={alerts} mail={mail} sms={sms} six={six} doors={doors} onMail={saveMail} onSms={setSms} onSix={setSix} onAllow={allowPhone} onKeep={keepDoor} onTest={tryDoor} onSend={mailAlert} onOpen={onOpen} />
       ) : null}
       {panel === "match" ? <Match ledger={ledger} onOpen={onOpen} /> : null}
       {panel === "materials" ? <Materials ledger={ledger} /> : null}
@@ -629,6 +639,7 @@ function Alerts({
   onSix,
   onAllow,
   onKeep,
+  onTest,
   onSend,
   onOpen,
 }: {
@@ -636,18 +647,19 @@ function Alerts({
   mail: string;
   sms: string;
   six: string;
-  doors: { mail: boolean; text: boolean };
+  doors: { mail: boolean; text: boolean; limit: string | null };
   onMail: (value: string) => void;
   onSms: (value: string) => void;
   onSix: (value: string) => void;
   onAllow: () => void;
   onKeep: () => void;
+  onTest: () => void;
   onSend: (title: string, detail: string) => void;
   onOpen: (id: string) => void;
 }) {
   return (
     <>
-      <p className="muted">A new red bill can reach this phone when Oasward is closed. The amount is not in that banner. Changing where it goes needs the six numbers from your phone. A stolen sign-in is not enough. {doors.mail ? "Mail will go to the address you keep. The old address is told." : "Mail is not connected on this server yet, so a red bill is not emailed."} {doors.text ? "A text will go to the number you keep. The old number is told." : "Text is not connected on this server yet, so a red bill is not sent as a message."} WhatsApp is not connected.</p>
+      <p className="muted">A new red bill can reach this phone when Oasward is closed. The amount is not in that banner. Changing where it goes needs the six numbers from your phone. A stolen sign-in is not enough. {doors.limit ? doors.limit : doors.mail ? "Mail will go to the address you keep. The old address is told." : "Mail is not connected on this server yet, so a red bill is not emailed."} {doors.text ? "A text will go to the number you keep. The old number is told." : "Text is not connected on this server yet, so a red bill is not sent as a message."} WhatsApp is not connected.</p>
       <div className="actions">
         <input className="counter" value={six} onChange={(event) => onSix(event.target.value)} placeholder="Six numbers from your phone" aria-label="Six numbers to change where alerts go" inputMode="numeric" autoComplete="one-time-code" />
         <button type="button" onClick={onAllow}>
@@ -657,6 +669,9 @@ function Alerts({
         <input className="counter" value={sms} onChange={(event) => onSms(event.target.value)} placeholder="Phone for a text" aria-label="Phone for a text" inputMode="tel" />
         <button type="button" onClick={onKeep}>
           Keep
+        </button>
+        <button type="button" onClick={onTest}>
+          Send a test
         </button>
       </div>
       <div className="list">

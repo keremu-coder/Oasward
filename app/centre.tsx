@@ -145,13 +145,12 @@ export function Centre({
           }}
         />
       ) : (
-        <>
-      <button type="button" className="today-back" onClick={() => setToday(true)}>Today</button>
+        <div className="book">
+      <button type="button" className="today-return" onClick={() => setToday(true)}>Back to Today</button>
       <div className={`threat-band level-${level.level}`}>
         <div>
-          <p className="kicker">{offline ? "On this device · no signal" : "On this device · signal is up"}</p>
+          <p className="kicker">{offline ? "On this device" : "Signal is up"}</p>
           <h3>{level.title}</h3>
-          <p>{level.sentence}</p>
         </div>
         {ledger.role === "chairman" ? (
           <button type="button" className="lockdown" onClick={() => onFreeze(!ledger.frozen)}>
@@ -176,7 +175,7 @@ export function Centre({
       </div>
       <details className="explain">
         <summary>What these numbers mean</summary>
-        <p className="muted">At risk is a red bill or an officer’s bill still open. Refused is what this book said no to. It is not cash that stayed in the account. Held is everything not yet released.</p>
+        <p className="muted">{level.sentence} At risk is a red bill or an officer’s bill still open. Refused is what this book said no to. Held is everything not yet released.</p>
       </details>
       {cash.brought ? (
         <div className="grid stats three">
@@ -224,7 +223,7 @@ export function Centre({
       {panel === "gates" ? <Gates ledger={ledger} onChange={onChange} onOpened={onOpened} /> : null}
       {panel === "bank" ? <BankPanel ledger={ledger} company={company} onChange={onChange} /> : null}
       {panel === "lock" ? <Lock ledger={ledger} onFreeze={onFreeze} /> : null}
-        </>
+        </div>
       )}
     </section>
   );
@@ -252,7 +251,7 @@ function Today({
         <p className="kicker">Today</p>
         <h3>Nothing needs you.</h3>
         <p>The book is quiet.</p>
-        <button type="button" className="ghost" onClick={onBook}>Open the book</button>
+        <button type="button" className="ghost" onClick={onBook}>See the book</button>
       </section>
     );
   }
@@ -275,8 +274,27 @@ function Today({
       {card.action === "lift" ? (
         <button type="button" className="primary" onClick={() => onFreeze(false)}>Lift it</button>
       ) : null}
-      <button type="button" className="ghost" onClick={onBook}>The book</button>
+      <button type="button" className="ghost" onClick={onBook}>See the book</button>
     </section>
+  );
+}
+
+function Scan({ mark, tone, name, amount, onClick }: { mark: string; tone: "bad" | "ok" | "quiet"; name: string; amount: string; onClick?: () => void }) {
+  if (onClick) {
+    return (
+      <button type="button" className={`scan ${tone}`} onClick={onClick}>
+        <b>{mark}</b>
+        <span>{name}</span>
+        <strong>{amount}</strong>
+      </button>
+    );
+  }
+  return (
+    <article className={`scan ${tone}`}>
+      <b>{mark}</b>
+      <span>{name}</span>
+      <strong>{amount}</strong>
+    </article>
   );
 }
 
@@ -308,10 +326,7 @@ function Command({ ledger, onOpen }: { ledger: Ledger; onOpen: (id: string) => v
             <p>Each company stays its own book</p>
           </div>
           {brief.map((row) => (
-            <article key={row.id} className="card">
-              <strong>{row.name}{row.open ? " · open" : ""}</strong>
-              <p className="muted">{row.bills} bills. {row.waiting} waiting on a statement. {row.sealed.length ? `Sealed in ${row.sealed.join(", ")}.` : "No file sealed yet."}</p>
-            </article>
+            <Scan key={row.id} mark={row.open ? "Open" : "Book"} tone={row.waiting > 0 ? "bad" : "ok"} name={row.name} amount={row.waiting > 0 ? `${row.waiting} waiting` : "Quiet"} />
           ))}
         </>
       ) : null}
@@ -322,11 +337,13 @@ function Command({ ledger, onOpen }: { ledger: Ledger; onOpen: (id: string) => v
             <p>Newest first</p>
           </div>
           {history.map((row) => (
-            <article key={row.id} className="card">
-              <span>{row.date}</span>
-              <strong className={row.tone === "alert" ? "alert-text" : undefined}>{nairaFull(row.amount)} · {row.title}</strong>
-              <p className="muted">{row.detail}</p>
-            </article>
+            <Scan
+              key={row.id}
+              mark={row.tone === "alert" ? "Out" : row.title === "Money in" ? "In" : "Seen"}
+              tone={row.tone === "alert" ? "bad" : row.tone === "ok" ? "ok" : "quiet"}
+              name={row.detail.split(". ")[0]}
+              amount={naira(row.amount)}
+            />
           ))}
         </>
       ) : null}
@@ -353,11 +370,9 @@ function Command({ ledger, onOpen }: { ledger: Ledger; onOpen: (id: string) => v
       </div>
       <div className="list">
         {threats.map((row) => (
-          <button key={row.id} type="button" className="pile" onClick={() => onOpen(row.id)}>
-            {row.id}. {nairaFull(row.amount)}. {row.title}.
-          </button>
+          <Scan key={row.id} mark="Needs you" tone="bad" name={row.detail.split(". ")[0]} amount={naira(row.amount)} onClick={() => onOpen(row.id)} />
         ))}
-        {threats.length === 0 ? <p className="muted">Nothing red is waiting. A bill is watched only after someone files it here. The bank still pays anything that never enters this door.</p> : null}
+        {threats.length === 0 ? <p className="muted">Nothing needs you here.</p> : null}
       </div>
       <div className="section-title">
         <h3>Activity</h3>
@@ -365,12 +380,7 @@ function Command({ ledger, onOpen }: { ledger: Ledger; onOpen: (id: string) => v
       </div>
       <div className="list">
         {feed.map((item) => (
-          <article key={item.id} className="note">
-            <p>
-              <strong>{item.actor}</strong> · {item.at}
-            </p>
-            <p className="muted">{item.text}</p>
-          </article>
+          <Scan key={item.id} mark={item.tone === "alert" ? "Note" : "Done"} tone={item.tone === "alert" ? "bad" : "quiet"} name={item.text} amount={item.actor} />
         ))}
         {feed.length === 0 ? <p className="muted">Nothing has been written yet.</p> : null}
       </div>
@@ -474,8 +484,10 @@ function Prices({ ledger, onOpen }: { ledger: Ledger; onOpen: (id: string) => vo
       <p className="muted">{nairaFull(nairaAboveNormal(priceRows(ledger)))} is above a proven unit price. A bigger invoice with no quantity is not listed.</p>
       <div className="list">
         {rows.map((row) => (
-          <button key={row.id} type="button" className="pile" onClick={() => onOpen(row.id)}>
-            {row.id}. {row.goods}. {nairaFull(row.amount)}. {row.sentence}
+          <button key={row.id} type="button" className="scan bad" onClick={() => onOpen(row.id)}>
+            <b>High</b>
+            <span>{row.goods} · {row.vendor}</span>
+            <strong>{naira(row.above || row.amount)}</strong>
           </button>
         ))}
         {rows.length === 0 ? <p className="muted">No proven price leak. A bill with no quantity is not called expensive.</p> : null}
@@ -490,13 +502,7 @@ function Insiders({ ledger }: { ledger: Ledger }) {
   return (
     <div className="list">
       {rows.map((row) => (
-        <article key={row.name} className="vendor">
-          <div className="vendor-head">
-            <h3>{row.name}</h3>
-            <span className={`tag ${row.hard > 0 ? "hard" : "ok"}`}>{row.seat}</span>
-          </div>
-          <p className="muted">{row.sentence}</p>
-        </article>
+        <Scan key={row.name} mark={row.hard > 0 ? "Watch" : "Quiet"} tone={row.hard > 0 ? "bad" : "ok"} name={row.name} amount={row.seat} />
       ))}
       {rows.length === 0 ? <p className="muted">No one has asked for a bill yet.</p> : null}
     </div>
@@ -530,8 +536,10 @@ function Alerts({
       <div className="list">
         {alerts.map((alert) => (
           <article key={alert.id} className="hold">
-            <button type="button" className="pile" onClick={() => onOpen(alert.id)}>
-              {alert.title}. {alert.detail}
+            <button type="button" className="scan bad" onClick={() => onOpen(alert.id)}>
+              <b>Needs you</b>
+              <span>{alert.title.split(" · ").slice(-1)[0]}</span>
+              <strong>{naira(alert.amount)}</strong>
             </button>
             <button type="button" onClick={() => onSend(alert.title, alert.detail)}>
               Open this in mail
@@ -549,8 +557,10 @@ function Match({ ledger, onOpen }: { ledger: Ledger; onOpen: (id: string) => voi
   return (
     <div className="list">
       {rows.map((row) => (
-        <button key={row.id} type="button" className="pile" onClick={() => onOpen(row.id)}>
-          {row.id}. {row.agrees ? "Order, gate and invoice agree." : "They do not agree."} Invoice {row.invoice}. {row.order} {row.gate}
+        <button key={row.id} type="button" className={`scan ${row.agrees ? "ok" : "bad"}`} onClick={() => onOpen(row.id)}>
+          <b>{row.agrees ? "Agrees" : "No"}</b>
+          <span>{row.vendor}</span>
+          <strong>{row.invoice.split(" · ").slice(-1)[0]}</strong>
         </button>
       ))}
     </div>
@@ -564,16 +574,7 @@ function Materials({ ledger }: { ledger: Ledger }) {
       <p className="muted">This is not a warehouse. Stock in is a gate count. What is still unpaid is who holds the bill.</p>
       <div className="list">
         {rows.map((row) => (
-          <article key={row.goods} className="vendor">
-            <div className="vendor-head">
-              <h3>{row.goods}</h3>
-              <span className="tag">{row.counted} counted</span>
-            </div>
-            <p className="muted">
-              {row.bills} bills. {nairaFull(row.openNaira)} still open. {nairaFull(row.releasedNaira)} released in this book.
-              {row.holders.length ? ` Held by ${row.holders.join(", ")}.` : ""}
-            </p>
-          </article>
+          <Scan key={row.goods} mark={row.openNaira > 0 ? "Open" : "Held"} tone={row.openNaira > 0 ? "quiet" : "ok"} name={row.goods} amount={naira(row.openNaira)} />
         ))}
       </div>
     </>
@@ -1042,11 +1043,13 @@ export function BankPanel({ ledger, company, onChange }: { ledger: Ledger; compa
           <p className="muted">Nothing on the history yet. When a statement is pasted, the lines stay here.</p>
         ) : (
           accountHistory(ledger).slice(0, 20).map((row) => (
-            <article key={row.id} className="card">
-              <span>{row.date}</span>
-              <strong className={row.tone === "alert" ? "alert-text" : undefined}>{nairaFull(row.amount)} · {row.title}</strong>
-              <p className="muted">{row.detail}</p>
-            </article>
+            <Scan
+              key={row.id}
+              mark={row.tone === "alert" ? "Out" : row.title === "Money in" ? "In" : "Seen"}
+              tone={row.tone === "alert" ? "bad" : row.tone === "ok" ? "ok" : "quiet"}
+              name={row.detail.split(". ")[0]}
+              amount={naira(row.amount)}
+            />
           ))
         )
       ) : (
@@ -1075,17 +1078,10 @@ export function BankPanel({ ledger, company, onChange }: { ledger: Ledger; compa
             </p>
           ))}
           {cash.unseen.slice(0, 8).map((line) => (
-            <article key={line.id} className="card">
-              <strong>{nairaFull(line.amount)}</strong>
-              <p>{line.date} · {line.account || "no account"} · {line.narration || "No narration"}</p>
-              <p className="muted">No bill has this amount and this account.</p>
-            </article>
+            <Scan key={line.id} mark="Out" tone="bad" name={line.narration || line.account || "No name"} amount={naira(line.amount)} />
           ))}
           {cash.afterNo.slice(0, 8).map((match) => (
-            <article key={match.lineId} className="card">
-              <strong>{match.billId}</strong>
-              <p className="muted">This line matches a bill this book had not released.</p>
-            </article>
+            <Scan key={match.lineId} mark="Out" tone="bad" name={match.billId} amount="Not released" />
           ))}
           {cash.untiedCount > 0 ? <p className="muted">{cash.untiedCount} debit{cash.untiedCount === 1 ? "" : "s"} had no account this book knows. They were not called a loss.</p> : null}
           {cash.unresolvedCount > 0 ? <p className="muted">{cash.unresolvedCount} debit{cash.unresolvedCount === 1 ? "" : "s"} fit more than one bill, or the date was too far. They were not called a loss.</p> : null}

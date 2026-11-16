@@ -116,3 +116,44 @@ test("included chairs stop at the licence, and raising the licence allows the ne
   assert.equal(after.seats.included, before.seats.used + 1);
   delete process.env.MAVREN_SEAT_CAP;
 });
+
+test("a code and an added person belong to one company and do not open another", async () => {
+  const { addCompany, addSeat, beginSignIn, doorState, giveCode, issueSeat, liveSeat, openCompany, readGroup } = await import("./door.server");
+  const owner = asRequest(await issueSeat("owner"));
+  const coded = await giveCode(owner, "amaka", "home-44");
+  assert.equal("ok" in coded, true);
+  const atHome = await beginSignIn("amaka", "home-44", "here", "home");
+  assert.equal("error" in atHome, false);
+
+  const added = await addCompany("Harbour Two");
+  assert.equal("ok" in added, true);
+  const group = await readGroup();
+  const other = group.companies[0]?.id ?? "";
+  assert.match(other, /^co-/);
+
+  const crossed = await beginSignIn("amaka", "home-44", "here", other);
+  assert.match("error" in crossed ? crossed.error : "", /has not given you a code/);
+  const stillHome = await beginSignIn("amaka", "home-44", "here", "home");
+  assert.equal("error" in stillHome, false);
+
+  const person = await addSeat(owner, "Zainab Bello", "finance");
+  assert.equal("ok" in person, true);
+  if (!("ok" in person)) return;
+  const there = await doorState(true, other);
+  const here = await doorState(true, "home");
+  assert.equal(there.people.some((item) => item.name === "Zainab Bello"), true);
+  assert.equal(here.people.some((item) => item.name === "Zainab Bello"), false);
+  assert.equal(there.companyId, other);
+
+  const refused = await openCompany("home", person.person.id);
+  assert.match("error" in refused ? refused.error : "", /Only the owner/);
+
+  const given = await giveCode(owner, person.person.id, "zainab-19");
+  assert.equal("ok" in given, true);
+  const token = await issueSeat(person.person.id, other);
+  const seat = await liveSeat(token);
+  assert.equal(seat?.company, other);
+  assert.equal(seat?.name, "Zainab Bello");
+  const ownerStill = await beginSignIn("owner", "yard-gate-19", "here", other);
+  assert.equal("error" in ownerStill, false);
+});

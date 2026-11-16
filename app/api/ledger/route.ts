@@ -14,9 +14,10 @@ export async function GET(request: Request) {
   if (foreign) return foreign;
   const person = await liveSeat(readCookie(request));
   if (!person) return Response.json({ error: "Sign in as yourself." }, { status: 401 });
+  const scope = person.role === "chairman" ? undefined : person.company;
   try {
-    const company = await readCompany(person.id);
-    const ledger = redactNotes(forPerson(await readLedger(), person.role), person.role);
+    const company = await readCompany(person.id, scope);
+    const ledger = redactNotes(forPerson(await readLedger(scope), person.role), person.role);
     return Response.json({ ledger, person, company });
   } catch (error) {
     return locked(error);
@@ -30,16 +31,17 @@ export const POST = serial(async (request: Request) => {
   if (!person) return Response.json({ error: "Sign in as yourself." }, { status: 401 });
   const next = (await request.json().catch(() => null)) as Ledger | null;
   if (!next) return Response.json({ error: "Nothing was sent." }, { status: 400 });
+  const scope = person.role === "chairman" ? undefined : person.company;
   try {
     // One change at a time, so two seats saving together cannot overwrite each other.
     return await exclusive("ledger", async () => {
-      await readCompany(person.id);
-      const stored = await readLedger();
+      await readCompany(person.id, scope);
+      const stored = await readLedger(scope);
       const prev = forPerson(stored, person.role);
       const result = acceptLedger(prev, keepStoredNotes(stored, next, person.role), person.role, person.name);
       if ("error" in result) return Response.json({ error: result.error }, { status: 403 });
-      await writeLedger(result.ok);
-      const company = await readCompany(person.id);
+      await writeLedger(result.ok, scope);
+      const company = await readCompany(person.id, scope);
       return Response.json({ ledger: redactNotes(result.ok, person.role), person, company });
     });
   } catch (error) {

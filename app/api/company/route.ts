@@ -18,7 +18,8 @@ export async function GET(request: Request) {
   if (foreign) return foreign;
   const person = await liveSeat(readCookie(request));
   if (!person) return Response.json({ error: "Sign in as yourself." }, { status: 401 });
-  const company = await readCompany(person.id);
+  const scope = person.role === "chairman" ? undefined : person.company;
+  const company = await readCompany(person.id, scope);
   const group = await readGroup();
   const brief = person.role === "chairman" ? await groupBrief() : [];
   return Response.json({ company, group, brief });
@@ -60,6 +61,7 @@ export async function POST(request: Request) {
     checkVendor?: string;
   } | null;
   if (!body) return Response.json({ error: "Nothing was sent." }, { status: 400 });
+  const scope = person.role === "chairman" ? undefined : person.company;
   const hold = async <T>(job: () => Promise<T>): Promise<T> => {
     const shared = store();
     return shared.critical ? shared.critical(job) : job();
@@ -68,15 +70,15 @@ export async function POST(request: Request) {
     if (person.role !== "chairman" && person.role !== "finance") {
       return Response.json({ error: "Only the owner or finance can ask the public register." }, { status: 403 });
     }
-    const book = await readCompany(person.id);
+    const book = await readCompany(person.id, scope);
     const vendor = book.vendors.find((item) => item.id === body.checkVendor);
     if (!vendor) return Response.json({ error: "That supplier is not on this book." }, { status: 400 });
     const ng = await lookupNigeria(vendor.name);
     const saved = await hold(() => exclusive("company", async () => {
-      const fresh = await readCompany(person.id);
+      const fresh = await readCompany(person.id, scope);
       const vendors = fresh.vendors.map((item) => (item.id === vendor.id ? { ...item, ng, ...(ng.rc ? { cac: ng.rc } : {}), ...(ng.opened ? { incorporated: ng.opened } : {}) } : item));
       const next = { ...fresh, vendors };
-      await writeCompany(next);
+      await writeCompany(next, scope);
       return next;
     }));
     return Response.json({ company: saved, checked: ng });
@@ -89,11 +91,11 @@ export async function POST(request: Request) {
     if ("error" in parsed) return Response.json({ error: parsed.error }, { status: 400 });
     try {
       const saved = await hold(() => exclusive("company", async () => {
-        const book = await readCompany(person.id);
-        const ledger = await readLedger();
+        const book = await readCompany(person.id, scope);
+        const ledger = await readLedger(scope);
         const added = addInvoiceList(book, parsed.ok, ledger.goods ?? [], person.name);
         if ("error" in added) return added;
-        await writeCompany(added.ok);
+        await writeCompany(added.ok, scope);
         return { book: added.ok, count: added.count };
       }));
       if ("error" in saved) return Response.json({ error: saved.error }, { status: 400 });
@@ -107,12 +109,13 @@ export async function POST(request: Request) {
   if (typeof body.newCompany === "string") {
     const added = await addCompany(clean(body.newCompany, 80));
     if ("error" in added) return Response.json({ error: added.error }, { status: 400 });
-    return Response.json({ company: await readCompany(person.id), ledger: await readLedger(), group: await readGroup() });
+    return Response.json({ company: await readCompany(person.id, scope), ledger: await readLedger(scope), group: await readGroup() });
   }
   if (typeof body.open === "string") {
+    if (person.role !== "chairman") return Response.json({ error: "Only the owner moves between companies." }, { status: 403 });
     const switched = await openCompany(clean(body.open, 20), person.id);
     if ("error" in switched) return Response.json({ error: switched.error }, { status: 400 });
-    return Response.json({ company: await readCompany(person.id), ledger: await readLedger(), group: await readGroup() });
+    return Response.json({ company: await readCompany(person.id, scope), ledger: await readLedger(scope), group: await readGroup() });
   }
   const [checked, ng] = await Promise.all([
     body.bill?.vendorName ? lookupLegalEntity(body.bill.vendorName) : Promise.resolve(null),
@@ -121,10 +124,10 @@ export async function POST(request: Request) {
 
   try {
     const company = await hold(() => exclusive("company", async () => {
-      const book = await readCompany(person.id);
+      const book = await readCompany(person.id, scope);
       if (typeof body.name === "string" && body.name.trim()) book.name = clean(body.name, 80);
       if (body.seats && typeof body.seats === "object") {
-        const roster = await doorPeople();
+        const roster = await doorPeople(person.company || "home");
         for (const seat of roster) {
           const name = body.seats[seat.id];
           if (typeof name === "string" && name.trim()) book.seats[seat.id] = clean(name, 60);
@@ -133,7 +136,7 @@ export async function POST(request: Request) {
         if (new Set(seatNames).size !== seatNames.length) return { error: "Two seats cannot use the same name. One person does not hold two keys." };
       }
       if (body.bill) {
-        const ledger = await readLedger();
+        const ledger = await readLedger(scope);
         const added = addBill(book, body.bill, checked, ledger.goods ?? [], person.role === "chairman" ? "" : person.name, ng);
         if ("error" in added) return added;
         book.vendors = added.ok.vendors;
@@ -146,10 +149,10 @@ export async function POST(request: Request) {
         const opened = companyLedger(book.name, Number(body.line), String(body.industry ?? ""));
         if (body.watch === true) opened.watch = true;
         opened.audit = sealTrail(opened.audit);
-        await writeLedger(opened);
+        await writeLedger(opened, scope);
         ledger = opened;
       }
-      await writeCompany(book);
+      await writeCompany(book, scope);
       return { book, ledger };
     }));
     if ("error" in company) return Response.json({ error: company.error }, { status: 400 });

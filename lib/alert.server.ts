@@ -87,6 +87,12 @@ export async function tellIfNew(company: string, before: { id: string }[], after
   await tellOwner(company);
 }
 
+export async function warnMoved(previous: { email: string; sms: string }, next: { email: string; sms: string }): Promise<void> {
+  const text = "Where a red bill is sent was changed. If this was not you, open Oasward and set it back. The amount is not in this message.";
+  if (previous.email && previous.email !== next.email) await sendMail(previous.email, text, fetch).catch(() => undefined);
+  if (previous.sms && previous.sms !== next.sms) await sendText(previous.sms, text, fetch).catch(() => undefined);
+}
+
 export function mailReady(): boolean {
   return Boolean(process.env.OASWARD_MAIL_KEY && process.env.OASWARD_ALERT_FROM);
 }

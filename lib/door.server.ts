@@ -776,7 +776,6 @@ async function beginSignInNow(id: string, code: string, source: string, company:
     return { error: "That code does not match that person." };
   }
   await forgiven("code", id, source, scope);
-  if (person.role === "counter") return { step: "in", person, cookies: [setCookie(await issueSeat(person.id, scope)), clearWait()] };
   const factors = await readFactors(scope);
   const factor = factors[person.id];
   if (!factor) {
@@ -1038,6 +1037,29 @@ export async function finishSignIn(
     return { step, cookies: [waitCookie(held)] };
   }
   return { person, cookies: [setCookie(await issueSeat(person.id, scope)), clearWait()] };
+}
+
+/** The six numbers again. A sign-in cookie is not enough to move where a red bill is sent. */
+export async function confirmOwnerPhone(digits: string): Promise<{ error: string; locked?: boolean } | { ok: true }> {
+  return exclusive("factors:home", async () => {
+    const left = await lockedFor("alert", "owner", "", "home");
+    if (left > 0) return { error: tooMany(left), locked: true };
+    const factors = await readFactors("home");
+    const factor = factors.owner;
+    if (!factor) return { error: "Set up the six numbers on your phone first. A stolen sign-in cannot change where alerts go." };
+    if (!totpMatches(factor.secret, digits)) {
+      const index = factor.backup.findIndex((hash) => codeMatches(hash, digits));
+      if (index < 0) {
+        await missed("alert", "owner", "", "home");
+        return { error: "Those six numbers do not match. The alert was not changed." };
+      }
+      factor.backup.splice(index, 1);
+      factors.owner = factor;
+      await writeFactors(factors, "home");
+    }
+    await forgiven("alert", "owner", "", "home");
+    return { ok: true };
+  });
 }
 
 async function readCodes(company = "home"): Promise<Record<string, string>> {

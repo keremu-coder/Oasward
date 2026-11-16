@@ -80,6 +80,7 @@ export function Centre({
   const [today, setToday] = useState(true);
   const [mail, setMail] = useState("");
   const [sms, setSms] = useState("");
+  const [six, setSix] = useState("");
   const [doors, setDoors] = useState({ mail: false, text: false });
   const [seen, setSeen] = useState<string[] | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -148,7 +149,7 @@ export function Centre({
       const saved = await fetch("/api/alert", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ subscription: subscription.toJSON() }),
+        body: JSON.stringify({ subscription: subscription.toJSON(), code: six }),
       });
       const body = (await saved.json()) as { error?: string };
       setNote(saved.ok ? "This phone will be told when a new red bill appears, even if Oasward is closed. On an iPhone, add Oasward to the Home Screen once." : body.error || "This phone was not saved.");
@@ -161,7 +162,7 @@ export function Centre({
     const saved = await fetch("/api/alert", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ email: mail, sms }),
+      body: JSON.stringify({ email: mail, sms, code: six }),
     });
     const body = (await saved.json()) as { error?: string; mail?: boolean; text?: boolean };
     if (!saved.ok) {
@@ -266,7 +267,7 @@ export function Centre({
       {panel === "prices" ? <Prices ledger={ledger} onOpen={onOpen} /> : null}
       {panel === "insiders" ? <Insiders ledger={ledger} /> : null}
       {panel === "alerts" ? (
-        <Alerts alerts={alerts} mail={mail} sms={sms} doors={doors} onMail={saveMail} onSms={setSms} onAllow={allowPhone} onKeep={keepDoor} onSend={mailAlert} onOpen={onOpen} />
+        <Alerts alerts={alerts} mail={mail} sms={sms} six={six} doors={doors} onMail={saveMail} onSms={setSms} onSix={setSix} onAllow={allowPhone} onKeep={keepDoor} onSend={mailAlert} onOpen={onOpen} />
       ) : null}
       {panel === "match" ? <Match ledger={ledger} onOpen={onOpen} /> : null}
       {panel === "materials" ? <Materials ledger={ledger} /> : null}
@@ -620,9 +621,11 @@ function Alerts({
   alerts,
   mail,
   sms,
+  six,
   doors,
   onMail,
   onSms,
+  onSix,
   onAllow,
   onKeep,
   onSend,
@@ -631,9 +634,11 @@ function Alerts({
   alerts: { id: string; title: string; detail: string; amount: number }[];
   mail: string;
   sms: string;
+  six: string;
   doors: { mail: boolean; text: boolean };
   onMail: (value: string) => void;
   onSms: (value: string) => void;
+  onSix: (value: string) => void;
   onAllow: () => void;
   onKeep: () => void;
   onSend: (title: string, detail: string) => void;
@@ -641,8 +646,9 @@ function Alerts({
 }) {
   return (
     <>
-      <p className="muted">A new red bill can reach this phone when Oasward is closed. The amount is not in that banner. {doors.mail ? "Mail will go to the address you keep." : "Mail is not connected on this server yet, so a red bill is not emailed."} {doors.text ? "A text will go to the number you keep." : "Text is not connected on this server yet, so a red bill is not sent as a message."} WhatsApp is not connected.</p>
+      <p className="muted">A new red bill can reach this phone when Oasward is closed. The amount is not in that banner. Changing where it goes needs the six numbers from your phone. A stolen sign-in is not enough. {doors.mail ? "Mail will go to the address you keep. The old address is told." : "Mail is not connected on this server yet, so a red bill is not emailed."} {doors.text ? "A text will go to the number you keep. The old number is told." : "Text is not connected on this server yet, so a red bill is not sent as a message."} WhatsApp is not connected.</p>
       <div className="actions">
+        <input className="counter" value={six} onChange={(event) => onSix(event.target.value)} placeholder="Six numbers from your phone" aria-label="Six numbers to change where alerts go" inputMode="numeric" autoComplete="one-time-code" />
         <button type="button" onClick={onAllow}>
           Alert this phone
         </button>

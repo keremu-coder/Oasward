@@ -9,16 +9,20 @@ process.env.MAVREN_SESSION_SECRET = "n".repeat(40);
 mkdirSync("data", { recursive: true });
 writeFileSync("data/codes.json", JSON.stringify({ ibrahim: "gate-0417", amaka: "5521ab" }));
 
-test("a gate counter signs in with a personal code only and gets a counter seat", async () => {
-  const { beginSignIn, openSeal } = await import("./door.server");
+test("a gate counter needs the six numbers, not the code alone", async () => {
+  const { beginSignIn } = await import("./door.server");
   const result = await beginSignIn("ibrahim", "gate-0417");
-  assert.ok(!("error" in result) && result.step === "in", "error" in result ? result.error : "");
-  if ("error" in result || result.step !== "in") return;
-  assert.equal(result.person.role, "counter");
-  const seat = result.cookies.find((cookie) => cookie.includes("Max-Age=604800"));
-  assert.ok(seat, "a sign-in cookie is set");
-  const token = decodeURIComponent(seat.split(";")[0].split("=").slice(1).join("="));
-  assert.equal(openSeal(token)?.role, "counter");
+  assert.ok(!("error" in result) && result.step === "setup", "error" in result ? result.error : "");
+  if ("error" in result || result.step !== "setup") return;
+  assert.ok(result.secret && result.secret.length > 8);
+  assert.match(result.cookie, /mavren-wait/);
+  assert.equal(result.cookie.includes("Max-Age=604800"), false);
+});
+
+test("a sign-in alone cannot change where alerts go", async () => {
+  const { confirmOwnerPhone } = await import("./door.server");
+  const refused = await confirmOwnerPhone("000000");
+  assert.match("error" in refused ? refused.error : "", /six numbers/);
 });
 
 test("an officer still has to go on to the phone step", async () => {

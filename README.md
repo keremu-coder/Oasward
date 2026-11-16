@@ -58,7 +58,7 @@ These are not in the app. Nothing in the book can invent them.
 - **The bank.** Copy the mandate and take it to the bank. Ask them to confirm in writing that the account pays only a sealed file. A reference they write back is not that promise.
 - **The stores.** A signed App Store or Galaxy Store binary needs your Apple and Samsung seller accounts. This build does not include one.
 
-Gate counters sign in with a personal code only, so no phone is needed. They can file counts and nothing else, and a count is always recorded under the name they signed in with. The site seat can no longer file a count.
+The gate signs in with a code and the six numbers, the same as every other seat. They can file counts and nothing else, and a count is always recorded under the name they signed in with. They are not shown the amount or the account. The site seat can no longer file a count.
 
 A hard stop can be overridden only by the owner. The override stays in the record. A witness note stores no name. Only the owner can read it.
 

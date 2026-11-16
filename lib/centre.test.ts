@@ -15,7 +15,7 @@ import {
   threeWay,
   weeklyLines,
 } from "./centre";
-import { initialLedger, supplierChecks, vendorById, type Audit, type Vendor } from "./ledger";
+import { initialLedger, shelfFromDates, supplierChecks, vendorById, type Audit, type Vendor } from "./ledger";
 
 test("today shows one thing, and a quiet book shows nothing", () => {
   const open = todayCards(initialLedger());
@@ -48,6 +48,29 @@ test("a refused bill is the only money counted as stopped", () => {
     rejected: { "PW-0901": { at: "2026-11-12", by: "chairman", override: false, reason: "No." } },
   }).stopped;
   assert.ok(stopped > 0);
+});
+
+test("a company billed five days after it opened does not pass as old", () => {
+  assert.equal(shelfFromDates("2026-11-10", "2026-11-15"), true);
+  assert.equal(shelfFromDates("2009-04-18", "2011-08-02"), false);
+  assert.equal(shelfFromDates("2020", "2026-11-15"), null);
+  const vendor = {
+    ...freshVendor({
+      name: "Five Day Ltd",
+      tin: "10442218-0001",
+      tinValid: false,
+      accountName: "Five Day Ltd",
+      accountNumber: "9990001112",
+      directors: "Ada Okon",
+      shelf: false,
+    }),
+    incorporated: "2026-11-10",
+    firstPaid: "2026-11-15",
+  };
+  const checked = supplierChecks(vendor);
+  const shelf = checked.checks.find((check) => check.name === "Not a shelf company");
+  assert.equal(shelf?.state, "fail");
+  assert.equal(checked.band, "blocked");
 });
 
 test("creekline fails the staff check and a clean draft can pass", () => {

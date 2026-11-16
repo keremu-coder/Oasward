@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, timingSafeEqual } from "crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "crypto";
 import { BRAND } from "@/lib/brand";
 import { readFileSync, writeFileSync } from "fs";
 import { mkdir, readFile, writeFile } from "fs/promises";
@@ -10,7 +10,7 @@ import {
   verifyRegistrationResponse,
 } from "@simplewebauthn/server";
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simplewebauthn/server";
-import { authorChange, bindCompany, companyLedger, initialLedger, todayStamp, type Ledger, type Payment, type Role, type Vendor } from "./ledger";
+import { authorChange, bindCompany, companyLedger, initialLedger, nowStamp, todayStamp, type Ledger, type Payment, type Role, type Vendor } from "./ledger";
 import { sealTrail, trailBroken } from "./chain";
 import { codeOk, codeProblem, hashSecretCode, isHashed } from "./codehash";
 import { exclusive } from "./exclusive";
@@ -29,6 +29,7 @@ const FACTORS = path.join(process.cwd(), "data", "factors.json");
 const CODES = path.join(process.cwd(), "data", "codes.json");
 const KEYS = path.join(process.cwd(), "data", "keys.json");
 const STRIKES = path.join(process.cwd(), "data", "strikes.json");
+const GENS = path.join(process.cwd(), "data", "gens.json");
 const COMPANY = path.join(process.cwd(), "data", "company.json");
 const GROUP = path.join(process.cwd(), "data", "group.json");
 const DATA_KEY = process.env.MAVREN_DATA_KEY_FILE || path.join(process.cwd(), ".mavren-key");
@@ -111,7 +112,25 @@ function openBody<T>(prefix: string, token: string | null): (T & { exp: number }
 }
 
 export function seal(personId: string): string {
-  return sealBody("seat", { id: personId }, SEAT_SECONDS * 1000);
+  return sealBody("seat", { id: personId, v: 0 }, SEAT_SECONDS * 1000);
+}
+
+async function readGens(): Promise<Record<string, number>> {
+  return readSealed(GENS, {} as Record<string, number>);
+}
+
+async function bumpGen(id: string): Promise<void> {
+  await exclusive("gens", async () => {
+    const gens = await readGens();
+    gens[id] = (gens[id] ?? 0) + 1;
+    await writeSealed(GENS, gens);
+  });
+}
+
+/** A sign-in that carries this seat's current version. An older copy stops working. */
+export async function issueSeat(personId: string): Promise<string> {
+  const gens = await readGens();
+  return sealBody("seat", { id: personId, v: gens[personId] ?? 0 }, SEAT_SECONDS * 1000);
 }
 
 export function openSeal(token: string | null): { id: string; name: string; role: Role } | null {
@@ -122,10 +141,33 @@ export function openSeal(token: string | null): { id: string; name: string; role
   return { id: person.id, name: person.name, role: person.role };
 }
 
+/** The signature is not enough. The version must still be the one this seat is on. */
+export async function liveSeat(token: string | null): Promise<{ id: string; name: string; role: Role } | null> {
+  const parsed = openBody<{ id: string; v?: number }>("seat", token);
+  if (!parsed) return null;
+  const person = DOOR.find((item) => item.id === parsed.id);
+  if (!person) return null;
+  const gens = await readGens();
+  if ((parsed.v ?? 0) !== (gens[parsed.id] ?? 0)) return null;
+  const company = await readCompany(person.id);
+  return { id: person.id, name: company.seats[person.id] || person.name, role: person.role };
+}
+
+export async function endSignIn(token: string | null): Promise<string[]> {
+  const parsed = openBody<{ id: string }>("seat", token);
+  if (parsed?.id) await bumpGen(parsed.id);
+  return clearedCookies();
+}
+
 function personFrom(id: string) {
   const person = DOOR.find((item) => item.id === id);
   if (!person) return null;
   return { id: person.id, name: person.name, role: person.role };
+}
+
+export function clientSource(request: Request): string {
+  const raw = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || request.headers.get("x-real-ip") || "unknown";
+  return createHash("sha256").update(raw).digest("hex").slice(0, 12);
 }
 
 export function readCookie(request: Request, name = SEAT): string | null {
@@ -245,7 +287,7 @@ function asCompany(value: unknown): CompanyBook {
   };
 }
 
-export type GroupFile = { open: string; companies: { id: string; name: string }[] };
+export type GroupFile = { open: string; openBy: Record<string, string>; companies: { id: string; name: string }[] };
 
 function bookPath(id: string): string | null {
   if (!/^co-[a-f0-9]{8}$/.test(id)) return null;
@@ -261,7 +303,14 @@ export async function readGroup(): Promise<GroupFile> {
         .slice(0, 40)
     : [];
   const open = raw?.open && (raw.open === "home" || companies.some((item) => item.id === raw.open)) ? raw.open : "home";
-  return { open, companies };
+  const openBy: Record<string, string> = {};
+  const rawBy = raw?.openBy;
+  if (rawBy && typeof rawBy === "object") {
+    for (const [id, book] of Object.entries(rawBy)) {
+      if (typeof book === "string" && (book === "home" || companies.some((item) => item.id === book))) openBy[id] = book;
+    }
+  }
+  return { open, openBy, companies };
 }
 
 export type GroupRow = { id: string; name: string; open: boolean; live: boolean; bills: number; waiting: number; sealed: string[] };
@@ -350,6 +399,7 @@ export async function addCompany(name: string): Promise<{ ok: true } | { error: 
         await writeSealed(file, { company: { name: cleanName, seats: {}, vendors: [], payments: [], live: true }, ledger });
         group.companies.push({ id, name: cleanName });
         group.open = id;
+        group.openBy = { ...group.openBy, owner: id };
         await writeGroup(group);
       });
     });
@@ -360,7 +410,7 @@ export async function addCompany(name: string): Promise<{ ok: true } | { error: 
   return { ok: true };
 }
 
-export async function openCompany(id: string): Promise<{ ok: true } | { error: string }> {
+export async function openCompany(id: string, personId = "owner"): Promise<{ ok: true } | { error: string }> {
   try {
     await exclusive("ledger", async () => {
       await exclusive("group", async () => {
@@ -368,7 +418,9 @@ export async function openCompany(id: string): Promise<{ ok: true } | { error: s
         if (id !== "home" && !group.companies.some((item) => item.id === id)) {
           throw new Error("That company is not on this install.");
         }
-        group.open = id === "home" ? "home" : id;
+        const chosen = id === "home" ? "home" : id;
+        group.openBy = { ...group.openBy, [personId]: chosen };
+        if (personId === "owner") group.open = chosen;
         await writeGroup(group);
       });
     });
@@ -379,10 +431,11 @@ export async function openCompany(id: string): Promise<{ ok: true } | { error: s
   return { ok: true };
 }
 
-export async function readCompany(): Promise<CompanyBook> {
+export async function readCompany(forPerson?: string): Promise<CompanyBook> {
   const group = await readGroup();
-  if (group.open === "home") return readHomeCompany();
-  const packed = await readPacked(group.open);
+  const open = forPerson ? (group.openBy[forPerson] ?? "home") : group.open;
+  if (open === "home") return readHomeCompany();
+  const packed = await readPacked(open);
   return opened(packed.company);
 }
 
@@ -417,13 +470,19 @@ function strictDevice(): boolean {
   return process.env.MAVREN_DEVICE_CHECK !== "relaxed";
 }
 
-export async function doorState() {
+export async function doorState(signedIn = false) {
   const codes = await readCodes();
-  const company = await readCompany();
+  const company = signedIn ? await readCompany() : null;
+  const people = DOOR.map((person) => ({
+    id: person.id,
+    name: signedIn ? company?.seats[person.id] || person.name : person.role === "chairman" ? "The owner" : person.role === "finance" ? "Finance" : person.role === "procurement" ? "Procurement" : person.role === "site" ? "Site" : person.role === "counter" ? "Gate" : "Witness",
+    hasCode: signedIn ? Boolean(codes[person.id]) : true,
+    role: person.role,
+  }));
   return {
-    people: DOOR.map((person) => ({ id: person.id, name: company.seats[person.id] || person.name, hasCode: Boolean(codes[person.id]), role: person.role })),
+    people,
     needsOwnerCode: !codes.owner,
-    company: { name: company.name, seats: company.seats, ownBills: company.payments.length, live: company.live },
+    company: signedIn && company ? { name: company.name, seats: company.seats, ownBills: company.payments.length, live: company.live } : null,
   };
 }
 
@@ -437,24 +496,27 @@ async function writeFactors(factors: Record<string, Factor>): Promise<void> {
 
 type StrikeBook = Record<string, Strikes>;
 
-async function lockedFor(step: string, id: string): Promise<number> {
+async function lockedFor(step: string, id: string, source = ""): Promise<number> {
   const book = await readSealed<StrikeBook>(STRIKES, {});
-  return waitMs(book[`${step}:${id}`], Date.now());
+  const key = source ? `${step}:${id}:${source}` : `${step}:${id}`;
+  return waitMs(book[key], Date.now());
 }
 
-async function missed(step: string, id: string): Promise<void> {
+async function missed(step: string, id: string, source = ""): Promise<void> {
   await exclusive("strikes", async () => {
     const book = await readSealed<StrikeBook>(STRIKES, {});
-    book[`${step}:${id}`] = afterMiss(book[`${step}:${id}`], Date.now());
+    const key = source ? `${step}:${id}:${source}` : `${step}:${id}`;
+    book[key] = afterMiss(book[key], Date.now());
     await writeSealed(STRIKES, book);
   });
 }
 
-async function forgiven(step: string, id: string): Promise<void> {
+async function forgiven(step: string, id: string, source = ""): Promise<void> {
   await exclusive("strikes", async () => {
     const book = await readSealed<StrikeBook>(STRIKES, {});
-    if (!(`${step}:${id}` in book)) return;
-    delete book[`${step}:${id}`];
+    const key = source ? `${step}:${id}:${source}` : `${step}:${id}`;
+    if (!(key in book)) return;
+    delete book[key];
     await writeSealed(STRIKES, book);
   });
 }
@@ -465,29 +527,29 @@ type Begun =
   | { step: "in"; person: { id: string; name: string; role: Role }; cookies: string[] };
 
 /** One attempt at a time per person, so many guesses sent together cannot all be checked before the first miss is counted. */
-export function beginSignIn(id: string, code: string): Promise<Begun> {
-  return exclusive(`attempt:code:${id}`, () => beginSignInNow(id, code));
+export function beginSignIn(id: string, code: string, source = "here"): Promise<Begun> {
+  return exclusive(`attempt:code:${id}:${source}`, () => beginSignInNow(id, code, source));
 }
 
-async function beginSignInNow(id: string, code: string): Promise<Begun> {
+async function beginSignInNow(id: string, code: string, source: string): Promise<Begun> {
   const known = DOOR.some((item) => item.id === id);
   if (known) {
-    const left = await lockedFor("code", id);
+    const left = await lockedFor("code", id, source);
     if (left > 0) return { error: tooMany(left), locked: true };
   }
   const codes = await readCodes();
   if (!codes[id]) {
-    if (known) await missed("code", id);
+    if (known) await missed("code", id, source);
     return { error: "The owner has not given you a code." };
   }
   const person = await signIn(id, code);
   if (!person) {
-    if (known) await missed("code", id);
+    if (known) await missed("code", id, source);
     return { error: "That code does not match that person." };
   }
-  await forgiven("code", id);
+  await forgiven("code", id, source);
   // A gate counter signs in with a personal code only, so no phone is needed. They can file counts and nothing else.
-  if (person.role === "counter") return { step: "in", person, cookies: [setCookie(seal(person.id)), clearWait()] };
+  if (person.role === "counter") return { step: "in", person, cookies: [setCookie(await issueSeat(person.id)), clearWait()] };
   const factors = await readFactors();
   const factor = factors[person.id];
   if (!factor) {
@@ -525,13 +587,14 @@ async function claimOwnerNow(code: string, setupKey: string): Promise<{ error: s
 }
 
 export async function giveCode(request: Request, id: string, code: string): Promise<{ error: string } | { ok: true }> {
-  const person = openSeal(readCookie(request));
+  const person = await liveSeat(readCookie(request));
   if (!person || person.role !== "chairman") return { error: "Only the owner can give a code." };
   const target = DOOR.find((item) => item.id === id);
   if (!target) return { error: "That person is not on the door." };
   const weak = codeProblem(id === "owner" ? "owner" : "other", code);
   if (weak) return { error: weak };
   await saveCode(id, code.trim());
+  await bumpGen(id);
   await recordInAudit(`A new code was set for ${target.name}.`);
   return { ok: true };
 }
@@ -546,7 +609,7 @@ export async function eraseAccount(
   word: string,
   book: boolean,
 ): Promise<{ error: string; status: number } | { ok: true; kept: string; cookies: string[] }> {
-  const person = openSeal(readCookie(request));
+  const person = await liveSeat(readCookie(request));
   if (!person) return { error: "Sign in on this device, then delete the seat.", status: 401 };
   if (word.trim().toUpperCase() !== "DELETE") return { error: "Type DELETE to confirm.", status: 400 };
   if (book && person.role !== "chairman") return { error: "Only the owner can erase the company copy.", status: 403 };
@@ -567,12 +630,13 @@ export async function eraseAccount(
     const strikes = await readSealed<StrikeBook>(STRIKES, {});
     let changed = false;
     for (const key of Object.keys(strikes)) {
-      if (key.endsWith(`:${person.id}`)) {
+      if (key.split(":")[1] === person.id) {
         delete strikes[key];
         changed = true;
       }
     }
     if (changed) await writeSealed(STRIKES, strikes);
+    await bumpGen(person.id);
     const company = await readCompany();
     if (book) {
       await writeCompany(emptyCompany());
@@ -585,7 +649,7 @@ export async function eraseAccount(
   try {
     await exclusive("ledger", async () => {
       const ledger = await readLedger();
-      const at = todayStamp();
+      const at = nowStamp();
       const text = book
         ? "The owner deleted the owner seat and the company copy. Sign-in for that seat is gone. The record of decisions stays."
         : "A person deleted their own seat. The code, the phone key and the device for that seat are gone. The company's payment record stays.";
@@ -616,7 +680,7 @@ async function saveCode(id: string, code: string): Promise<void> {
 async function recordInAudit(text: string): Promise<void> {
   await exclusive("ledger", async () => {
     const ledger = await readLedger();
-    const at = todayStamp();
+    const at = nowStamp();
     const entry = { id: `door-${at}-${ledger.audit.length}`, at, actor: "Chairman", text, tone: "ok" as const };
     await writeLedger({ ...ledger, audit: sealTrail([entry, ...ledger.audit]) });
   });
@@ -673,7 +737,7 @@ export async function finishSignIn(
     const held = sealBody("wait", { id: person.id, kind: step }, 10 * 60 * 1000);
     return { step, cookies: [waitCookie(held)] };
   }
-  return { person, cookies: [setCookie(seal(person.id)), clearWait()] };
+  return { person, cookies: [setCookie(await issueSeat(person.id)), clearWait()] };
 }
 
 async function readCodes(): Promise<Record<string, string>> {
@@ -771,7 +835,7 @@ export async function faceCheck(
   if (!person) return { error: "The owner is not on the door." };
   const { origin, rpID } = relyingParty(request);
   // Older phones that cannot check a face or fingerprint: only when the installer set MAVREN_DEVICE_CHECK=relaxed.
-  if (skip && wait.kind === "face-setup" && !strictDevice()) return { person, cookies: [setCookie(seal(person.id)), clearWait()] };
+  if (skip && wait.kind === "face-setup" && !strictDevice()) return { person, cookies: [setCookie(await issueSeat(person.id)), clearWait()] };
   if (wait.kind === "face-setup") {
     const verified = await verifyRegistrationResponse({
       response: response as RegistrationResponseJSON,
@@ -807,7 +871,7 @@ export async function faceCheck(
     key.counter = verified.authenticationInfo.newCounter;
     await writeKeys(keys);
   }
-  return { person, cookies: [setCookie(seal(person.id)), clearWait()] };
+  return { person, cookies: [setCookie(await issueSeat(person.id)), clearWait()] };
 }
 
 export async function recoverOptions(request: Request): Promise<{ error: string } | { options: unknown; cookie: string }> {
@@ -876,7 +940,7 @@ export async function recoverSeat(
 }
 
 export async function awayOptions(request: Request): Promise<{ error: string } | { options: unknown; cookie: string }> {
-  const person = openSeal(readCookie(request));
+  const person = await liveSeat(readCookie(request));
   if (!person || person.role !== "chairman") return { error: "Only the owner can add the device kept away from the house." };
   const { rpID } = relyingParty(request);
   const existing = (await readKeys()).filter((key) => key.person === "owner");
@@ -895,7 +959,7 @@ export async function awayOptions(request: Request): Promise<{ error: string } |
 }
 
 export async function awaySave(request: Request, response: RegistrationResponseJSON): Promise<{ error: string } | { ok: true; cookie: string }> {
-  const person = openSeal(readCookie(request));
+  const person = await liveSeat(readCookie(request));
   if (!person || person.role !== "chairman") return { error: "Only the owner can add the device kept away from the house." };
   const held = openBody<{ id: string; challenge?: string }>("away", readCookie(request, AWAY));
   if (!held?.challenge || held.id !== "owner") return { error: "Start again on the device that is kept away from the house." };
@@ -946,7 +1010,7 @@ export function forPerson(ledger: Ledger, role: Role): Ledger {
 
 export function acceptLedger(prev: Ledger, next: Ledger, role: Role, who = ""): { ok: Ledger } | { error: string } {
   try {
-    const result = authorChange(prev, next, role, todayStamp(), who);
+    const result = authorChange(prev, next, role, nowStamp(), who);
     if ("error" in result) return result;
     return { ok: { ...result.ok, audit: sealTrail(result.ok.audit) } };
   } catch {

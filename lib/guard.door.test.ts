@@ -36,6 +36,13 @@ test("a right code clears the count, so earlier misses do not add up", async () 
   }
 });
 
+test("a stranger locking one place does not lock the owner out of another", async () => {
+  const { beginSignIn } = await import("./door.server");
+  for (let i = 0; i < 6; i++) await beginSignIn("chinedu", "0000", "stranger");
+  const ownerPhone = await beginSignIn("chinedu", "7730", "phone");
+  assert.ok(!("error" in ownerPhone), "error" in ownerPhone ? ownerPhone.error : "");
+});
+
 test("an unknown name is refused without being recorded", async () => {
   const { beginSignIn } = await import("./door.server");
   for (let i = 0; i < 8; i++) {

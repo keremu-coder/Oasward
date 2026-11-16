@@ -1,12 +1,12 @@
 import { randomBytes } from "crypto";
-import { DOOR, addCompany, groupBrief, openCompany, openSeal, readCompany, readCookie, readGroup, refuseCrossSite, writeCompany, writeLedger, type CompanyBook } from "@/lib/door.server";
+import { DOOR, addCompany, groupBrief, liveSeat, openCompany, readCompany, readCookie, readGroup, refuseCrossSite, writeCompany, writeLedger, type CompanyBook } from "@/lib/door.server";
 import { exclusive } from "@/lib/exclusive";
-import { companyLedger, goodsWords, todayStamp, type Payment, type Vendor } from "@/lib/ledger";
+import { companyLedger, goodsWords, shelfFromDates, todayStamp, type Payment, type Vendor } from "@/lib/ledger";
 import { sameLegalName, lookupLegalEntity, type WorldHit } from "@/lib/world";
 import { readLedger } from "@/lib/door.server";
 import { sealTrail } from "@/lib/chain";
 import { parseInvoices, type InvoiceRow } from "@/lib/bank";
-import { serial } from "@/lib/store";
+import { store } from "@/lib/store";
 
 function clean(value: unknown, max: number): string {
   return String(value ?? "").replace(/\s+/g, " ").trim().slice(0, max);
@@ -15,21 +15,20 @@ function clean(value: unknown, max: number): string {
 export async function GET(request: Request) {
   const foreign = refuseCrossSite(request);
   if (foreign) return foreign;
-  const person = openSeal(readCookie(request));
+  const person = await liveSeat(readCookie(request));
   if (!person) return Response.json({ error: "Sign in as yourself." }, { status: 401 });
-  const company = await readCompany();
+  const company = await readCompany(person.id);
   const group = await readGroup();
   const brief = person.role === "chairman" ? await groupBrief() : [];
   return Response.json({ company, group, brief });
 }
 
-export const POST = serial(async (request: Request) => {
+export async function POST(request: Request) {
   const foreign = refuseCrossSite(request);
   if (foreign) return foreign;
-  const person = openSeal(readCookie(request));
-  if (!person || person.role !== "chairman") {
-    return Response.json({ error: "Only the owner can put this company's name on the book." }, { status: 403 });
-  }
+  const person = await liveSeat(readCookie(request));
+  if (!person) return Response.json({ error: "Sign in as yourself." }, { status: 401 });
+  const filing = person.role === "chairman" || person.role === "finance" || person.role === "procurement" || person.role === "site";
   const body = (await request.json().catch(() => null)) as {
     name?: string;
     seats?: Record<string, string>;
@@ -59,18 +58,25 @@ export const POST = serial(async (request: Request) => {
     invoices?: string;
   } | null;
   if (!body) return Response.json({ error: "Nothing was sent." }, { status: 400 });
+  const writingBill = typeof body.invoices === "string" || Boolean(body.bill);
+  if (writingBill && !filing) return Response.json({ error: "This seat cannot file a bill." }, { status: 403 });
+  if (!writingBill && person.role !== "chairman") return Response.json({ error: "Only the owner can change the company." }, { status: 403 });
+  const hold = async <T>(job: () => Promise<T>): Promise<T> => {
+    const shared = store();
+    return shared.critical ? shared.critical(job) : job();
+  };
   if (typeof body.invoices === "string") {
     const parsed = parseInvoices(body.invoices);
     if ("error" in parsed) return Response.json({ error: parsed.error }, { status: 400 });
     try {
-      const saved = await exclusive("company", async () => {
-        const book = await readCompany();
+      const saved = await hold(() => exclusive("company", async () => {
+        const book = await readCompany(person.id);
         const ledger = await readLedger();
-        const added = addInvoiceList(book, parsed.ok, ledger.goods ?? []);
+        const added = addInvoiceList(book, parsed.ok, ledger.goods ?? [], person.name);
         if ("error" in added) return added;
         await writeCompany(added.ok);
         return { book: added.ok, count: added.count };
-      });
+      }));
       if ("error" in saved) return Response.json({ error: saved.error }, { status: 400 });
       return Response.json({ company: saved.book, count: saved.count });
     } catch (error) {
@@ -82,18 +88,18 @@ export const POST = serial(async (request: Request) => {
   if (typeof body.newCompany === "string") {
     const added = await addCompany(clean(body.newCompany, 80));
     if ("error" in added) return Response.json({ error: added.error }, { status: 400 });
-    return Response.json({ company: await readCompany(), ledger: await readLedger(), group: await readGroup() });
+    return Response.json({ company: await readCompany(person.id), ledger: await readLedger(), group: await readGroup() });
   }
   if (typeof body.open === "string") {
-    const switched = await openCompany(clean(body.open, 20));
+    const switched = await openCompany(clean(body.open, 20), person.id);
     if ("error" in switched) return Response.json({ error: switched.error }, { status: 400 });
-    return Response.json({ company: await readCompany(), ledger: await readLedger(), group: await readGroup() });
+    return Response.json({ company: await readCompany(person.id), ledger: await readLedger(), group: await readGroup() });
   }
   const checked = body.bill?.vendorName ? await lookupLegalEntity(body.bill.vendorName) : null;
 
   try {
-    const company = await exclusive("company", async () => {
-      const book = await readCompany();
+    const company = await hold(() => exclusive("company", async () => {
+      const book = await readCompany(person.id);
       if (typeof body.name === "string" && body.name.trim()) book.name = clean(body.name, 80);
       if (body.seats && typeof body.seats === "object") {
         for (const seat of DOOR) {
@@ -105,7 +111,7 @@ export const POST = serial(async (request: Request) => {
       if (new Set(seatNames).size !== seatNames.length) return { error: "Two seats cannot use the same name. One person does not hold two keys." };
       if (body.bill) {
         const ledger = await readLedger();
-        const added = addBill(book, body.bill, checked, ledger.goods ?? []);
+        const added = addBill(book, body.bill, checked, ledger.goods ?? [], person.role === "chairman" ? "" : person.name);
         if ("error" in added) return added;
         book.vendors = added.ok.vendors;
         book.payments = added.ok.payments;
@@ -122,7 +128,7 @@ export const POST = serial(async (request: Request) => {
       }
       await writeCompany(book);
       return { book, ledger };
-    });
+    }));
     if ("error" in company) return Response.json({ error: company.error }, { status: 400 });
     return Response.json({ company: company.book, ledger: company.ledger, checked });
   } catch (error) {
@@ -130,9 +136,9 @@ export const POST = serial(async (request: Request) => {
     if (message.startsWith("The record")) return Response.json({ error: message }, { status: 503 });
     throw error;
   }
-});
+}
 
-function addInvoiceList(book: CompanyBook, rows: InvoiceRow[], extraGoods: string[]): { ok: CompanyBook; count: number } | { error: string } {
+function addInvoiceList(book: CompanyBook, rows: InvoiceRow[], extraGoods: string[], filedBy: string): { ok: CompanyBook; count: number } | { error: string } {
   const words = [...goodsWords(), ...extraGoods];
   let next = book;
   let count = 0;
@@ -170,7 +176,7 @@ function addInvoiceList(book: CompanyBook, rows: InvoiceRow[], extraGoods: strin
       vendorId: vendor.id,
       amount: row.amount,
       purpose: row.purpose,
-      requestedBy: "Invoice list",
+      requestedBy: filedBy,
       site: row.site,
       po: null,
       poAmount: null,
@@ -203,11 +209,11 @@ function addBill(book: CompanyBook, bill: NonNullable<{
   tin?: string;
   incorporated?: string;
   currency?: string;
-}>, checked: WorldHit | null, extraGoods: string[]): { ok: CompanyBook } | { error: string } {
+}>, checked: WorldHit | null, extraGoods: string[], filedBy = ""): { ok: CompanyBook } | { error: string } {
   const vendorName = clean(bill.vendorName, 80);
   const purpose = clean(bill.purpose, 120);
   const invoice = clean(bill.invoice, 40);
-  const requestedBy = clean(bill.requestedBy, 80);
+  const requestedBy = filedBy || clean(bill.requestedBy, 80);
   const amount = Number(bill.amount);
   if (vendorName.length < 2) return { error: "Write the vendor's name." };
   if (purpose.length < 8) return { error: "Write what this bill is for." };
@@ -243,7 +249,7 @@ function addBill(book: CompanyBook, bill: NonNullable<{
     tinValid: false,
     incorporated,
     firstPaid: todayStamp(),
-    shelf: false,
+    shelf: shelfFromDates(incorporated, todayStamp()) === true,
     bank: clean(bill.bank, 40) || "Not on file",
     accountName,
     accountNumber,

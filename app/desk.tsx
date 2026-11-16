@@ -993,6 +993,49 @@ export default function Desk() {
     }
   }
 
+  async function fileOwnBill(event: FormEvent) {
+    event.preventDefault();
+    const amount = Number(billAmount.replace(/[^\d]/g, ""));
+    const qty = Number(billQty.replace(/[^\d]/g, ""));
+    try {
+      const res = await fetch("/api/company", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          bill: {
+            vendorName: billVendor.trim(),
+            amount,
+            purpose: billPurpose.trim(),
+            invoice: billInvoice.trim(),
+            site: billSite.trim() || "Yard",
+            needsField: true,
+            currency: billCurrency,
+            ...(Number.isInteger(qty) && qty > 0 ? { qty } : {}),
+            directors: billDirectors.trim(),
+            tin: billTin.trim(),
+            incorporated: billYear.trim(),
+            accountName: billAccountName.trim(),
+            accountNumber: billAccount.trim(),
+          },
+        }),
+        signal: within(8000),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setNotice(data.error ?? "The bill was not filed.");
+        return;
+      }
+      if (data.company) rememberCompany(data.company);
+      setBillVendor("");
+      setBillAmount("");
+      setBillPurpose("");
+      setBillInvoice("");
+      setNotice("The bill is filed under your name. You cannot release your own request.");
+    } catch {
+      setNotice("No signal. The bill was not filed.");
+    }
+  }
+
   async function startCompany(event: FormEvent) {
     event.preventDefault();
     const name = yardName.trim();
@@ -1688,6 +1731,22 @@ export default function Desk() {
 
       {view === "holds" ? (
         <>
+          {ledger.role === "finance" || ledger.role === "procurement" || ledger.role === "site" ? (
+            <form className="card" onSubmit={(event) => void fileOwnBill(event)}>
+              <span>File a bill</span>
+              <input className="counter" value={billVendor} onChange={(event) => setBillVendor(event.target.value)} placeholder="Vendor" aria-label="Vendor" />
+              <input className="counter" value={billAmount} onChange={(event) => setBillAmount(event.target.value)} placeholder="Amount" aria-label="Amount" inputMode="numeric" />
+              <input className="counter" value={billPurpose} onChange={(event) => setBillPurpose(event.target.value)} placeholder="What it is for" aria-label="Purpose" />
+              <input className="counter" value={billInvoice} onChange={(event) => setBillInvoice(event.target.value)} placeholder="Invoice number" aria-label="Invoice" />
+              <input className="counter" value={billQty} onChange={(event) => setBillQty(event.target.value)} placeholder="How many" aria-label="Quantity" inputMode="numeric" />
+              <input className="counter" value={billDirectors} onChange={(event) => setBillDirectors(event.target.value)} placeholder="Director's full name" aria-label="Director" />
+              <input className="counter" value={billTin} onChange={(event) => setBillTin(event.target.value)} placeholder="Tax number" aria-label="Tax number" />
+              <input className="counter" value={billYear} onChange={(event) => setBillYear(event.target.value)} placeholder="Date the company opened" aria-label="Opened" />
+              <input className="counter" value={billAccountName} onChange={(event) => setBillAccountName(event.target.value)} placeholder="Name on the account" aria-label="Account name" />
+              <input className="counter" value={billAccount} onChange={(event) => setBillAccount(event.target.value)} placeholder="Account number" aria-label="Account number" />
+              <button type="submit" className="primary">File it under my name</button>
+            </form>
+          ) : null}
           <div className="chips">
             {(
               [

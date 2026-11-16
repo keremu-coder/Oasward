@@ -1,4 +1,4 @@
-import { alertKey, mailReady, textReady, warnMoved } from "@/lib/alert.server";
+import { alertKey, mailLimit, mailReady, textReady, tryMail, warnMoved } from "@/lib/alert.server";
 import { pushHostOk } from "@/lib/alert";
 import { alertCompany, confirmOwnerPhone, liveSeat, readAlertDoor, readCookie, refuseCrossSite, writeAlertDoor, type PhoneAlert } from "@/lib/door.server";
 
@@ -10,7 +10,7 @@ export async function GET(request: Request) {
   const key = await alertKey();
   if (person.role !== "chairman") return Response.json({ publicKey: key.raw, mail: mailReady(), text: textReady() });
   const door = await readAlertDoor(await alertCompany(person.id));
-  return Response.json({ publicKey: key.raw, email: door.email, sms: door.sms, phones: door.phones.length, mail: mailReady(), text: textReady() });
+  return Response.json({ publicKey: key.raw, email: door.email, sms: door.sms, phones: door.phones.length, mail: mailReady(), text: textReady(), limit: mailLimit() });
 }
 
 export async function POST(request: Request) {
@@ -19,12 +19,18 @@ export async function POST(request: Request) {
   const person = await liveSeat(readCookie(request));
   if (!person) return Response.json({ error: "Sign in as yourself." }, { status: 401 });
   if (person.role !== "chairman") return Response.json({ error: "Only the owner can set the phone that is told." }, { status: 403 });
-  const body = (await request.json().catch(() => null)) as { subscription?: { endpoint?: string; keys?: { p256dh?: string; auth?: string } }; email?: string; sms?: string; code?: string } | null;
+  const body = (await request.json().catch(() => null)) as { subscription?: { endpoint?: string; keys?: { p256dh?: string; auth?: string } }; email?: string; sms?: string; code?: string; test?: boolean } | null;
   if (!body) return Response.json({ error: "Nothing was sent." }, { status: 400 });
   const confirmed = await confirmOwnerPhone(body.code ?? "");
   if ("error" in confirmed) return Response.json({ error: confirmed.error }, { status: confirmed.locked ? 429 : 401 });
   const company = await alertCompany(person.id);
   const door = await readAlertDoor(company);
+  if (body.test === true) {
+    if (!door.email) return Response.json({ error: "Keep an address first." }, { status: 400 });
+    const sent = await tryMail(door.email);
+    if ("error" in sent) return Response.json({ error: sent.error }, { status: 502 });
+    return Response.json({ ok: true });
+  }
   if (body.subscription?.endpoint) {
     const phone: PhoneAlert = {
       endpoint: body.subscription.endpoint,

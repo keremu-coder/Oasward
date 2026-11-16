@@ -7,14 +7,19 @@ import * as esbuild from "esbuild";
 import React from "react";
 import { renderToString } from "react-dom/server";
 
+import { dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+
 let ui: any;
 
 before(async () => {
-  const dir = join("/tmp/projects/mavren", ".screen-bundle");
+  const dir = join(root, ".screen-bundle");
   mkdirSync(dir, { recursive: true });
   const outfile = join(dir, "screens.mjs");
   await esbuild.build({
-    absWorkingDir: "/tmp/projects/mavren",
+    absWorkingDir: root,
     entryPoints: ["lib/screen-entry.tsx"],
     bundle: true,
     format: "esm",
@@ -22,13 +27,13 @@ before(async () => {
     jsx: "automatic",
     outfile,
     external: ["react", "react-dom", "react/jsx-runtime", "react/jsx-dev-runtime"],
-    alias: { "next/link": "/tmp/projects/mavren/lib/link-stub.tsx" },
+    alias: { "next/link": join(root, "lib/link-stub.tsx") },
     plugins: [
       {
         name: "at",
         setup(build) {
           build.onResolve({ filter: /^@\// }, (args) => {
-            const base = join("/tmp/projects/mavren", args.path.slice(2));
+            const base = join(root, args.path.slice(2));
             const file = [base, `${base}.ts`, `${base}.tsx`, `${base}.js`].find((item) => existsSync(item));
             return { path: file ?? base };
           });

@@ -535,7 +535,50 @@ textarea { min-height: 96px; resize: vertical; margin: 8px 0; }
 .today p { margin: 0; max-width: 26ch; font-size: 18px; color: var(--soft); }
 .today .primary { margin-top: 18px; min-height: 56px; border-radius: 16px; font-size: 17px; }
 .today .ghost { align-self: flex-start; min-height: 44px; padding: 0; border: 0; background: transparent; color: var(--soft); }
-.today-back { margin: 0 0 12px; padding: 0; border: 0; background: transparent; color: var(--soft); min-height: 36px; }
+.today-return {
+  position: sticky;
+  top: 56px;
+  z-index: 21;
+  width: 100%;
+  min-height: 48px;
+  margin: 0 0 12px;
+  border-radius: 14px;
+}
+button.scan, article.scan {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin: 0;
+  padding: 12px 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--ink);
+  text-align: left;
+  white-space: nowrap;
+}
+button.scan b, article.scan b {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--soft);
+}
+button.scan.bad b, article.scan.bad b { color: var(--alert); }
+button.scan.ok b, article.scan.ok b { color: var(--ok); }
+button.scan span, article.scan span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 16px;
+  font-weight: 600;
+}
+button.scan strong, article.scan strong {
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+}
 .threat-band {
   display: flex;
   justify-content: space-between;

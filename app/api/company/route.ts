@@ -1,5 +1,5 @@
 import { randomBytes } from "crypto";
-import { addCompany, alertCompany, doorPeople, groupBrief, liveSeat, openCompany, readCompany, readCookie, readGroup, refuseCrossSite, writeCompany, writeLedger, type CompanyBook } from "@/lib/door.server";
+import { addCompany, alertCompany, doorPeople, groupBrief, liveSeat, openCompany, readCompany, readCookie, readGroup, refuseCrossSite, trialView, writeCompany, writeLedger, type CompanyBook } from "@/lib/door.server";
 import { tellIfNew } from "@/lib/alert.server";
 import { ceoAlerts } from "@/lib/centre";
 import { exclusive } from "@/lib/exclusive";
@@ -24,7 +24,8 @@ export async function GET(request: Request) {
   const company = await readCompany(person.id, scope);
   const group = await readGroup();
   const brief = person.role === "chairman" ? await groupBrief() : [];
-  return Response.json({ company: hideInvoiceNumbers(company, person.role), group, brief });
+  const trial = person.role === "chairman" ? (await trialView()).sentence : "";
+  return Response.json({ company: hideInvoiceNumbers(company, person.role), group, brief, trial });
 }
 
 export async function POST(request: Request) {

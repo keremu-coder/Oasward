@@ -1,5 +1,5 @@
 import { exclusive } from "@/lib/exclusive";
-import { acceptLedger, alertCompany, forPerson, liveSeat, readCompany, readCookie, readLedger, refuseCrossSite, writeLedger } from "@/lib/door.server";
+import { acceptLedger, alertCompany, forPerson, liveSeat, readCompany, readCookie, readLedger, refuseCrossSite, trialView, writeLedger } from "@/lib/door.server";
 import { tellIfNew } from "@/lib/alert.server";
 import { ceoAlerts } from "@/lib/centre";
 import { initialLedger, hideInvoiceNumbers, keepStoredNotes, redactNotes, todayStamp, type Ledger } from "@/lib/ledger";
@@ -39,6 +39,11 @@ export const POST = serial(async (request: Request) => {
     return await exclusive("ledger", async () => {
       await readCompany(person.id, scope);
       const stored = await readLedger(scope);
+      const trial = await trialView();
+      const addingRelease = Object.keys(next.released ?? {}).some((id) => !stored.released[id]);
+      if (trial.left !== null && trial.left < 0 && (addingRelease || next.issue === true)) {
+        return Response.json({ error: trial.sentence }, { status: 403 });
+      }
       const before = ceoAlerts(stored);
       const prev = forPerson(stored, person.role);
       const result = acceptLedger(prev, keepStoredNotes(stored, next, person.role), person.role, person.name);
@@ -63,6 +68,8 @@ export const PUT = serial(async (request: Request) => {
   }
   try {
     return await exclusive("ledger", async () => {
+      const book = await readCompany(person.id);
+      if (book.live) return Response.json({ error: "A live company does not take the practice bills back." }, { status: 403 });
       const prev = await readLedger();
       const seed = initialLedger();
       const extra = prev.reports.filter((report) => !seed.reports.some((item) => item.id === report.id));

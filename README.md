@@ -42,6 +42,12 @@ The company pays an annual fee. A small industrial company pays one fee. A mediu
 
 Pace stays off until the owner turns it on. Then finance may release a clean bill under the line the same day. A red bill still waits for the owner, and the note is kept. A typed count is still not the goods. The owner names each way money can leave: the bank app, a branch, a card, a cheque. A way left open is said on the week. It does not freeze every bill. Until a bank confirms in writing that the account pays only the sealed file, a person can still pay around it.
 
+## How a company takes it
+
+There is no shop inside the app. A company opens the site and adds it to the home screen. That is the copy they keep, on a phone or a computer, including one with no signal after the first open.
+
+The first 90 days are one company. The bills they file stay. On day 91 a new release waits. Set `OASWARD_LICENSED=yes` on the host after the annual contract is paid. The fee is not taken in the app, and it is not a cut of money stopped. A group then adds its other companies, up to 40 on this install. A larger group is another install, with its own key.
+
 ## What you still do by hand
 
 These are not in the app. Nothing in the book can invent them.

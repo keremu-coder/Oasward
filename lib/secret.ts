@@ -1,4 +1,4 @@
-import { timingSafeEqual } from "crypto";
+import { createHash, timingSafeEqual } from "crypto";
 
 // The key that signs every sign-in cookie. It must never be written in the source.
 // A copy of the old sample value is kept here only so it can be refused.
@@ -29,8 +29,8 @@ export function checkSetupKey(expected: string | undefined, given: string, produ
   if (want.length < MIN_SECRET_LENGTH) {
     return `The setup key on the server is too short. Use at least ${MIN_SECRET_LENGTH} characters.`;
   }
-  const left = Buffer.from(given.trim());
-  const right = Buffer.from(want);
-  if (left.length !== right.length || !timingSafeEqual(left, right)) return "That setup key is wrong.";
+  const left = createHash("sha256").update(given.trim()).digest();
+  const right = createHash("sha256").update(want).digest();
+  if (!timingSafeEqual(left, right)) return "That setup key is wrong.";
   return null;
 }

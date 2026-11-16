@@ -843,7 +843,7 @@ function Gates({ ledger, onChange, onOpened }: { ledger: Ledger; onChange: (next
             if (!vendorId || rc.trim().length < 5) return;
             onChange(
               { ...ledger, registry: { ...ledger.registry, [vendorId]: { rc: rc.trim(), at: todayStamp() } } },
-              "The CAC number is on the vendor. This program did not call CAC.",
+              "The CAC number is on the vendor. Use Look this name up on the public register for the live check.",
             );
             setRc("");
           }}

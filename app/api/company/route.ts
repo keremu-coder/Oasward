@@ -3,6 +3,7 @@ import { DOOR, addCompany, groupBrief, liveSeat, openCompany, readCompany, readC
 import { exclusive } from "@/lib/exclusive";
 import { companyLedger, goodsWords, shelfFromDates, todayStamp, type Payment, type Vendor } from "@/lib/ledger";
 import { sameLegalName, lookupLegalEntity, type WorldHit } from "@/lib/world";
+import { lookupNigeria, type NgHit } from "@/lib/nigeria";
 import { readLedger } from "@/lib/door.server";
 import { sealTrail } from "@/lib/chain";
 import { parseInvoices, type InvoiceRow } from "@/lib/bank";
@@ -56,15 +57,33 @@ export async function POST(request: Request) {
     newCompany?: string;
     open?: string;
     invoices?: string;
+    checkVendor?: string;
   } | null;
   if (!body) return Response.json({ error: "Nothing was sent." }, { status: 400 });
-  const writingBill = typeof body.invoices === "string" || Boolean(body.bill);
-  if (writingBill && !filing) return Response.json({ error: "This seat cannot file a bill." }, { status: 403 });
-  if (!writingBill && person.role !== "chairman") return Response.json({ error: "Only the owner can change the company." }, { status: 403 });
   const hold = async <T>(job: () => Promise<T>): Promise<T> => {
     const shared = store();
     return shared.critical ? shared.critical(job) : job();
   };
+  if (typeof body.checkVendor === "string") {
+    if (person.role !== "chairman" && person.role !== "finance") {
+      return Response.json({ error: "Only the owner or finance can ask the public register." }, { status: 403 });
+    }
+    const book = await readCompany(person.id);
+    const vendor = book.vendors.find((item) => item.id === body.checkVendor);
+    if (!vendor) return Response.json({ error: "That supplier is not on this book." }, { status: 400 });
+    const ng = await lookupNigeria(vendor.name);
+    const saved = await hold(() => exclusive("company", async () => {
+      const fresh = await readCompany(person.id);
+      const vendors = fresh.vendors.map((item) => (item.id === vendor.id ? { ...item, ng, ...(ng.rc ? { cac: ng.rc } : {}), ...(ng.opened ? { incorporated: ng.opened } : {}) } : item));
+      const next = { ...fresh, vendors };
+      await writeCompany(next);
+      return next;
+    }));
+    return Response.json({ company: saved, checked: ng });
+  }
+  const writingBill = typeof body.invoices === "string" || Boolean(body.bill);
+  if (writingBill && !filing) return Response.json({ error: "This seat cannot file a bill." }, { status: 403 });
+  if (!writingBill && person.role !== "chairman") return Response.json({ error: "Only the owner can change the company." }, { status: 403 });
   if (typeof body.invoices === "string") {
     const parsed = parseInvoices(body.invoices);
     if ("error" in parsed) return Response.json({ error: parsed.error }, { status: 400 });
@@ -95,7 +114,10 @@ export async function POST(request: Request) {
     if ("error" in switched) return Response.json({ error: switched.error }, { status: 400 });
     return Response.json({ company: await readCompany(person.id), ledger: await readLedger(), group: await readGroup() });
   }
-  const checked = body.bill?.vendorName ? await lookupLegalEntity(body.bill.vendorName) : null;
+  const [checked, ng] = await Promise.all([
+    body.bill?.vendorName ? lookupLegalEntity(body.bill.vendorName) : Promise.resolve(null),
+    body.bill?.vendorName ? lookupNigeria(body.bill.vendorName) : Promise.resolve(null),
+  ]);
 
   try {
     const company = await hold(() => exclusive("company", async () => {
@@ -111,7 +133,7 @@ export async function POST(request: Request) {
       if (new Set(seatNames).size !== seatNames.length) return { error: "Two seats cannot use the same name. One person does not hold two keys." };
       if (body.bill) {
         const ledger = await readLedger();
-        const added = addBill(book, body.bill, checked, ledger.goods ?? [], person.role === "chairman" ? "" : person.name);
+        const added = addBill(book, body.bill, checked, ledger.goods ?? [], person.role === "chairman" ? "" : person.name, ng);
         if ("error" in added) return added;
         book.vendors = added.ok.vendors;
         book.payments = added.ok.payments;
@@ -209,7 +231,7 @@ function addBill(book: CompanyBook, bill: NonNullable<{
   tin?: string;
   incorporated?: string;
   currency?: string;
-}>, checked: WorldHit | null, extraGoods: string[], filedBy = ""): { ok: CompanyBook } | { error: string } {
+}>, checked: WorldHit | null, extraGoods: string[], filedBy = "", ng: NgHit | null = null): { ok: CompanyBook } | { error: string } {
   const vendorName = clean(bill.vendorName, 80);
   const purpose = clean(bill.purpose, 120);
   const invoice = clean(bill.invoice, 40);
@@ -241,21 +263,23 @@ function addBill(book: CompanyBook, bill: NonNullable<{
   if (!accountOk) return { error: "Write the account as the bank has it. An account that does not fit is not shortened." };
   if (sameLegalName(vendorName, book.name)) return { error: "This vendor is your own company. That payment stays out." };
   const id = randomBytes(4).toString("hex");
+  const openedOn = ng?.opened || incorporated;
   const vendor: Vendor = {
     id: `co-${id}`,
     name: vendorName,
-    cac: "Not on file",
+    cac: ng?.rc || "Not on file",
     tin,
     tinValid: false,
-    incorporated,
+    incorporated: openedOn,
     firstPaid: todayStamp(),
-    shelf: shelfFromDates(incorporated, todayStamp()) === true,
+    shelf: shelfFromDates(openedOn, todayStamp()) === true,
     bank: clean(bill.bank, 40) || "Not on file",
     accountName,
     accountNumber,
     directors,
     historicalPaid: 0,
     world: checked ?? { state: "unreachable", note: "The global register did not answer. Nothing was assumed." },
+    ...(ng ? { ng } : {}),
   };
   const payment: Payment = {
     id: `bill-${id}`,

@@ -210,7 +210,7 @@ export function Centre({
       {note ? <p className="notice">{note}</p> : null}
 
       {panel === "command" ? <Command ledger={ledger} onOpen={onOpen} /> : null}
-      {panel === "suppliers" ? <Suppliers ledger={ledger} /> : null}
+      {panel === "suppliers" ? <Suppliers ledger={ledger} onOpened={onOpened} /> : null}
       {panel === "prices" ? <Prices ledger={ledger} onOpen={onOpen} /> : null}
       {panel === "insiders" ? <Insiders ledger={ledger} /> : null}
       {panel === "alerts" ? (
@@ -388,11 +388,36 @@ function Command({ ledger, onOpen }: { ledger: Ledger; onOpen: (id: string) => v
   );
 }
 
-function Suppliers({ ledger }: { ledger: Ledger }) {
+function Suppliers({ ledger, onOpened }: { ledger: Ledger; onOpened?: (data: { company?: { name: string; vendors?: Vendor[]; payments?: { id: string }[]; live?: boolean; seats?: Record<string, string> } }) => void }) {
   const [picked, setPicked] = useState<string>(knownVendors()[0]?.id ?? "");
   const [draft, setDraft] = useState({ name: "", tin: "", tinValid: false, accountName: "", accountNumber: "", directors: "", shelf: false });
   const [checked, setChecked] = useState<Vendor | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [asked, setAsked] = useState<string | null>(null);
   const vendor = knownVendors().find((item) => item.id === picked) ?? knownVendors()[0];
+  async function askRegister() {
+    if (!vendor) return;
+    setAsking(true);
+    setAsked(null);
+    try {
+      const res = await fetch("/api/company", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ checkVendor: vendor.id }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setAsked(data.error ?? "The public register did not answer.");
+        return;
+      }
+      if (data.company) onOpened?.({ company: data.company });
+      setAsked(data.checked?.note ?? "The register answered.");
+    } catch {
+      setAsked("The public register did not answer. Nothing was assumed.");
+    } finally {
+      setAsking(false);
+    }
+  }
   return (
     <>
       <p className="muted">A deal does not start until these checks are read. This is the system’s own list. It is not a credit bureau.</p>
@@ -407,6 +432,14 @@ function Suppliers({ ledger }: { ledger: Ledger }) {
         </select>
       </label>
       {vendor ? <CheckList vendor={vendor} ledger={ledger} /> : null}
+      {vendor ? (
+        <div className="actions">
+          <button type="button" onClick={() => void askRegister()} disabled={asking}>
+            {asking ? "Asking the register" : "Look this name up on the public register"}
+          </button>
+          {asked ? <p className="fine-print">{asked}</p> : null}
+        </div>
+      ) : null}
 
       <div className="section-title">
         <h3>Check a new supplier</h3>

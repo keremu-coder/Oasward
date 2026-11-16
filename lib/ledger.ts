@@ -27,6 +27,7 @@ export type Vendor = {
   directors: string;
   historicalPaid: number;
   world?: WorldHit;
+  ng?: { state: "active" | "inactive" | "absent" | "unreachable"; name?: string; rc?: string; status?: string; opened?: string; tin?: string; note: string };
 };
 
 export type Payment = {
@@ -1217,6 +1218,10 @@ export function vendorSignals(v: Vendor, ledger?: Ledger): { band: Band; lines: 
     lines.push(`Incorporated ${v.incorporated}. First invoice ${v.firstPaid}.`);
     blocked = true;
   }
+  if (v.ng?.state === "inactive" || v.ng?.state === "absent") {
+    lines.push(v.ng.note);
+    blocked = true;
+  }
   if (!namesMatch(v.name, v.accountName)) {
     lines.push(`The bank account is in the name of ${v.accountName}, not the company.`);
     watch = true;
@@ -1788,6 +1793,10 @@ export function supplierChecks(v: Vendor, ledger?: Ledger): { band: Band; checks
   const young = shelfFromDates(v.incorporated, v.firstPaid);
   const shelf = v.shelf || young === true;
   const tinKnown = tinWritten(v.tin);
+  const tinDigits = v.tin.replace(/\D/g, "");
+  const registerTin = v.ng?.tin?.replace(/\D/g, "") ?? "";
+  const tinFromRegister = registerTin.length >= 6 && tinDigits.length >= 6 && registerTin === tinDigits;
+  const tinDisagrees = registerTin.length >= 6 && tinDigits.length >= 6 && registerTin !== tinDigits;
   const staff = staffNamedIn(v.directors);
   const checks: SupplierCheck[] = [
     {
@@ -1813,6 +1822,12 @@ export function supplierChecks(v: Vendor, ledger?: Ledger): { band: Band; checks
           : "A full opening date and a full first-invoice date are not both on file, so this is not called old.",
     },
     {
+      name: "Corporate Affairs Commission",
+      passed: v.ng?.state === "active",
+      state: !v.ng || v.ng.state === "unreachable" ? "open" : v.ng.state === "active" ? "pass" : "fail",
+      detail: v.ng?.note ?? "Not looked up on the public register yet. A tick is not a search.",
+    },
+    {
       name: "The account is the company",
       passed: named,
       state: named ? "pass" : "fail",
@@ -1820,13 +1835,17 @@ export function supplierChecks(v: Vendor, ledger?: Ledger): { band: Band; checks
     },
     {
       name: "TIN on the book",
-      passed: tinKnown && v.tinValid,
-      state: !tinKnown ? "open" : v.tinValid ? "pass" : "fail",
-      detail: !tinKnown
-        ? "No TIN is on file. That is not a failed tax check, and this program does not call the tax office."
-        : v.tinValid
-          ? "On this book the TIN is marked valid. This program did not call the tax office."
-          : "On this book the TIN is marked not valid. This program did not call the tax office.",
+      passed: tinFromRegister || (!tinDisagrees && tinKnown && v.tinValid),
+      state: tinFromRegister ? "pass" : tinDisagrees ? "fail" : !tinKnown ? "open" : v.tinValid ? "pass" : "fail",
+      detail: tinFromRegister
+        ? `The tax number on the bill is the one the register holds for this RC (${v.ng?.tin}).`
+        : tinDisagrees
+          ? `The bill says ${v.tin}. The register holds ${v.ng?.tin} for this company. They are not the same.`
+          : !tinKnown
+            ? "No TIN is on file. That is not a failed tax check, and this program does not call the tax office unless the public register returns one."
+            : v.tinValid
+              ? "On this book the TIN is marked valid. The public register has not returned a tax number for this company."
+              : "On this book the TIN is marked not valid. The public register has not returned a tax number for this company.",
     },
     {
       name: "Global legal-entity register",

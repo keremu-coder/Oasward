@@ -299,11 +299,22 @@ function Today({
 }) {
   const card = todayCards(ledger)[0];
   const line = growthLine(ledger);
+  const [trial, setTrial] = useState("");
+  useEffect(() => {
+    if (ledger.role !== "chairman") return;
+    void fetch("/api/company")
+      .then((response) => response.json())
+      .then((data) => {
+        if (typeof data.trial === "string") setTrial(data.trial);
+      })
+      .catch(() => setTrial(""));
+  }, [ledger.role]);
   if (!card) {
     return (
       <section className="today">
         <p className="kicker">Today</p>
         <h3>Nothing needs you.</h3>
+        {trial ? <p>{trial}</p> : null}
         <p>{line}</p>
         {ledger.role === "chairman" && !ledger.pace ? (
           <button type="button" className="primary" onClick={() => onChange({ ...ledger, pace: true }, "Pace is on. A clean bill can move.")}>
@@ -318,6 +329,7 @@ function Today({
     <section className="today">
       <p className="kicker">Today</p>
       <h3>{card.title}</h3>
+      {trial ? <p>{trial}</p> : null}
       <p>{card.line}</p>
       {card.action === "open" && card.billId ? (
         <button type="button" className="primary" onClick={() => onOpen(card.billId!)}>Open it</button>

@@ -15,6 +15,7 @@ import { sealTrail, trailBroken } from "./chain";
 import { codeOk, codeProblem, hashSecretCode, isHashed } from "./codehash";
 import { exclusive } from "./exclusive";
 import { store } from "./store";
+import { trialLeft, trialSentence } from "./trial";
 import { afterMiss, tooMany, waitMs, type Strikes } from "./guard";
 import { checkSecret, checkSetupKey } from "./secret";
 import { hashCode, randomSecret, spareCode, totpMatches, codeMatches } from "./totp";
@@ -453,7 +454,7 @@ function asCompany(value: unknown): CompanyBook {
   };
 }
 
-export type GroupFile = { open: string; openBy: Record<string, string>; companies: { id: string; name: string }[] };
+export type GroupFile = { open: string; openBy: Record<string, string>; companies: { id: string; name: string }[]; started?: string };
 
 function bookPath(id: string): string | null {
   if (!/^co-[a-f0-9]{8}$/.test(id)) return null;
@@ -476,7 +477,8 @@ export async function readGroup(): Promise<GroupFile> {
       if (typeof book === "string" && (book === "home" || companies.some((item) => item.id === book))) openBy[id] = book;
     }
   }
-  return { open, openBy, companies };
+  const started = typeof raw?.started === "string" && /^\d{4}-\d{2}-\d{2}$/.test(raw.started) ? raw.started : undefined;
+  return { open, openBy, companies, ...(started ? { started } : {}) };
 }
 
 export type GroupRow = { id: string; name: string; open: boolean; live: boolean; bills: number; waiting: number; sealed: string[] };
@@ -505,6 +507,22 @@ async function quietHome(): Promise<{ company: CompanyBook; ledger: Ledger }> {
   if (!parsed || !parsed.released || !parsed.kin) return { company, ledger: initialLedger() };
   if (trailBroken(parsed.audit ?? [])) throw new Error("The record was changed outside the book. Nothing was replaced.");
   return { company, ledger: parsed };
+}
+
+export function licensedInstall(): boolean {
+  return process.env.OASWARD_LICENSED === "yes";
+}
+
+/** The day this install started, written once. A licence on the server ends the count. */
+export async function trialView(today = todayStamp()): Promise<{ left: number | null; sentence: string; started: string }> {
+  const licensed = licensedInstall();
+  return exclusive("group", async () => {
+    const group = await readGroup();
+    const started = group.started ?? today;
+    if (!group.started) await writeGroup({ ...group, started });
+    const left = trialLeft(started, today, licensed);
+    return { left, sentence: trialSentence(left), started };
+  });
 }
 
 export async function groupBrief(): Promise<GroupRow[]> {
@@ -559,6 +577,10 @@ export async function addCompany(name: string): Promise<{ ok: true } | { error: 
     await exclusive("ledger", async () => {
       await exclusive("group", async () => {
         const group = await readGroup();
+        const started = group.started ?? todayStamp();
+        const left = trialLeft(started, todayStamp(), licensedInstall());
+        if (left !== null && left < 0) throw new Error(trialSentence(left));
+        if (left !== null && group.companies.length >= 1) throw new Error("The trial holds one company. The next company is on the licence.");
         if (group.companies.length >= 40) throw new Error("This install holds 40 companies. Another one was not added.");
         const ledger = companyLedger(cleanName, 50_000_000, "trade");
         ledger.audit = sealTrail(ledger.audit);
@@ -566,6 +588,7 @@ export async function addCompany(name: string): Promise<{ ok: true } | { error: 
         group.companies.push({ id, name: cleanName });
         group.open = id;
         group.openBy = { ...group.openBy, owner: id };
+        group.started = started;
         await writeGroup(group);
       });
     });

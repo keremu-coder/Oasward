@@ -1347,7 +1347,7 @@ export default function Desk() {
                 Begin setup
               </button>
             </div>
-            <p className="fine-print">After this, you open your own company. The practice bills are a tour. They are not a business, and they stop the moment your company starts. Staff are added after this.</p>
+            <p className="fine-print">Add this to the home screen. That is the copy the company keeps. Ninety days, one company, then the annual fee. The bills you file stay. After this, you open your own company. The practice bills are a tour. They are not a business, and they stop the moment your company starts.</p>
           </section>
         ) : (
         <form

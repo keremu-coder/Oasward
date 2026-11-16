@@ -1075,15 +1075,16 @@ export function relyingParty(request: Request): { origin: string; rpID: string }
 
 /** A browser on another site sends Origin or Sec-Fetch-Site. Same-origin calls do not. */
 export function crossSite(request: Request): boolean {
-  const site = (request.headers.get("sec-fetch-site") || "").toLowerCase();
-  if (site === "cross-site" || site === "same-site") return true;
   const origin = request.headers.get("origin");
-  if (!origin) return false;
-  try {
-    return origin !== relyingParty(request).origin;
-  } catch {
-    return true;
+  if (origin) {
+    try {
+      if (origin !== relyingParty(request).origin) return true;
+    } catch {
+      return true;
+    }
   }
+  const site = (request.headers.get("sec-fetch-site") || "").toLowerCase();
+  return site === "cross-site" || site === "same-site";
 }
 
 export function refuseCrossSite(request: Request): Response | null {

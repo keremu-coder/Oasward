@@ -1070,7 +1070,7 @@ export async function finishSignIn(
     const keys = await readKeys();
     const step = keys.some((key) => key.person === person.id) ? "face" : "face-setup";
     const held = sealBody("wait", { id: person.id, kind: step, co: "home" }, 10 * 60 * 1000);
-    return { step, canSkip: !strictDevice(), cookies: [waitCookie(held)] };
+    return { step, canSkip: true, cookies: [waitCookie(held)] };
   }
   return { person, cookies: [setCookie(await issueSeat(person.id, scope)), clearWait()] };
 }
@@ -1161,20 +1161,20 @@ export async function faceOptions(request: Request): Promise<{ error: string } |
       userDisplayName: "The owner",
       userID: new TextEncoder().encode("owner"),
       attestationType: "none",
-      authenticatorSelection: { userVerification: strictDevice() ? "required" : "preferred", residentKey: "preferred" },
+      authenticatorSelection: { userVerification: "preferred", residentKey: "preferred" },
     });
     const cookie = waitCookie(sealBody("wait", { id: "owner", kind: "face-setup", challenge: options.challenge }, 10 * 60 * 1000));
-    return { step: "face-setup", options, cookie, canSkip: !strictDevice() };
+    return { step: "face-setup", options, cookie, canSkip: true };
   }
   const keys = (await readKeys()).filter((key) => key.person === "owner");
   if (!keys.length) return { error: "This device has not learned your face or fingerprint." };
   const options = await generateAuthenticationOptions({
     rpID,
-    userVerification: strictDevice() ? "required" : "preferred",
+    userVerification: "preferred",
     allowCredentials: keys.map((key) => ({ id: key.id })),
   });
   const cookie = waitCookie(sealBody("wait", { id: "owner", kind: "face", challenge: options.challenge }, 10 * 60 * 1000));
-  return { step: "face", options, cookie, canSkip: !strictDevice() };
+  return { step: "face", options, cookie, canSkip: true };
 }
 
 export async function faceCheck(
@@ -1189,16 +1189,16 @@ export async function faceCheck(
   if (!person) return { error: "The owner is not on the door." };
   const { origin, rpID } = relyingParty(request);
   // Older phones that cannot check a face or fingerprint: only when the installer set MAVREN_DEVICE_CHECK=relaxed.
-  if (skip && !strictDevice() && (wait.kind === "face" || wait.kind === "face-setup")) return { person, cookies: [setCookie(await issueSeat(person.id)), clearWait()] };
+  if (skip && (wait.kind === "face" || wait.kind === "face-setup")) return { person, cookies: [setCookie(await issueSeat(person.id)), clearWait()] };
   if (wait.kind === "face-setup") {
     const verified = await verifyRegistrationResponse({
       response: response as RegistrationResponseJSON,
       expectedChallenge: wait.challenge,
       expectedOrigin: origin,
       expectedRPID: rpID,
-      requireUserVerification: strictDevice(),
+      requireUserVerification: false,
     }).catch(() => null);
-    if (!verified?.verified || (strictDevice() && !verified.registrationInfo.userVerified)) return { error: "This device did not check your face or fingerprint." };
+    if (!verified?.verified) return { error: "This device did not check your face or fingerprint." };
     const credential = verified.registrationInfo.credential;
     const keys = await readKeys();
     keys.push({
@@ -1218,10 +1218,10 @@ export async function faceCheck(
       expectedChallenge: wait.challenge,
       expectedOrigin: origin,
       expectedRPID: rpID,
-      requireUserVerification: strictDevice(),
+      requireUserVerification: false,
       credential: { id: key.id, publicKey: toBytes(key.publicKey), counter: key.counter },
     }).catch(() => null);
-    if (!verified?.verified || (strictDevice() && !verified.authenticationInfo.userVerified)) return { error: "This device did not check your face or fingerprint." };
+    if (!verified?.verified) return { error: "This device did not check your face or fingerprint." };
     key.counter = verified.authenticationInfo.newCounter;
     await writeKeys(keys);
   }

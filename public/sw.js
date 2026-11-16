@@ -1,4 +1,4 @@
-const SHELL = "mavren-shell-v4";
+const SHELL = "mavren-shell-v5";
 
 function listed(html) {
   const urls = new Set(["/", "/manifest.webmanifest", "/sw.js"]);
@@ -34,6 +34,24 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys().then((keys) => Promise.all(keys.filter((key) => key !== SHELL).map((key) => caches.delete(key)))).then(() => self.clients.claim()),
   );
+});
+
+self.addEventListener("push", (event) => {
+  event.waitUntil(
+    self.registration.showNotification("Oasward", {
+      body: "A red bill needs you. Open Oasward. The amount is not in this message.",
+      data: { url: "/" },
+    }),
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  event.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((windows) => {
+    const open = windows.find((client) => "focus" in client);
+    if (open) return open.focus();
+    return self.clients.openWindow("/");
+  }));
 });
 
 self.addEventListener("fetch", (event) => {

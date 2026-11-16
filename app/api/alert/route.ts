@@ -1,0 +1,44 @@
+import { mailReady, textReady, alertKey } from "@/lib/alert.server";
+import { alertCompany, liveSeat, readAlertDoor, readCookie, refuseCrossSite, writeAlertDoor, type PhoneAlert } from "@/lib/door.server";
+
+export async function GET(request: Request) {
+  const foreign = refuseCrossSite(request);
+  if (foreign) return foreign;
+  const person = await liveSeat(readCookie(request));
+  if (!person) return Response.json({ error: "Sign in as yourself." }, { status: 401 });
+  const key = await alertKey();
+  if (person.role !== "chairman") return Response.json({ publicKey: key.raw, mail: mailReady(), text: textReady() });
+  const door = await readAlertDoor(await alertCompany(person.id));
+  return Response.json({ publicKey: key.raw, email: door.email, sms: door.sms, phones: door.phones.length, mail: mailReady(), text: textReady() });
+}
+
+export async function POST(request: Request) {
+  const foreign = refuseCrossSite(request);
+  if (foreign) return foreign;
+  const person = await liveSeat(readCookie(request));
+  if (!person) return Response.json({ error: "Sign in as yourself." }, { status: 401 });
+  if (person.role !== "chairman") return Response.json({ error: "Only the owner can set the phone that is told." }, { status: 403 });
+  const body = (await request.json().catch(() => null)) as { subscription?: { endpoint?: string; keys?: { p256dh?: string; auth?: string } }; email?: string; sms?: string } | null;
+  if (!body) return Response.json({ error: "Nothing was sent." }, { status: 400 });
+  const company = await alertCompany(person.id);
+  const door = await readAlertDoor(company);
+  if (body.subscription?.endpoint) {
+    const phone: PhoneAlert = {
+      endpoint: body.subscription.endpoint,
+      p256dh: body.subscription.keys?.p256dh ?? "",
+      auth: body.subscription.keys?.auth ?? "",
+    };
+    if (!phone.endpoint.startsWith("https://")) return Response.json({ error: "This phone did not give a usable alert." }, { status: 400 });
+    const phones = [phone, ...door.phones.filter((item) => item.endpoint !== phone.endpoint)].slice(0, 5);
+    await writeAlertDoor({ ...door, phones }, company);
+    return Response.json({ ok: true, phones: phones.length });
+  }
+  const next = {
+    ...door,
+    email: typeof body.email === "string" ? body.email : door.email,
+    sms: typeof body.sms === "string" ? body.sms : door.sms,
+  };
+  await writeAlertDoor(next, company);
+  const saved = await readAlertDoor(company);
+  return Response.json({ ok: true, email: saved.email, sms: saved.sms, mail: mailReady(), text: textReady() });
+}

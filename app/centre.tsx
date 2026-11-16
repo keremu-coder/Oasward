@@ -49,6 +49,14 @@ function newestStatement(ledger: Ledger): string {
 
 const MAIL_KEY = "oasward.alert.mail";
 
+function keyBytes(value: string): Uint8Array {
+  const padded = value.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (value.length % 4)) % 4);
+  const raw = atob(padded);
+  const out = new Uint8Array(raw.length);
+  for (let index = 0; index < raw.length; index += 1) out[index] = raw.charCodeAt(index);
+  return out;
+}
+
 export function Centre({
   ledger,
   offline,
@@ -69,6 +77,8 @@ export function Centre({
   const [panel, setPanel] = useState<Panel>("command");
   const [today, setToday] = useState(true);
   const [mail, setMail] = useState("");
+  const [sms, setSms] = useState("");
+  const [doors, setDoors] = useState({ mail: false, text: false });
   const [seen, setSeen] = useState<string[] | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const level = threatLevel(ledger);
@@ -77,11 +87,15 @@ export function Centre({
   const alerts = useMemo(() => ceoAlerts(ledger), [ledger]);
 
   useEffect(() => {
-    try {
-      setMail(localStorage.getItem(MAIL_KEY) ?? "");
-    } catch {
-      /* a private window can refuse storage */
-    }
+    fetch("/api/alert")
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data: { email?: string; sms?: string; mail?: boolean; text?: boolean } | null) => {
+        if (!data) return;
+        if (typeof data.email === "string") setMail(data.email);
+        if (typeof data.sms === "string") setSms(data.sms);
+        setDoors({ mail: Boolean(data.mail), text: Boolean(data.text) });
+      })
+      .catch(() => undefined);
   }, []);
 
   useEffect(() => {
@@ -113,12 +127,47 @@ export function Centre({
   }
 
   async function allowPhone() {
-    if (typeof Notification === "undefined") {
-      setNote("This browser cannot raise a banner. The list on this screen still works, with or without signal.");
+    if (typeof Notification === "undefined" || !("serviceWorker" in navigator)) {
+      setNote("This browser cannot raise a banner. The list on this screen still works.");
       return;
     }
     const permission = await Notification.requestPermission();
-    setNote(permission === "granted" ? "This phone will banner a new red bill while Oasward is open." : "The phone did not allow a banner. The list on this screen is the alert.");
+    if (permission !== "granted") {
+      setNote("The phone did not allow a banner. The list on this screen is the alert.");
+      return;
+    }
+    try {
+      const ready = await navigator.serviceWorker.ready;
+      const key = await fetch("/api/alert").then((response) => response.json());
+      const subscription = await ready.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: keyBytes(key.publicKey) as BufferSource,
+      });
+      const saved = await fetch("/api/alert", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ subscription: subscription.toJSON() }),
+      });
+      const body = (await saved.json()) as { error?: string };
+      setNote(saved.ok ? "This phone will be told when a new red bill appears, even if Oasward is closed. On an iPhone, add Oasward to the Home Screen once." : body.error || "This phone was not saved.");
+    } catch {
+      setNote("This phone could not be registered. On an iPhone, add Oasward to the Home Screen, then try again.");
+    }
+  }
+
+  async function keepDoor() {
+    const saved = await fetch("/api/alert", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: mail, sms }),
+    });
+    const body = (await saved.json()) as { error?: string; mail?: boolean; text?: boolean };
+    if (!saved.ok) {
+      setNote(body.error || "The address was not kept.");
+      return;
+    }
+    setDoors({ mail: Boolean(body.mail), text: Boolean(body.text) });
+    setNote(body.mail || body.text ? "Kept. A new red bill will also leave by the door that is connected." : "Kept on this book. Mail and text leave once those doors are connected. This phone is the alert until then.");
   }
 
   function mailAlert(title: string, detail: string) {
@@ -215,7 +264,7 @@ export function Centre({
       {panel === "prices" ? <Prices ledger={ledger} onOpen={onOpen} /> : null}
       {panel === "insiders" ? <Insiders ledger={ledger} /> : null}
       {panel === "alerts" ? (
-        <Alerts alerts={alerts} mail={mail} onMail={saveMail} onAllow={allowPhone} onSend={mailAlert} onOpen={onOpen} />
+        <Alerts alerts={alerts} mail={mail} sms={sms} doors={doors} onMail={saveMail} onSms={setSms} onAllow={allowPhone} onKeep={keepDoor} onSend={mailAlert} onOpen={onOpen} />
       ) : null}
       {panel === "match" ? <Match ledger={ledger} onOpen={onOpen} /> : null}
       {panel === "materials" ? <Materials ledger={ledger} /> : null}
@@ -547,26 +596,38 @@ function Insiders({ ledger }: { ledger: Ledger }) {
 function Alerts({
   alerts,
   mail,
+  sms,
+  doors,
   onMail,
+  onSms,
   onAllow,
+  onKeep,
   onSend,
   onOpen,
 }: {
   alerts: { id: string; title: string; detail: string; amount: number }[];
   mail: string;
+  sms: string;
+  doors: { mail: boolean; text: boolean };
   onMail: (value: string) => void;
+  onSms: (value: string) => void;
   onAllow: () => void;
+  onKeep: () => void;
   onSend: (title: string, detail: string) => void;
   onOpen: (id: string) => void;
 }) {
   return (
     <>
-      <p className="muted">A red bill or a payment over the chairman line. This phone can banner it while Oasward is open. Oasward does not send a text message.</p>
+      <p className="muted">A new red bill reaches this phone even when Oasward is closed. The amount is not in that banner. {doors.mail ? "Mail is connected." : "Mail leaves once its door is connected."} {doors.text ? "Text is connected." : "Text leaves once its door is connected."}</p>
       <div className="actions">
         <button type="button" onClick={onAllow}>
-          Allow alerts on this phone
+          Alert this phone
         </button>
-        <input className="counter" value={mail} onChange={(event) => onMail(event.target.value)} placeholder="Email for a red bill" aria-label="Email for a red bill" inputMode="email" />
+        <input className="counter" value={mail} onChange={(event) => onMail(event.target.value)} placeholder="Email" aria-label="Email for a red bill" inputMode="email" />
+        <input className="counter" value={sms} onChange={(event) => onSms(event.target.value)} placeholder="Phone for a text" aria-label="Phone for a text" inputMode="tel" />
+        <button type="button" onClick={onKeep}>
+          Keep
+        </button>
       </div>
       <div className="list">
         {alerts.map((alert) => (

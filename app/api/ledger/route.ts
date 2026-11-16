@@ -1,5 +1,7 @@
 import { exclusive } from "@/lib/exclusive";
-import { acceptLedger, forPerson, liveSeat, readCompany, readCookie, readLedger, refuseCrossSite, writeLedger } from "@/lib/door.server";
+import { acceptLedger, alertCompany, forPerson, liveSeat, readCompany, readCookie, readLedger, refuseCrossSite, writeLedger } from "@/lib/door.server";
+import { tellIfNew } from "@/lib/alert.server";
+import { ceoAlerts } from "@/lib/centre";
 import { initialLedger, hideInvoiceNumbers, keepStoredNotes, redactNotes, todayStamp, type Ledger } from "@/lib/ledger";
 import { serial } from "@/lib/store";
 
@@ -37,10 +39,12 @@ export const POST = serial(async (request: Request) => {
     return await exclusive("ledger", async () => {
       await readCompany(person.id, scope);
       const stored = await readLedger(scope);
+      const before = ceoAlerts(stored);
       const prev = forPerson(stored, person.role);
       const result = acceptLedger(prev, keepStoredNotes(stored, next, person.role), person.role, person.name);
       if ("error" in result) return Response.json({ error: result.error }, { status: 403 });
       await writeLedger(result.ok, scope);
+      await tellIfNew(await alertCompany(person.id, scope), before, ceoAlerts(result.ok)).catch(() => undefined);
       const company = await readCompany(person.id, scope);
       return Response.json({ ledger: redactNotes(forPerson(result.ok, person.role), person.role), person, company: hideInvoiceNumbers(company, person.role) });
     });

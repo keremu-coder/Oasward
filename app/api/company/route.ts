@@ -1,5 +1,7 @@
 import { randomBytes } from "crypto";
-import { addCompany, doorPeople, groupBrief, liveSeat, openCompany, readCompany, readCookie, readGroup, refuseCrossSite, writeCompany, writeLedger, type CompanyBook } from "@/lib/door.server";
+import { addCompany, alertCompany, doorPeople, groupBrief, liveSeat, openCompany, readCompany, readCookie, readGroup, refuseCrossSite, writeCompany, writeLedger, type CompanyBook } from "@/lib/door.server";
+import { tellIfNew } from "@/lib/alert.server";
+import { ceoAlerts } from "@/lib/centre";
 import { exclusive } from "@/lib/exclusive";
 import { companyLedger, goodsWords, hideInvoiceNumbers, nowStamp, shelfFromDates, todayStamp, type Payment, type Vendor } from "@/lib/ledger";
 import { sameLegalName, lookupLegalEntity, type WorldHit } from "@/lib/world";
@@ -93,6 +95,7 @@ export async function POST(request: Request) {
       const saved = await hold(() => exclusive("company", async () => {
         const book = await readCompany(person.id, scope);
         const ledger = await readLedger(scope);
+        const priorAlerts = ceoAlerts(ledger);
         const before = new Set(book.payments.map((item) => item.id));
         const added = addInvoiceList(book, parsed.ok, ledger.goods ?? [], person.name);
         if ("error" in added) return added;
@@ -103,6 +106,7 @@ export async function POST(request: Request) {
         }
         await writeLedger({ ...ledger, billAt }, scope);
         await writeCompany(added.ok, scope);
+        await tellIfNew(await alertCompany(person.id, scope), priorAlerts, ceoAlerts(await readLedger(scope))).catch(() => undefined);
         return { book: added.ok, count: added.count };
       }));
       if ("error" in saved) return Response.json({ error: saved.error }, { status: 400 });
@@ -132,6 +136,7 @@ export async function POST(request: Request) {
   try {
     const company = await hold(() => exclusive("company", async () => {
       const book = await readCompany(person.id, scope);
+      const priorAlerts = ceoAlerts(await readLedger(scope));
       if (typeof body.name === "string" && body.name.trim()) book.name = clean(body.name, 80);
       if (body.seats && typeof body.seats === "object") {
         const roster = await doorPeople(person.company || "home");
@@ -170,6 +175,8 @@ export async function POST(request: Request) {
         ledgerOut = opened;
       }
       await writeCompany(book, scope);
+      const told = ledgerOut ?? (await readLedger(scope));
+      await tellIfNew(await alertCompany(person.id, scope), priorAlerts, ceoAlerts(told)).catch(() => undefined);
       return { book, ledger: ledgerOut };
     }));
     if ("error" in company) return Response.json({ error: company.error }, { status: 400 });

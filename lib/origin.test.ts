@@ -42,17 +42,32 @@ test("passkeys stay on MAVREN_ORIGIN and another site is refused", () => {
   }
 });
 
-test("production without MAVREN_ORIGIN does not trust the request host", () => {
+test("production without MAVREN_ORIGIN stays on the bought domain", () => {
   const prevOrigin = env.MAVREN_ORIGIN;
   const prevNode = env.NODE_ENV;
   env.NODE_ENV = "production";
   delete env.MAVREN_ORIGIN;
   try {
-    assert.throws(() => relyingParty(new Request("https://evil.example/api/enter")), /MAVREN_ORIGIN/);
+    const party = relyingParty(new Request("https://evil.example/api/enter"));
+    assert.equal(party.origin, "https://oasward.com");
+    assert.equal(party.rpID, "oasward.com");
   } finally {
     if (prevOrigin === undefined) delete env.MAVREN_ORIGIN;
     else env.MAVREN_ORIGIN = prevOrigin;
     if (prevNode === undefined) delete env.NODE_ENV;
     else env.NODE_ENV = prevNode;
+  }
+});
+
+test("a vercel.app setting is not the public address", () => {
+  const prevOrigin = env.MAVREN_ORIGIN;
+  env.MAVREN_ORIGIN = "https://oasward.vercel.app";
+  try {
+    const party = relyingParty(new Request("https://oasward.vercel.app/api/enter"));
+    assert.equal(party.origin, "https://oasward.com");
+    assert.equal(party.rpID, "oasward.com");
+  } finally {
+    if (prevOrigin === undefined) delete env.MAVREN_ORIGIN;
+    else env.MAVREN_ORIGIN = prevOrigin;
   }
 });

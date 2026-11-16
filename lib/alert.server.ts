@@ -39,7 +39,7 @@ export async function sendPush(endpoint: string, pem: string, raw: string, reque
 
 async function sendMail(to: string, text: string, request: typeof fetch): Promise<{ ok: true } | { error: string }> {
   const key = process.env.OASWARD_MAIL_KEY;
-  const from = fromAddress(process.env.OASWARD_ALERT_FROM ?? "");
+  const from = mailFrom();
   if (!key || !from) return { error: "Mail is not connected on this server." };
   const response = key.startsWith("re_")
     ? await request("https://api.resend.com/emails", {
@@ -70,8 +70,16 @@ export function fromAddress(raw: string): { name: string; email: string } | null
   return { name: name || "Oasward", email };
 }
 
+/** The address a red bill is sent from. The shared Resend address is replaced by this domain. */
+export function mailFrom(): { name: string; email: string } | null {
+  const parsed = fromAddress(process.env.OASWARD_ALERT_FROM ?? "");
+  if (parsed && !parsed.email.endsWith("@resend.dev")) return parsed;
+  if ((process.env.OASWARD_MAIL_KEY ?? "").startsWith("re_")) return { name: "Oasward", email: "alerts@oasward.com" };
+  return parsed;
+}
+
 export function mailLimit(): string | null {
-  const from = fromAddress(process.env.OASWARD_ALERT_FROM ?? "");
+  const from = mailFrom();
   if (!from) return null;
   if (from.email.endsWith("@resend.dev")) return "This from-address can mail only the Resend account. A company address will not get a red bill until you change it.";
   return null;
@@ -119,7 +127,7 @@ export async function warnMoved(previous: { email: string; sms: string }, next: 
 }
 
 export function mailReady(): boolean {
-  return Boolean(process.env.OASWARD_MAIL_KEY && process.env.OASWARD_ALERT_FROM);
+  return mailFrom() !== null && Boolean(process.env.OASWARD_MAIL_KEY);
 }
 
 export function textReady(): boolean {

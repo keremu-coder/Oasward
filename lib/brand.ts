@@ -3,5 +3,4 @@
 // so nothing already sealed or signed in is lost by a rename.
 export const BRAND = "Oasward";
 
-// Same support address as AmaNaija. Store listings and the privacy page both use it.
-export const SUPPORT_EMAIL = "support@amanaija.vercel.app";
+export const SUPPORT_EMAIL = "hello@oasward.com";

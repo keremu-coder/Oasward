@@ -20,7 +20,7 @@ How to test:
 3. Confirm Pay is refused when the same person asked for the bill, or when nobody on the owner's list has counted the work.
 4. Open Delete this seat from the header. Do not finish deletion on the only demo seat unless you can claim it again before the reviewer arrives. A second seat (finance) may be deleted to show the control.
 
-Account deletion removes that seat's code, authenticator, and device key at once. The payment record stays, and the screen says so. Support: support@amanaija.vercel.app
+Account deletion removes that seat's code, authenticator, and device key at once. The payment record stays, and the screen says so. Support: hello@oasward.com
 
 There is no location permission, no camera permission, and no payment permission. Face or fingerprint is the phone's own passkey prompt.
 

@@ -101,7 +101,7 @@ Keep it outside git. Changing it signs everyone out. Outside production, a rando
 
 ## Where it runs
 
-The demo runs on Vercel as the project `oasward` at https://oasward.vercel.app, with its own Supabase project `Oasward`. The secrets live only in Vercel (sensitive) and are not in git. The demo keys are for practice data only; a real company gets a fresh `MAVREN_DATA_KEY` that the owner backs up first.
+The public address is https://oasward.com. `oasward.vercel.app` and `www.oasward.com` are sent there. A face or fingerprint saved on the old address has to be saved again on `oasward.com`. The six numbers do not change.
 
 ## The database
 

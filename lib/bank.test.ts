@@ -280,7 +280,17 @@ test("a dollar debit is not a naira bill, and a dollar bill matches only a dolla
   assert.ok("ok" in tagged);
   assert.equal(tagged.ok[0].currency, "USD");
   const hit = reflect(tagged.ok, [dollar], [vendor], { released: { "HK-4418": {} }, rejected: {}, currency: "USD" });
-  assert.equal(hit.matches.length, 1);
+  assert.equal(hit.matches.length, 0);
+  assert.equal(hit.besideCount, 1);
+  const tied = parseStatement("2026-11-16, 1000, out, 2041198834, Diesel, HK-4418, USD");
+  assert.ok("ok" in tied);
+  const found = reflect(tied.ok, [dollar], [vendor], { released: { "HK-4418": {} }, rejected: {}, currency: "USD" });
+  assert.equal(found.matches.length, 1);
+  const wage = parseStatement("2026-11-16, 5000, out, 2041198834, Wages, PAYROLL, USD");
+  assert.ok("ok" in wage);
+  const payroll = reflect(wage.ok, [dollar], [vendor], { released: {}, rejected: {}, currency: "USD" }, [{ account: "2041198834", amount: 5000, currency: "USD" }]);
+  assert.equal(payroll.standingCount, 1);
+  assert.equal(payroll.leftWithoutBookCount, 0);
   const naira = reflect(tagged.ok, [nairaBill], [vendor], { released: {}, rejected: {} });
   assert.equal(naira.matches.length, 0);
 });

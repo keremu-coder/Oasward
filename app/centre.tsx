@@ -16,6 +16,7 @@ import {
   recordState,
   threatLevel,
   todayCards,
+  growthLine,
   threeWay,
   topThreats,
   weeklyLines,
@@ -297,12 +298,18 @@ function Today({
   onBank: () => void;
 }) {
   const card = todayCards(ledger)[0];
+  const line = growthLine(ledger);
   if (!card) {
     return (
       <section className="today">
         <p className="kicker">Today</p>
         <h3>Nothing needs you.</h3>
-        <p>The book is quiet.</p>
+        <p>{line}</p>
+        {ledger.role === "chairman" && !ledger.pace ? (
+          <button type="button" className="primary" onClick={() => onChange({ ...ledger, pace: true }, "Pace is on. A clean bill can move.")}>
+            Let finance move a clean bill
+          </button>
+        ) : null}
         <button type="button" className="ghost" onClick={onBook}>See the book</button>
       </section>
     );
@@ -325,6 +332,11 @@ function Today({
       ) : null}
       {card.action === "lift" ? (
         <button type="button" className="primary" onClick={() => onFreeze(false)}>Lift it</button>
+      ) : null}
+      {ledger.role === "chairman" && !ledger.pace ? (
+        <button type="button" className="ghost" onClick={() => onChange({ ...ledger, pace: true }, "Pace is on. A clean bill can move.")}>
+          Let finance move a clean bill
+        </button>
       ) : null}
       <button type="button" className="ghost" onClick={onBook}>See the book</button>
     </section>
@@ -617,7 +629,7 @@ function Alerts({
 }) {
   return (
     <>
-      <p className="muted">A new red bill reaches this phone even when Oasward is closed. The amount is not in that banner. {doors.mail ? "Mail is connected." : "Mail leaves once its door is connected."} {doors.text ? "Text is connected." : "Text leaves once its door is connected."}</p>
+      <p className="muted">A new red bill can reach this phone when Oasward is closed. The amount is not in that banner. {doors.mail ? "Mail will go to the address you keep." : "Mail is not connected on this server yet, so a red bill is not emailed."} {doors.text ? "A text will go to the number you keep." : "Text is not connected on this server yet, so a red bill is not sent as a message."} WhatsApp is not connected.</p>
       <div className="actions">
         <button type="button" onClick={onAllow}>
           Alert this phone
@@ -915,6 +927,22 @@ function Gates({ ledger, onChange, onOpened }: { ledger: Ledger; onChange: (next
           <span>Who seals the file</span>
           <p className="muted">{ledger.deputySeal ? "Finance may seal a file when every bill in it is at or under the line. A larger bill stays with the owner." : "Only the owner seals. Turn this on when finance should seal the ordinary files."}</p>
           <button type="submit" className="primary">{ledger.deputySeal ? "Keep the seal with the owner" : "Let finance seal under the line"}</button>
+        </form>
+      ) : null}
+      {owner ? (
+        <form
+          className="card"
+          onSubmit={(event) => {
+            event.preventDefault();
+            onChange(
+              { ...ledger, pace: !ledger.pace },
+              ledger.pace ? "Pace is off. Every live bill waits for you." : "Pace is on. A clean bill under the line can move. A red bill still waits.",
+            );
+          }}
+        >
+          <span>How fast a clean bill moves</span>
+          <p className="muted">{ledger.pace ? "Finance may release a clean bill under the line. A red bill still waits for you. The truck is still not seen." : "Every live bill waits for you, including a clean one. Turn this on when a clean bill should move the same day."}</p>
+          <button type="submit" className="primary">{ledger.pace ? "Keep every bill with me" : "Let finance move a clean bill"}</button>
         </form>
       ) : null}
       {owner ? (

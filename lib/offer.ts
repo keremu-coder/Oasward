@@ -42,6 +42,7 @@ export const SCALE = [
   "B. The payment file contains only a released bill, in that bill's currency, in the form a bank already uploads. Finance may seal it when every bill is at or under the line. A bill over the line is sealed by the owner. The account pays only that file once the bank confirms it. This build does not plug into the bank.",
   "C. Each company is its own book. The owner sees every company on one list. Finance works in the company that is open.",
   "A typed CAC number, tax number, director, year, or gate count is not saved as a check and does not pass. Only what the public search returned can pass. A bill cannot be marked as not arriving. Two people agreeing on a count does not show the goods are there. Only the owner releases that bill, and the note is kept.",
+  "D. Pace stays off until the owner turns it on. Then finance may release a clean bill under the line the same day. A red bill still waits. The letter to the bank asks the account to pay only the sealed file. Until the bank confirms that in writing, a person can still pay around it.",
 ];
 
 export function offerLine(customer: Customer, sites: number, companies: number, volume: Volume, billing: Billing = "year"): string {

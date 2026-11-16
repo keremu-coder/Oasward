@@ -168,15 +168,6 @@ export default function Desk() {
     if (step === "factor" || step === "face-setup" || step === "face") {
       void import("@simplewebauthn/browser");
     }
-    if (step === "face-setup" || step === "face") {
-      // Learn up front whether this install lets a phone without a working face or fingerprint continue.
-      fetch("/api/enter/face")
-        .then((res) => res.json())
-        .then((opt) => setCanSkip(Boolean(opt.canSkip)))
-        .catch(() => setCanSkip(false));
-    } else {
-      setCanSkip(false);
-    }
   }, [step]);
 
   useEffect(() => {
@@ -903,6 +894,7 @@ export default function Desk() {
         return;
       }
       if (data.step === "face" || data.step === "face-setup") {
+        setCanSkip(Boolean(data.canSkip));
         setStep(data.step);
         setNotice(null);
         return;
@@ -1513,7 +1505,7 @@ export default function Desk() {
               <button type="button" className="primary" onClick={() => void useFace()}>
                 Check my face or fingerprint
               </button>
-              {canSkip && step === "face-setup" ? (
+              {canSkip ? (
                 <button type="button" onClick={() => void skipDevice()}>
                   Face ID or fingerprint is not working on this phone. Skip for now
                 </button>

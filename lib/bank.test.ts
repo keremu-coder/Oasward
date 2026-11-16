@@ -265,6 +265,23 @@ test("only the owner seals the payment file, and a sealed file cannot be wiped",
   }
 });
 
+test("a dollar debit is not a naira bill, and a dollar bill matches only a dollar line", () => {
+  const dollar = { ...bill, amount: 1000, currency: "USD" as const };
+  const nairaBill = { ...bill, amount: 1000 };
+  const plain = parseStatement("2026-11-16, 1000, out, 2041198834, Diesel, REF1");
+  assert.ok("ok" in plain);
+  const missed = reflect(plain.ok, [dollar], [vendor], { released: {}, rejected: {}, currency: "USD" });
+  assert.equal(missed.matches.length, 0);
+  assert.equal(missed.leftWithoutBookCount, 1);
+  const tagged = parseStatement("2026-11-16, 1000, out, 2041198834, Diesel, REF1, USD");
+  assert.ok("ok" in tagged);
+  assert.equal(tagged.ok[0].currency, "USD");
+  const hit = reflect(tagged.ok, [dollar], [vendor], { released: { "HK-4418": {} }, rejected: {}, currency: "USD" });
+  assert.equal(hit.matches.length, 1);
+  const naira = reflect(tagged.ok, [nairaBill], [vendor], { released: {}, rejected: {} });
+  assert.equal(naira.matches.length, 0);
+});
+
 test("account watch flags a debit that matches no bill, and stays quiet when it is off", () => {
   const parsed = parseStatement("2026-11-05, 1000, out, 2041198834, Unknown transfer, X9");
   assert.ok("ok" in parsed);

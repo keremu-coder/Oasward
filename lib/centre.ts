@@ -1,5 +1,5 @@
 import { trailBroken } from "./chain";
-import { reflect, type CashPicture } from "./bank";
+import { lineMoney, reflect, sealFor, type CashPicture } from "./bank";
 import {
   OFFICERS,
   chainFor,
@@ -242,7 +242,7 @@ export function accountHistory(ledger: Ledger): HistoryRow[] {
         return { id: line.id, date: line.date, amount: line.amount, title: "Money in", detail: name, tone: "mute" as const };
       }
       if (unseen.has(line.id)) {
-        const sealed = ledger.issued ? " It was not in the sealed file." : "";
+        const sealed = sealFor(ledger, lineMoney(line)) ? ` It was not in the sealed ${lineMoney(line)} file.` : "";
         return { id: line.id, date: line.date, amount: line.amount, title: "Call the bank", detail: `${name}. This debit matches no bill.${sealed} Ask the bank to stop it or recall it.`, tone: "alert" as const };
       }
       if (after.has(line.id)) {
@@ -250,10 +250,11 @@ export function accountHistory(ledger: Ledger): HistoryRow[] {
       }
       if (matched.has(line.id)) {
         const billId = matched.get(line.id) ?? "";
-        if (ledger.issued && !ledger.issued.ids.includes(billId)) {
-          return { id: line.id, date: line.date, amount: line.amount, title: "Call the bank", detail: `${name}. This matches ${billId}, and that bill was not in the sealed file. Ask the bank to stop it or recall it.`, tone: "alert" as const };
+        const sealed = sealFor(ledger, lineMoney(line));
+        if (sealed && !sealed.ids.includes(billId)) {
+          return { id: line.id, date: line.date, amount: line.amount, title: "Call the bank", detail: `${name}. This matches ${billId}, and that bill was not in the sealed ${lineMoney(line)} file. Ask the bank to stop it or recall it.`, tone: "alert" as const };
         }
-        return { id: line.id, date: line.date, amount: line.amount, title: billId || "Matched", detail: `${name}. On a released bill${ledger.issued ? " that was in the sealed file" : ""}.`, tone: "ok" as const };
+        return { id: line.id, date: line.date, amount: line.amount, title: billId || "Matched", detail: `${name}. On a released bill${sealed ? " that was in the sealed file" : ""}.`, tone: "ok" as const };
       }
       if (untied.has(line.id)) {
         return { id: line.id, date: line.date, amount: line.amount, title: "Not tied", detail: `${name}. No account this book knows. Not called a loss.`, tone: "mute" as const };

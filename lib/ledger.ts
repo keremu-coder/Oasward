@@ -1,7 +1,7 @@
 export type Role = "chairman" | "finance" | "procurement" | "site" | "witness" | "counter";
 
 import { BRAND } from "./brand";
-import { orderFlag, PAY_CURRENCIES, payCurrency, payFilePain, referenceFits, statementCoversBill, cleanBankLines, cleanOrders, reflect, type BankLine, type OrderLine, type PayCurrency, type PayInstruction } from "./bank";
+import { billMoney, orderFlag, PAY_CURRENCIES, payCurrency, payFilePain, referenceFits, sealFor, statementCoversBill, cleanBankLines, cleanOrders, reflect, type BankLine, type OrderLine, type PayCurrency, type PayInstruction } from "./bank";
 import { priceCreep, registerNote, sameLegalName, unitLeak, type WorldHit } from "./world";
 export type Severity = "hard" | "proof";
 
@@ -43,6 +43,7 @@ export type Payment = {
   splitGroup: string | null;
   date: string;
   qty?: number;
+  currency?: PayCurrency;
 };
 
 export type Proof = { at: string; by: string; enteredBy?: Role | "sample" };
@@ -83,11 +84,13 @@ export type Ledger = {
   registry?: Record<string, RegistryMark>;
   currency?: PayCurrency;
   issued?: IssuedFile;
+  seals?: Partial<Record<PayCurrency, IssuedFile>>;
   issue?: boolean;
+  issueCurrency?: PayCurrency;
 };
 
 export type Plant = { id: string; name: string; account: string; bic?: string };
-export type Ceiling = { goods: string; unitNaira: number };
+export type Ceiling = { goods: string; unitNaira: number; currency?: PayCurrency };
 export type Ticket = { id: string; by: string };
 export type RegistryMark = { rc: string; at: string };
 export type IssuedFile = { at: string; ids: string[]; total: number; currency: PayCurrency };
@@ -1402,7 +1405,7 @@ export function liveFlags(p: Payment, ledger: Ledger): Flag[] {
       });
     }
   }
-  const onStatement = statementCoversBill(p, ledger.bankLines, listedPayments(), listedVendors());
+  const onStatement = statementCoversBill(p, ledger.bankLines, listedPayments(), listedVendors(), ledger.currency);
   if (!onStatement) {
     const covered = ledger.bankList && daysBetween(p.date, ledger.bankList.week) !== null && (daysBetween(p.date, ledger.bankList.week) as number) <= 6;
     if (!covered) {
@@ -1495,13 +1498,13 @@ export function liveFlags(p: Payment, ledger: Ledger): Flag[] {
       detail: "The owner has named the plants and the account each one pays from. This bill's site is not one of them.",
     });
   }
-  const ceiling = (ledger.ceilings ?? []).find((item) => item.goods === goods);
+  const ceiling = (ledger.ceilings ?? []).find((item) => item.goods === goods && payCurrency(item.currency) === billMoney(p, ledger.currency));
   if (ceiling && p.qty && p.qty > 0 && goods !== "other" && p.amount / p.qty > ceiling.unitNaira) {
     flags.push({
       code: "market",
       severity: "hard",
       title: "Over the price ceiling",
-      detail: `The unit price is ${nairaFull(Math.round(p.amount / p.qty))}. The ceiling the owner set for ${goods} is ${nairaFull(ceiling.unitNaira)}. This is the owner's number, not a live market.`,
+      detail: `The unit price is ${Math.round(p.amount / p.qty)} ${billMoney(p, ledger.currency)}. The ceiling for ${goods} is ${ceiling.unitNaira} ${payCurrency(ceiling.currency)}. This is the owner's number, not a live market.`,
     });
   }
   if (vendor.world?.state !== "active" && !ledger.registry?.[vendor.id]) {
@@ -1880,7 +1883,7 @@ function plantsKept(before: Plant[] | undefined, after: Plant[] | undefined): bo
 
 function ceilingsKept(before: Ceiling[] | undefined, after: Ceiling[] | undefined): boolean {
   for (const item of before ?? []) {
-    const next = (after ?? []).find((ceiling) => ceiling.goods === item.goods);
+    const next = (after ?? []).find((ceiling) => ceiling.goods === item.goods && payCurrency(ceiling.currency) === payCurrency(item.currency));
     if (!next || next.unitNaira > item.unitNaira) return false;
   }
   return true;
@@ -2051,16 +2054,17 @@ function applyOwnerGates(
     for (const item of sent.ceilings) {
       const goodsName = cleanText(item?.goods, 24).toLowerCase();
       const unitNaira = Number(item?.unitNaira);
+      const currency = payCurrency(item?.currency);
       if (!/^[a-z]{3,24}$/.test(goodsName) || !Number.isInteger(unitNaira) || unitNaira < 1 || unitNaira > 1_000_000_000) {
-        return { error: "A price ceiling is a goods word and a whole-naira unit price." };
+        return { error: "A price ceiling is a goods word and a whole unit price." };
       }
-      const prior = ceilings.find((ceiling) => ceiling.goods === goodsName);
+      const prior = ceilings.find((ceiling) => ceiling.goods === goodsName && payCurrency(ceiling.currency) === currency);
       if (prior && unitNaira > prior.unitNaira) return { error: "A price ceiling cannot be raised." };
       if (prior && unitNaira === prior.unitNaira) continue;
-      const rest = ceilings.filter((ceiling) => ceiling.goods !== goodsName);
+      const rest = ceilings.filter((ceiling) => !(ceiling.goods === goodsName && payCurrency(ceiling.currency) === currency));
       ceilings.length = 0;
-      ceilings.push(...rest, { goods: goodsName, unitNaira });
-      note("ceiling", "Chairman", `Ceiling for ${goodsName} is ${nairaFull(unitNaira)} a unit. This is the owner's number, not the market.`, "ok");
+      ceilings.push(...rest, { goods: goodsName, unitNaira, currency });
+      note("ceiling", "Chairman", `Ceiling for ${goodsName} is ${unitNaira} ${currency} a unit. This is the owner's number, not the market.`, "ok");
     }
     next = { ...next, ceilings };
   }
@@ -2153,9 +2157,9 @@ function tiePaid(out: Ledger, who: string, note: (kind: string, who: string, tex
   return changed ? { ...out, paid } : out;
 }
 
-function fileInstructions(ledger: Ledger): PayInstruction[] {
+function fileInstructions(ledger: Ledger, currency: PayCurrency): PayInstruction[] {
   return listedPayments()
-    .filter((payment) => ledger.released[payment.id] && !ledger.rejected[payment.id] && !ledger.paid?.[payment.id])
+    .filter((payment) => ledger.released[payment.id] && !ledger.rejected[payment.id] && !ledger.paid?.[payment.id] && billMoney(payment, ledger.currency) === currency)
     .map((payment) => {
       const vendor = vendorById(payment.vendorId);
       const plant = (ledger.plants ?? []).find((item) => item.name.toLowerCase() === payment.site.trim().toLowerCase());
@@ -2179,7 +2183,7 @@ function fileInstructions(ledger: Ledger): PayInstruction[] {
  */
 export function authorChange(prev: Ledger, next: Ledger, role: Role, today: string, who = ""): { ok: Ledger } | { error: string } {
   const wantIssue = next.issue === true;
-  let sent: Ledger = { ...next, role, issue: undefined };
+  let sent: Ledger = { ...next, role, issue: undefined, issueCurrency: undefined };
   if (next.bankLines != null) {
     const cleaned = cleanBankLines(next.bankLines);
     if ("error" in cleaned) return cleaned;
@@ -2260,14 +2264,18 @@ export function authorChange(prev: Ledger, next: Ledger, role: Role, today: stri
   out = paid.ok;
   if (wantIssue) {
     if (role !== "chairman") return { error: "Only the owner seals the payment file." };
-    const currency = out.currency ?? "NGN";
-    const made = payFilePain(liveCompanyName || "Company", today, fileInstructions(out), currency);
+    const asked = typeof next.issueCurrency === "string" ? next.issueCurrency.toUpperCase() : (out.currency ?? "NGN");
+    if (!(PAY_CURRENCIES as readonly string[]).includes(asked)) return { error: "That currency is not on the list. Nothing was converted." };
+    const currency = payCurrency(asked);
+    const made = payFilePain(liveCompanyName || "Company", today, fileInstructions(out, currency), currency);
     if (made.leftOut.length > 0) return { error: `Not sealed. ${made.leftOut[0]}` };
-    if (made.count === 0) return { error: "Nothing fit the payment file. A released bill needs the plant account before it can be sealed." };
-    const waiting = (prev.issued?.ids ?? []).filter((id) => out.released[id] && !out.rejected[id] && !out.paid?.[id]);
+    if (made.count === 0) return { error: "Nothing in that currency fit the payment file. A released bill needs the plant account before it can be sealed." };
+    const previous = sealFor(out, currency);
+    const waiting = (previous?.ids ?? []).filter((id) => out.released[id] && !out.rejected[id] && !out.paid?.[id]);
     if (waiting.some((id) => !made.ids.includes(id))) return { error: "A bill already sealed is missing from this file." };
-    out = { ...out, issued: { at: today, ids: made.ids, total: made.total, currency } };
-    note("seal", "Chairman", `Payment file sealed. ${made.count} payments, ${made.total} ${currency}. A debit that is not one of these is outside the file.`, "ok");
+    const seals = { ...(out.seals ?? {}), [currency]: { at: today, ids: made.ids, total: made.total, currency } };
+    out = { ...out, seals, issued: seals[out.currency ?? "NGN"] ?? out.issued };
+    note("seal", "Chairman", `Payment file sealed in ${currency}. ${made.count} payments, ${made.total}. A debit in ${currency} that is not one of these is outside the file.`, "ok");
   }
   for (const id of Object.keys(prev.kin)) {
     if (sent.kin[id] !== prev.kin[id]) return { error: "A tie already on the family list cannot be rewritten or removed." };
@@ -2359,7 +2367,7 @@ export function authorChange(prev: Ledger, next: Ledger, role: Role, today: stri
     note("wit", `Witness ${receipt}`, "Note filed. No name was stored.", "alert");
   }
 
-  return { ok: { ...out, role, issue: undefined, audit: [...trail.reverse(), ...prev.audit] } };
+  return { ok: { ...out, role, issue: undefined, issueCurrency: undefined, audit: [...trail.reverse(), ...prev.audit] } };
 }
 
 export function addKin(ledger: Ledger, vendorId: string, sentence: string): { ok: Ledger } | { error: string } {
@@ -2409,6 +2417,17 @@ export function roleById(id: Role) {
 
 const ROLES_SET = new Set<Role>(ROLES.map((r) => r.id));
 
+function keptSeals(value: unknown): Partial<Record<PayCurrency, IssuedFile>> | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const seals: Partial<Record<PayCurrency, IssuedFile>> = {};
+  for (const code of PAY_CURRENCIES) {
+    const item = (value as Record<string, Partial<IssuedFile>>)[code];
+    if (!item || !Array.isArray(item.ids) || typeof item.total !== "number" || typeof item.at !== "string") continue;
+    seals[code] = { at: item.at, ids: item.ids.filter((id) => typeof id === "string"), total: item.total, currency: code };
+  }
+  return Object.keys(seals).length ? seals : undefined;
+}
+
 export function loadLedger(raw: string | null): Ledger {
   if (!raw) return initialLedger();
   try {
@@ -2435,6 +2454,7 @@ export function loadLedger(raw: string | null): Ledger {
       watch: parsed.watch === true,
       ...(typeof parsed.currency === "string" && (PAY_CURRENCIES as readonly string[]).includes(parsed.currency) ? { currency: parsed.currency as PayCurrency } : {}),
       ...(parsed.issued && Array.isArray(parsed.issued.ids) && typeof parsed.issued.total === "number" && typeof parsed.issued.at === "string" && (PAY_CURRENCIES as readonly string[]).includes(parsed.issued.currency) ? { issued: { at: parsed.issued.at, ids: parsed.issued.ids.filter((id) => typeof id === "string"), total: parsed.issued.total, currency: parsed.issued.currency } } : {}),
+      ...(keptSeals(parsed.seals) ? { seals: keptSeals(parsed.seals) } : {}),
       ...(Array.isArray(parsed.plants) ? { plants: parsed.plants.filter((item) => item && typeof item.id === "string" && typeof item.name === "string" && typeof item.account === "string").slice(0, 40) } : {}),
       ...(Array.isArray(parsed.ceilings) ? { ceilings: parsed.ceilings.filter((item) => item && /^[a-z]{3,24}$/.test(item.goods) && Number.isInteger(item.unitNaira)).slice(0, 40) } : {}),
       ...(isRecord(parsed.tickets) ? { tickets: parsed.tickets } : {}),

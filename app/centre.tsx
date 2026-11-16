@@ -21,7 +21,7 @@ import {
   cashPicture,
   accountHistory,
 } from "@/lib/centre";
-import { parseOrders, parseStatement, PAY_CURRENCIES, payFileCsv, payFilePain, sealText } from "@/lib/bank";
+import { billMoney, parseOrders, parseStatement, PAY_CURRENCIES, payFileCsv, payFilePain, sealText, type PayCurrency } from "@/lib/bank";
 import { DEPARTMENTS, departmentOf, listedPayments, mandateText, naira, nairaFull, supplierChecks, todayStamp, vendorById, type Ledger, type Vendor } from "@/lib/ledger";
 
 const PANELS = [
@@ -54,6 +54,7 @@ export function Centre({
   onOpen,
   onFreeze,
   onChange,
+  onOpened,
 }: {
   ledger: Ledger;
   offline: boolean;
@@ -61,6 +62,7 @@ export function Centre({
   onOpen: (id: string) => void;
   onFreeze: (on: boolean) => void;
   onChange: (next: Ledger, message: string) => void;
+  onOpened?: (data: { ledger?: Ledger; company?: { name: string; seats?: Record<string, string>; vendors?: Vendor[]; payments?: { id: string }[]; live?: boolean } }) => void;
 }) {
   const [panel, setPanel] = useState<Panel>("command");
   const [mail, setMail] = useState("");
@@ -202,7 +204,7 @@ export function Centre({
       {panel === "materials" ? <Materials ledger={ledger} /> : null}
       {panel === "record" ? <Tamper ledger={ledger} /> : null}
       {panel === "week" ? <Week ledger={ledger} company={company} /> : null}
-      {panel === "gates" ? <Gates ledger={ledger} onChange={onChange} /> : null}
+      {panel === "gates" ? <Gates ledger={ledger} onChange={onChange} onOpened={onOpened} /> : null}
       {panel === "bank" ? <BankPanel ledger={ledger} company={company} onChange={onChange} /> : null}
       {panel === "lock" ? <Lock ledger={ledger} onFreeze={onFreeze} /> : null}
     </section>
@@ -520,7 +522,67 @@ function Week({ ledger, company }: { ledger: Ledger; company: string }) {
   );
 }
 
-function Gates({ ledger, onChange }: { ledger: Ledger; onChange: (next: Ledger, message: string) => void }) {
+function sealForText(ledger: Ledger, code: PayCurrency): string {
+  const sealed = ledger.seals?.[code] ?? (ledger.issued?.currency === code ? ledger.issued : undefined);
+  if (!sealed) return "Seal it before it is uploaded. Until then a typed transfer in this currency cannot be called outside the file.";
+  return `Sealed ${sealed.at}. A ${code} debit that is not in it is outside the file.`;
+}
+
+function Books({ onOpened }: { onOpened: (data: { ledger?: Ledger; company?: { name: string; seats?: Record<string, string>; vendors?: Vendor[]; payments?: { id: string }[]; live?: boolean } }) => void }) {
+  const [rows, setRows] = useState<{ id: string; name: string }[]>([]);
+  const [open, setOpen] = useState("home");
+  const [name, setName] = useState("");
+  const [note, setNote] = useState<string | null>(null);
+  useEffect(() => {
+    void fetch("/api/company")
+      .then((res) => res.json())
+      .then((data) => {
+        if (!data.group) return;
+        setRows(data.group.companies ?? []);
+        setOpen(data.group.open ?? "home");
+      })
+      .catch(() => setNote("The company list did not open."));
+  }, []);
+  async function send(body: { open?: string; newCompany?: string }) {
+    const res = await fetch("/api/company", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setNote(data.error ?? "That company did not open.");
+      return;
+    }
+    if (data.group) {
+      setRows(data.group.companies ?? []);
+      setOpen(data.group.open ?? "home");
+    }
+    setName("");
+    setNote(null);
+    onOpened(data);
+  }
+  return (
+    <form
+      className="card"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (name.trim().length < 2) return;
+        void send({ newCompany: name.trim() });
+      }}
+    >
+      <span>Companies on this install</span>
+      <p className="muted">Each company has its own bills, its own vendors and its own payment file. Opening one does not mix it with another. The first book stays.</p>
+      <button type="button" onClick={() => void send({ open: "home" })}>{open === "home" ? "First book, open now" : "Open the first book"}</button>
+      {rows.map((row) => (
+        <button key={row.id} type="button" onClick={() => void send({ open: row.id })}>
+          {open === row.id ? `${row.name}, open now` : `Open ${row.name}`}
+        </button>
+      ))}
+      <input className="counter" value={name} onChange={(event) => setName(event.target.value)} placeholder="Another company name" aria-label="Another company name" />
+      <button type="submit" className="primary">Add that company</button>
+      {note ? <p className="block-note">{note}</p> : null}
+    </form>
+  );
+}
+
+function Gates({ ledger, onChange, onOpened }: { ledger: Ledger; onChange: (next: Ledger, message: string) => void; onOpened?: (data: { ledger?: Ledger; company?: { name: string; seats?: Record<string, string>; vendors?: Vendor[]; payments?: { id: string }[]; live?: boolean } }) => void }) {
   const [count, setCount] = useState("");
   const [total, setTotal] = useState("");
   const [names, setNames] = useState("");
@@ -540,6 +602,7 @@ function Gates({ ledger, onChange }: { ledger: Ledger; onChange: (next: Ledger, 
   return (
     <>
       <p className="muted">A live bill stays shut until these are filled. A pasted statement does not raise the bank list, and it does not connect to a bank.</p>
+      {owner && onOpened ? <Books onOpened={onOpened} /> : null}
       {owner ? (
         <form
           className="card"
@@ -591,10 +654,10 @@ function Gates({ ledger, onChange }: { ledger: Ledger; onChange: (next: Ledger, 
             const goods = ceilingGoods.trim().toLowerCase();
             const unitNaira = Number(ceilingNaira.replace(/[^\d]/g, ""));
             if (!/^[a-z]{3,24}$/.test(goods) || !unitNaira) return;
-            const rest = (ledger.ceilings ?? []).filter((item) => item.goods !== goods);
+            const rest = (ledger.ceilings ?? []).filter((item) => !(item.goods === goods && (item.currency ?? "NGN") === (ledger.currency ?? "NGN")));
             onChange(
-              { ...ledger, ceilings: [...rest, { goods, unitNaira }] },
-              `The ceiling for ${goods} is set. It is your number, not the market.`,
+              { ...ledger, ceilings: [...rest, { goods, unitNaira, currency: ledger.currency ?? "NGN" }] },
+              `The ceiling for ${goods} is set in ${ledger.currency ?? "NGN"}. It is your number, not the market.`,
             );
             setCeilingGoods("");
             setCeilingNaira("");
@@ -762,24 +825,31 @@ export function BankPanel({ ledger, company, onChange }: { ledger: Ledger; compa
       };
     }),
   );
+  const codes = [...new Set(waiting.map((payment) => billMoney(payment, ledger.currency)))];
+  const [which, setWhich] = useState<PayCurrency | "">("");
+  const code: PayCurrency = codes.includes((which || codes[0] || ledger.currency || "NGN") as PayCurrency)
+    ? ((which || codes[0] || ledger.currency || "NGN") as PayCurrency)
+    : "NGN";
   const pain = payFilePain(
     company || "This company",
     todayStamp(),
-    waiting.map((payment) => {
-      const vendor = vendorById(payment.vendorId);
-      const plant = (ledger.plants ?? []).find((item) => item.name.toLowerCase() === payment.site.trim().toLowerCase());
-      return {
-        id: payment.id,
-        debtorAccount: plant?.account ?? "",
-        debtorName: plant?.name || company || "This company",
-        debtorBic: plant?.bic,
-        creditorAccount: vendor.accountNumber,
-        creditorName: vendor.accountName,
-        amount: payment.amount,
-        purpose: payment.purpose,
-      };
-    }),
-    ledger.currency ?? "NGN",
+    waiting
+      .filter((payment) => billMoney(payment, ledger.currency) === code)
+      .map((payment) => {
+        const vendor = vendorById(payment.vendorId);
+        const plant = (ledger.plants ?? []).find((item) => item.name.toLowerCase() === payment.site.trim().toLowerCase());
+        return {
+          id: payment.id,
+          debtorAccount: plant?.account ?? "",
+          debtorName: plant?.name || company || "This company",
+          debtorBic: plant?.bic,
+          creditorAccount: vendor.accountNumber,
+          creditorName: vendor.accountName,
+          amount: payment.amount,
+          purpose: payment.purpose,
+        };
+      }),
+    code,
   );
   const [seal, setSeal] = useState("");
   const [handed, setHanded] = useState("");
@@ -937,13 +1007,20 @@ export function BankPanel({ ledger, company, onChange }: { ledger: Ledger; compa
       <article className="card">
         <h3>Payment file</h3>
         <p className="muted">
-          This is the file a bank uploads. It is {ledger.currency ?? "NGN"}. It contains only a released bill whose account fits unchanged. The seal is {seal ? seal.slice(0, 16) : "…"}. The person who uploads it reads those sixteen back. {ledger.issued ? `Sealed ${ledger.issued.at}. A debit that is not in it is outside the file.` : "Seal it before it is uploaded. Until then a typed transfer cannot be called outside the file."}
+          This is the file a bank uploads. It is {code}. It contains only a released bill in {code} whose account fits unchanged. The seal is {seal ? seal.slice(0, 16) : "…"}. {sealForText(ledger, code)}
         </p>
+        {codes.length > 1 ? (
+          <select value={code} onChange={(event) => setWhich(event.target.value as PayCurrency)} aria-label="Currency of this file">
+            {codes.map((item) => (
+              <option key={item} value={item}>{item}</option>
+            ))}
+          </select>
+        ) : null}
         {pain.leftOut.length > 0 ? <p className="muted">Left out: {pain.leftOut.join(" ")}</p> : null}
         <textarea className="counter" readOnly value={pain.xml} aria-label="Payment file" />
         {ledger.role === "chairman" ? (
-          <button type="button" className="primary" onClick={() => onChange({ ...ledger, issue: true }, "The payment file is sealed.")}>
-            Seal this file
+          <button type="button" className="primary" onClick={() => onChange({ ...ledger, issue: true, issueCurrency: code }, `The ${code} file is sealed.`)}>
+            Seal this {code} file
           </button>
         ) : null}
         <button

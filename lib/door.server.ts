@@ -1218,7 +1218,8 @@ export async function faceCheck(
   skip = false,
 ): Promise<{ error: string } | { person: { id: string; name: string; role: Role }; cookies: string[] }> {
   const wait = openBody<Wait>("wait", readWait(request));
-  if (!wait || (wait.kind !== "face" && wait.kind !== "face-setup") || !wait.challenge) return { error: "Start the face check again." };
+  // The pass from the six numbers carries no face challenge yet. Only a real face check needs one, so skip must not.
+  if (!wait || (wait.kind !== "face" && wait.kind !== "face-setup") || (!skip && !wait.challenge)) return { error: "Start the face check again." };
   const person = personFrom("owner");
   if (!person) return { error: "The owner is not on the door." };
   const { origin, rpID } = relyingParty(request);

@@ -17,7 +17,7 @@ import { codeOk, codeProblem, hashSecretCode, isHashed } from "./codehash";
 import { exclusive } from "./exclusive";
 import { store } from "./store";
 import { trialLeft, trialSentence } from "./trial";
-import { afterMiss, tooMany, waitMs, type Strikes } from "./guard";
+import { afterMiss, FREE_TRIES_ALL, tooMany, waitMs, type Strikes } from "./guard";
 import { checkSecret, checkSetupKey } from "./secret";
 import { hashCode, randomSecret, spareCode, totpMatches, codeMatches } from "./totp";
 import { isSealed, lockBox, lockBoxFor, newDataKey, openAny, scopeOfSealed } from "./vault";
@@ -32,6 +32,7 @@ const CODES = path.join(process.cwd(), "data", "codes.json");
 const KEYS = path.join(process.cwd(), "data", "keys.json");
 const STRIKES = path.join(process.cwd(), "data", "strikes.json");
 const GENS = path.join(process.cwd(), "data", "gens.json");
+const KNOWN = path.join(process.cwd(), "data", "known-sources.json");
 const COMPANY = path.join(process.cwd(), "data", "company.json");
 const PEOPLE = path.join(process.cwd(), "data", "people.json");
 const ALERTS = path.join(process.cwd(), "data", "alerts.json");
@@ -792,27 +793,75 @@ function strikeFor(key: string, id: string): boolean {
   return parts[1] === id || parts[2] === id;
 }
 
+// A wrong try locks only the address it came from, so a stranger cannot lock the owner out from his
+// own phone. Tries from every address also add up for that person; past FREE_TRIES_ALL they hold
+// back new addresses, so changing address does not buy endless guesses. Addresses where that person
+// already got the code right keep working. With no address (source ""), the old per-person count is used.
+const KNOWN_KEEP = 8;
+
+function strikeKeys(step: string, id: string, source: string, company: string): { own: string; all: string } {
+  const all = `${step}:${company}:${id}`;
+  return { own: source ? `${all}:${source}` : all, all };
+}
+
+async function knownSource(id: string, source: string, company: string): Promise<boolean> {
+  if (!source) return false;
+  const known = await readSealed<Record<string, string[]>>(KNOWN, {});
+  return (known[`${company}:${id}`] ?? []).includes(source);
+}
+
+async function rememberSource(id: string, source: string, company: string): Promise<void> {
+  if (!source) return;
+  await exclusive("known-sources", async () => {
+    const known = await readSealed<Record<string, string[]>>(KNOWN, {});
+    const key = `${company}:${id}`;
+    const list = (known[key] ?? []).filter((item) => item !== source);
+    list.unshift(source);
+    known[key] = list.slice(0, KNOWN_KEEP);
+    await writeSealed(KNOWN, known);
+  });
+}
+
+async function forgetSources(id: string, company: string): Promise<void> {
+  await exclusive("known-sources", async () => {
+    const known = await readSealed<Record<string, string[]>>(KNOWN, {});
+    const key = `${company}:${id}`;
+    if (!(key in known)) return;
+    delete known[key];
+    await writeSealed(KNOWN, known);
+  });
+}
+
 async function lockedFor(step: string, id: string, source = "", company = "home"): Promise<number> {
   const book = await readSealed<StrikeBook>(STRIKES, {});
-  const key = `${step}:${company}:${id}`;
-  return waitMs(book[key], Date.now());
+  const { own, all } = strikeKeys(step, id, source, company);
+  const now = Date.now();
+  const mine = waitMs(book[own], now);
+  if (own === all) return mine;
+  const total = waitMs(book[all], now);
+  if (total === 0 || (await knownSource(id, source, company))) return mine;
+  return Math.max(mine, total);
 }
 
 async function missed(step: string, id: string, source = "", company = "home"): Promise<void> {
   await exclusive("strikes", async () => {
     const book = await readSealed<StrikeBook>(STRIKES, {});
-    const key = `${step}:${company}:${id}`;
-    book[key] = afterMiss(book[key], Date.now());
+    const { own, all } = strikeKeys(step, id, source, company);
+    const now = Date.now();
+    book[own] = afterMiss(book[own], now);
+    if (own !== all) book[all] = afterMiss(book[all], now, FREE_TRIES_ALL);
     await writeSealed(STRIKES, book);
   });
 }
 
 async function forgiven(step: string, id: string, source = "", company = "home"): Promise<void> {
+  // Only this address is cleared. The count from every address is left to fade, so a stranger's
+  // tries are not wiped out each time the real person signs in.
   await exclusive("strikes", async () => {
     const book = await readSealed<StrikeBook>(STRIKES, {});
-    const key = `${step}:${company}:${id}`;
-    if (!(key in book)) return;
-    delete book[key];
+    const { own } = strikeKeys(step, id, source, company);
+    if (!(own in book)) return;
+    delete book[own];
     await writeSealed(STRIKES, book);
   });
 }
@@ -824,7 +873,6 @@ type Begun =
 
 /** One attempt at a time per person, so many guesses sent together cannot all be checked before the first miss is counted. */
 export function beginSignIn(id: string, code: string, source = "here", company = "home"): Promise<Begun> {
-  void source;
   return exclusive(`attempt:code:${company}:${id}`, () => beginSignInNow(id, code, source, company));
 }
 
@@ -846,7 +894,7 @@ async function beginSignInNow(id: string, code: string, source: string, company:
     return { error: "That code does not match that person." };
   }
   if (!isHashed(codes[id])) await saveCode(id, code, scope);
-  const [, factors] = await Promise.all([forgiven("code", id, source, scope), readFactors(scope)]);
+  const [, , factors] = await Promise.all([forgiven("code", id, source, scope), rememberSource(id, source, scope), readFactors(scope)]);
   const factor = factors[person.id];
   if (!factor) {
     const secret = randomSecret();
@@ -891,6 +939,7 @@ export async function giveCode(request: Request, id: string, code: string): Prom
   const weak = codeProblem(id === "owner" ? "owner" : "other", code);
   if (weak) return { error: weak };
   await saveCode(id, code.trim(), scope);
+  await forgetSources(id, scope);
   await bumpGen(id, scope);
   await recordInAudit(`A new code was set for ${target.name}. It opens this company only.`, scope);
   return { ok: true };
@@ -955,6 +1004,7 @@ export async function dropSeat(request: Request, id: string): Promise<{ error: s
       }
     }
     if (changed) await writeSealed(STRIKES, strikes);
+    await forgetSources(id, scope);
     await bumpGen(id, scope);
     const company = await readBook(scope);
     if (company.seats[id]) {
@@ -1005,6 +1055,7 @@ export async function eraseAccount(
       }
     }
     if (changed) await writeSealed(STRIKES, strikes);
+    await forgetSources(person.id, scope);
     await bumpGen(person.id, scope);
     const company = await readBook(person.role === "chairman" ? person.company : scope);
     if (book && person.role === "chairman") {
@@ -1104,7 +1155,7 @@ export async function finishSignIn(
     const keys = await readKeys();
     const step = keys.some((key) => key.person === person.id) ? "face" : "face-setup";
     const held = sealBody("wait", { id: person.id, kind: step, co: "home" }, 10 * 60 * 1000);
-    return { step, canSkip: true, cookies: [waitCookie(held)] };
+    return { step, canSkip: !strictDevice(), cookies: [waitCookie(held)] };
   }
   return { person, cookies: [setCookie(await issueSeat(person.id, scope)), clearWait()] };
 }
@@ -1198,7 +1249,7 @@ export async function faceOptions(request: Request): Promise<{ error: string } |
       authenticatorSelection: { userVerification: "preferred", residentKey: "preferred" },
     });
     const cookie = waitCookie(sealBody("wait", { id: "owner", kind: "face-setup", challenge: options.challenge }, 10 * 60 * 1000));
-    return { step: "face-setup", options, cookie, canSkip: true };
+    return { step: "face-setup", options, cookie, canSkip: !strictDevice() };
   }
   const keys = (await readKeys()).filter((key) => key.person === "owner");
   if (!keys.length) return { error: "This device has not learned your face or fingerprint." };
@@ -1208,7 +1259,7 @@ export async function faceOptions(request: Request): Promise<{ error: string } |
     allowCredentials: keys.map((key) => ({ id: key.id })),
   });
   const cookie = waitCookie(sealBody("wait", { id: "owner", kind: "face", challenge: options.challenge }, 10 * 60 * 1000));
-  return { step: "face", options, cookie, canSkip: true };
+  return { step: "face", options, cookie, canSkip: !strictDevice() };
 }
 
 export async function faceCheck(
@@ -1220,6 +1271,8 @@ export async function faceCheck(
   const wait = openBody<Wait>("wait", readWait(request));
   // The pass from the six numbers carries no face challenge yet. Only a real face check needs one, so skip must not.
   if (!wait || (wait.kind !== "face" && wait.kind !== "face-setup") || (!skip && !wait.challenge)) return { error: "Start the face check again." };
+  // The README promises three things for the owner's seat. Skipping the face is refused unless the installer allowed older phones.
+  if (skip && strictDevice()) return { error: "This door needs the owner's face or fingerprint. Use the registered device, or ask the installer to allow older phones." };
   const person = personFrom("owner");
   if (!person) return { error: "The owner is not on the door." };
   const { origin, rpID } = relyingParty(request);

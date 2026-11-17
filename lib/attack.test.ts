@@ -31,8 +31,10 @@ test("the open page does not name the company, a new address does not reset the 
   });
   assert.equal(sent, "fail");
   assert.equal(called, false);
-  const results = await Promise.all(Array.from({ length: 8 }, (_, i) => beginSignIn("amaka", "0000", `net-${i}`)));
-  assert.ok(results.filter((item) => "error" in item && item.locked).length >= 1);
+  // Each address only locks itself, but tries from many addresses add up and hold back a new one.
+  const { FREE_TRIES_ALL } = await import("./guard");
+  const results = await Promise.all(Array.from({ length: FREE_TRIES_ALL + 3 }, (_, i) => beginSignIn("amaka", "0000", `net-${i}`)));
+  assert.ok(results.every((item) => "error" in item));
   const right = await beginSignIn("amaka", "5521", "another-net");
   assert.ok("error" in right && right.locked === true);
 });

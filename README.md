@@ -85,6 +85,10 @@ Oasward checks that a face or fingerprint was done on the registered device. It 
 
 Set `MAVREN_ORIGIN` to the exact https address before a production deploy, or the owner's face step will not open.
 
+The owner cannot skip the face or fingerprint step. Only set `MAVREN_DEVICE_CHECK=relaxed` for a demo or for older phones that cannot do it; then a Skip button appears.
+
+A wrong code locks only the address it came from, so a stranger cannot lock the owner out of his own phone. Wrong codes from every address still add up for that person, and after 20 they hold back any new address. An address where that person already signed in keeps working.
+
 Switch the seat in the header. Chairman, finance, procurement, site, and witness do not see the same actions.
 
 ## Before you run it for a company

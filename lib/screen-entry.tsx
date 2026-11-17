@@ -1,4 +1,6 @@
 export { Centre, BankPanel } from "../app/centre";
+export { Decide } from "../app/decide";
+export { Dock, Home, MoreView } from "../app/home";
 export {
   ChannelView,
   DepartmentsView,

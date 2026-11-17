@@ -348,8 +348,34 @@ test("a company with no bills yet still renders", () => {
 
 test("the signed-out door renders", () => {
   ui.bindCompany({ live: false });
-  const html = paint(React.createElement(ui.Desk), "door");
+  const first = paint(React.createElement(ui.Desk), "first paint");
+  assert.match(first, /Opening/);
+  assert.doesNotMatch(first, /Sign in/);
+  const html = paint(React.createElement(ui.Desk, { startReady: true }), "door");
   assert.match(html, /Sign in|Set up your company/);
   const legal = paint(React.createElement(ui.LegalLinks), "legal");
   assert.match(legal, /href/);
+});
+
+test("the owner's home, dock and one-bill flow render for a practice book, an empty book and a frozen book", () => {
+  const practiceBook = { ...practice(), role: "chairman" };
+  const noop2 = () => undefined;
+  const home = paint(React.createElement(ui.Home, { ledger: practiceBook, company: "Practice", onDecide: noop2, onFreeze: noop2 }), "home");
+  assert.match(home, /Waiting on you/);
+  assert.match(home, /Start deciding/);
+  const dock = paint(React.createElement(ui.Dock, { view: "home", ledger: practiceBook, onGo: noop2 }), "dock");
+  assert.match(dock, /Decide/);
+  const decide = paint(React.createElement(ui.Decide, { ledger: practiceBook, onRelease: noop2, onRefuse: noop2, onDone: noop2 }), "decide");
+  assert.match(decide, /Oasward advises/);
+  assert.match(decide, /Refuse/);
+  paint(React.createElement(ui.MoreView, { onOpen: noop2 }), "more");
+
+  const frozen = paint(React.createElement(ui.Home, { ledger: { ...practiceBook, frozen: true }, company: "Practice", onDecide: noop2, onFreeze: noop2 }), "frozen home");
+  assert.match(frozen, /Lift the freeze/);
+
+  const empty = { ...liveEmpty(), role: "chairman" };
+  const clear = paint(React.createElement(ui.Home, { ledger: empty, company: "Harbour Test", onDecide: noop2, onFreeze: noop2 }), "empty home");
+  assert.match(clear, /All clear/);
+  const none = paint(React.createElement(ui.Decide, { ledger: empty, onRelease: noop2, onRefuse: noop2, onDone: noop2 }), "empty decide");
+  assert.match(none, /Nothing is waiting on you/);
 });

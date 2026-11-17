@@ -81,6 +81,7 @@ export function Centre({
   onChange,
   onOpened,
   opened,
+  onHome,
 }: {
   ledger: Ledger;
   offline: boolean;
@@ -90,6 +91,7 @@ export function Centre({
   onChange: (next: Ledger, message: string) => void;
   onOpened?: (data: { ledger?: Ledger; company?: { name: string; seats?: Record<string, string>; vendors?: Vendor[]; payments?: { id: string }[]; live?: boolean } }) => void;
   opened?: { today?: boolean; panel?: Panel };
+  onHome?: () => void;
 }) {
   const [panel, setPanel] = useState<Panel>(opened?.panel ?? "command");
   const [today, setToday] = useState(opened?.today !== false);
@@ -224,7 +226,7 @@ export function Centre({
         />
       ) : (
         <div className="book">
-      <button type="button" className="today-return" onClick={() => setToday(true)}>Back to Today</button>
+      <button type="button" className="today-return" onClick={() => (onHome ? onHome() : setToday(true))}>{onHome ? "‹ Home" : "Back to Today"}</button>
       <div className={`threat-band level-${level.level}`}>
         <div>
           <p className="kicker">{offline ? "On this device" : "Signal is up"}</p>

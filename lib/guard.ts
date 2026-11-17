@@ -11,10 +11,14 @@ export function waitMs(strikes: Strikes | undefined, now: number): number {
   return strikes && strikes.until > now ? strikes.until - now : 0;
 }
 
-export function afterMiss(strikes: Strikes | undefined, now: number): Strikes {
+// Wrong tries for one person from every address added together. Far above FREE_TRIES, so a
+// stranger has to work hard before it bites, and it never blocks an address that person has used.
+export const FREE_TRIES_ALL = 20;
+
+export function afterMiss(strikes: Strikes | undefined, now: number, free = FREE_TRIES): Strikes {
   const earlier = strikes && now - strikes.last < FORGET_MS ? strikes.count : 0;
   const count = earlier + 1;
-  const over = count - FREE_TRIES;
+  const over = count - free;
   const until = over >= 0 ? now + LOCK_MS[Math.min(over, LOCK_MS.length - 1)] : 0;
   return { count, last: now, until };
 }

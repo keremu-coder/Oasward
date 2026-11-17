@@ -1218,16 +1218,19 @@ export async function faceCheck(
   skip = false,
 ): Promise<{ error: string } | { person: { id: string; name: string; role: Role }; cookies: string[] }> {
   const wait = openBody<Wait>("wait", readWait(request));
-  if (!wait || (wait.kind !== "face" && wait.kind !== "face-setup") || !wait.challenge) return { error: "Start the face check again." };
+  // The pass from the six numbers carries no face challenge yet. Only a real face check needs one, so skip must not.
+  if (!wait || (wait.kind !== "face" && wait.kind !== "face-setup") || (!skip && !wait.challenge)) return { error: "Start the face check again." };
   const person = personFrom("owner");
   if (!person) return { error: "The owner is not on the door." };
   const { origin, rpID } = relyingParty(request);
   // Older phones that cannot check a face or fingerprint: only when the installer set MAVREN_DEVICE_CHECK=relaxed.
   if (skip && (wait.kind === "face" || wait.kind === "face-setup")) return { person, cookies: [setCookie(await issueSeat(person.id)), clearWait()] };
+  const challenge = wait.challenge;
+  if (!challenge) return { error: "Start the face check again." };
   if (wait.kind === "face-setup") {
     const verified = await verifyRegistrationResponse({
       response: response as RegistrationResponseJSON,
-      expectedChallenge: wait.challenge,
+      expectedChallenge: challenge,
       expectedOrigin: origin,
       expectedRPID: rpID,
       requireUserVerification: false,
@@ -1249,7 +1252,7 @@ export async function faceCheck(
     if (!key) return { error: "This device is not the one you registered." };
     const verified = await verifyAuthenticationResponse({
       response: response as AuthenticationResponseJSON,
-      expectedChallenge: wait.challenge,
+      expectedChallenge: challenge,
       expectedOrigin: origin,
       expectedRPID: rpID,
       requireUserVerification: false,

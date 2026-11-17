@@ -20,7 +20,7 @@ import { trialLeft, trialSentence } from "./trial";
 import { afterMiss, tooMany, waitMs, type Strikes } from "./guard";
 import { checkSecret, checkSetupKey } from "./secret";
 import { hashCode, randomSecret, spareCode, totpMatches, codeMatches } from "./totp";
-import { lockBox, newDataKey, openBox } from "./vault";
+import { isSealed, lockBox, lockBoxFor, newDataKey, openAny, scopeOfSealed } from "./vault";
 
 const SEAT = "mavren-seat";
 const SEAT_SECONDS = 7 * 24 * 60 * 60;
@@ -326,13 +326,15 @@ export function clearedCookies(): string[] {
   return [clearCookie(), clearWait(), `${AWAY}=; ${cookieTail()}; Max-Age=0`];
 }
 
+function keyFrom(text: string): Buffer {
+  const key = Buffer.from(text.trim(), "base64url");
+  if (key.length !== 32) throw new Error("The record key does not open this file. Nothing was replaced.");
+  return key;
+}
+
 async function dataKey(): Promise<Buffer> {
   const fromEnv = process.env.MAVREN_DATA_KEY;
-  if (fromEnv) {
-    const key = Buffer.from(fromEnv, "base64url");
-    if (key.length !== 32) throw new Error("The record key does not open this file. Nothing was replaced.");
-    return key;
-  }
+  if (fromEnv) return keyFrom(fromEnv);
   if (process.env.MAVREN_STORE === "supabase") {
     throw new Error("The record key is not set. Set MAVREN_DATA_KEY on the server. Nothing was opened.");
   }
@@ -346,7 +348,7 @@ async function dataKey(): Promise<Buffer> {
   for (const file of [FILE, FACTORS, CODES, KEYS, STRIKES]) {
     try {
       const raw = await store().get(file);
-      if (raw?.startsWith("v1.")) throw new Error("The record key is missing. Nothing was opened.");
+      if (raw && isSealed(raw)) throw new Error("The record key is missing. Nothing was opened.");
     } catch (error) {
       if (error instanceof Error && error.message.startsWith("The record key")) throw error;
     }
@@ -357,23 +359,61 @@ async function dataKey(): Promise<Buffer> {
   return key;
 }
 
+/**
+ * The current key first, then any older keys kept for a rotation (MAVREN_DATA_KEY_PREVIOUS, comma separated).
+ * Records are always written under the current key, so after a rotation the old key is only ever read from.
+ */
+async function dataKeys(): Promise<Buffer[]> {
+  const keys = [await dataKey()];
+  const older = process.env.MAVREN_DATA_KEY_PREVIOUS;
+  if (older) {
+    for (const text of older.split(",")) {
+      if (!text.trim()) continue;
+      // A mistyped old key is left out rather than stopping every record that the current key opens.
+      try {
+        keys.push(keyFrom(text));
+      } catch {
+        continue;
+      }
+    }
+  }
+  return keys;
+}
+
+/** Which company a stored file belongs to. Files shared by the whole install count as "home". */
+function scopeOfFile(file: string): string {
+  const match = /-(co-[a-f0-9]{8})\.json$/.exec(path.basename(file));
+  return match ? match[1] : "home";
+}
+
 export function assertSealed(raw: string): void {
-  if (raw.startsWith("v1.")) return;
+  if (isSealed(raw)) return;
   if (process.env.NODE_ENV === "production") throw new Error("The record is not sealed. Nothing was opened.");
+}
+
+/** Opens one stored record. A sealed record of another company, pasted into this file, is refused. */
+async function openRecord(raw: string, file: string): Promise<string> {
+  const plain = openAny(raw, await dataKeys());
+  if (plain === null) throw new Error("The record key does not open this file. Nothing was replaced.");
+  const owner = scopeOfSealed(raw);
+  if (owner !== null && owner !== scopeOfFile(file)) throw new Error("The record belongs to another company. Nothing was opened.");
+  return plain;
 }
 
 async function readSealed<T>(file: string, fallback: T): Promise<T> {
   const raw = await store().get(file);
   if (raw === null) return fallback;
   assertSealed(raw);
-  if (!raw.startsWith("v1.")) return JSON.parse(raw) as T;
-  const plain = openBox(raw, await dataKey());
-  if (!plain) throw new Error("The record key does not open this file. Nothing was replaced.");
-  return JSON.parse(plain) as T;
+  if (!isSealed(raw)) return JSON.parse(raw) as T;
+  return JSON.parse(await openRecord(raw, file)) as T;
 }
 
+/** Company keys switch on with MAVREN_COMPANY_KEYS=on. Until then records keep the original seal, so a rollback still opens them. */
 async function writeSealed(file: string, value: unknown): Promise<void> {
-  await store().put(file, lockBox(JSON.stringify(value), await dataKey()));
+  const key = await dataKey();
+  const text = JSON.stringify(value);
+  const sealed = process.env.MAVREN_COMPANY_KEYS === "on" ? lockBoxFor(text, key, scopeOfFile(file)) : lockBox(text, key);
+  await store().put(file, sealed);
 }
 
 export type PhoneAlert = { endpoint: string; p256dh: string; auth: string };
@@ -524,12 +564,8 @@ async function quietHome(): Promise<{ company: CompanyBook; ledger: Ledger }> {
   let company = emptyCompany();
   if (raw !== null) {
     assertSealed(raw);
-    if (!raw.startsWith("v1.")) company = asCompany(JSON.parse(raw));
-    else {
-      const plain = openBox(raw, await dataKey());
-      if (!plain) throw new Error("The record key does not open this file. Nothing was replaced.");
-      company = asCompany(JSON.parse(plain));
-    }
+    if (!isSealed(raw)) company = asCompany(JSON.parse(raw));
+    else company = asCompany(JSON.parse(await openRecord(raw, COMPANY)));
   }
   const parsed = await readSealed<Ledger | null>(FILE, null);
   if (!parsed || !parsed.released || !parsed.kin) return { company, ledger: initialLedger() };
@@ -671,10 +707,8 @@ async function readHomeCompany(): Promise<CompanyBook> {
   const raw = await store().get(COMPANY);
   if (raw === null) return opened(emptyCompany());
   assertSealed(raw);
-  if (!raw.startsWith("v1.")) return opened(asCompany(JSON.parse(raw)));
-  const plain = openBox(raw, await dataKey());
-  if (!plain) throw new Error("The record key does not open this file. Nothing was replaced.");
-  return opened(asCompany(JSON.parse(plain)));
+  if (!isSealed(raw)) return opened(asCompany(JSON.parse(raw)));
+  return opened(asCompany(JSON.parse(await openRecord(raw, COMPANY))));
 }
 
 function opened(book: CompanyBook): CompanyBook {

@@ -57,6 +57,8 @@ import {
 import { BILLING, CUSTOMERS, MOVES, NOT_A_CUT, PROMISE, SCALE, VOLUME, offerLine, type Billing, type Customer, type Volume } from "@/lib/offer";
 import { validPin } from "@/lib/devicelock";
 import { clearYard, deviceState, hasUnsent, isUnlocked, loadYard, lockYard, saveYard, setPin, syncOutbox, unlock, type CompanyDraft, type SyncOutcome, type YardCompany } from "@/lib/yard";
+import { Decide } from "./decide";
+import { Dock, Home, MoreView } from "./home";
 
 const DOOR_NAMES = [
   { id: "owner", name: "The owner", hasCode: true },
@@ -68,7 +70,7 @@ const DOOR_NAMES = [
   { id: "witness", name: "A witness", hasCode: true },
 ];
 
-type View = "centre" | "today" | "departments" | "desk" | "channel" | "holds" | "vendors" | "record" | "offer" | "yard" | "bank";
+type View = "home" | "decide" | "more" | "centre" | "today" | "departments" | "desk" | "channel" | "holds" | "vendors" | "record" | "offer" | "yard" | "bank";
 type Filter = "open" | "hard" | "proof" | "owner" | "ready" | "decided";
 
 function PasswordInput(props: InputHTMLAttributes<HTMLInputElement>) {
@@ -87,7 +89,7 @@ function PasswordInput(props: InputHTMLAttributes<HTMLInputElement>) {
   );
 }
 
-export default function Desk() {
+export default function Desk({ startReady = false }: { startReady?: boolean } = {}) {
   const [ledger, setLedger] = useState<Ledger | null>(null);
   const [person, setPerson] = useState<{ id: string; name: string; role?: string } | null>(null);
   const [people, setPeople] = useState<{ id: string; name: string; hasCode?: boolean; role?: string; added?: boolean }[]>(DOOR_NAMES);
@@ -112,7 +114,7 @@ export default function Desk() {
   const [house, setHouse] = useState(true);
   const [spare, setSpare] = useState("");
   const [nextCode, setNextCode] = useState("");
-  const [ready, setReady] = useState(true);
+  const [ready, setReady] = useState(startReady);
   const [pinReady, setPinReady] = useState(false);
   const [locked, setLocked] = useState(false);
   const [pin, setPinText] = useState("");
@@ -180,9 +182,10 @@ export default function Desk() {
         setPerson(saved.person);
         setLedger(saved.ledger);
         setOffline(typeof navigator !== "undefined" && !navigator.onLine);
-        setView(saved.person.role === "chairman" ? "centre" : saved.person.role === "witness" ? "record" : "holds");
+        setView(saved.person.role === "chairman" ? "home" : saved.person.role === "witness" ? "record" : "holds");
       }
-      void openDesk();
+      await openDesk().catch(() => undefined);
+      setReady(true);
     })();
   }, []);
 
@@ -376,7 +379,7 @@ export default function Desk() {
       setLedger(book.ledger);
       rememberCompany(book.company);
       setOffline(false);
-      setView(door.person.role === "chairman" ? "centre" : door.person.role === "witness" ? "record" : "holds");
+      setView(door.person.role === "chairman" ? "home" : door.person.role === "witness" ? "record" : "holds");
       const kept = await loadYard();
       const pending = kept?.pendingCompany ?? [];
       await saveYard({
@@ -519,8 +522,9 @@ export default function Desk() {
     );
   }
 
-  function release(id: string) {
+  function release(id: string, why?: string) {
     if (!ledger) return;
+    const note = (why ?? reason).trim();
     const payment = paymentById(id);
     const block = releaseBlock(payment, ledger);
     if (block) {
@@ -535,7 +539,7 @@ export default function Desk() {
         ...ledger,
         released: {
           ...ledger.released,
-          [id]: { at: stamp, by: ledger.role, override: hard, reason: reason.trim() },
+          [id]: { at: stamp, by: ledger.role, override: hard, reason: note },
         },
         audit: [
           {
@@ -543,7 +547,7 @@ export default function Desk() {
             at: stamp,
             actor,
             text: hard
-              ? `${actor} overrode the hard stop on ${id}. ${reason.trim() || "No reason written."}`
+              ? `${actor} overrode the hard stop on ${id}. ${note || "No reason written."}`
               : `${actor} released ${id}.`,
             tone: hard ? "alert" : "ok",
           },
@@ -554,8 +558,9 @@ export default function Desk() {
     );
   }
 
-  function refuse(id: string) {
+  function refuse(id: string, why?: string) {
     if (!ledger) return;
+    const note = (why ?? reason).trim();
     const payment = paymentById(id);
     if (ledger.released[id] || ledger.rejected[id]) {
       setNotice("Already decided.");
@@ -572,14 +577,14 @@ export default function Desk() {
         ...ledger,
         rejected: {
           ...ledger.rejected,
-          [id]: { at: stamp, by: ledger.role, override: false, reason: reason.trim() },
+          [id]: { at: stamp, by: ledger.role, override: false, reason: note },
         },
         audit: [
           {
             id: `ref-${id}-${stamp}`,
             at: stamp,
             actor,
-            text: `${actor} refused ${id} · ${payment.purpose}. ${reason.trim() || "No reason written."}`,
+            text: `${actor} refused ${id} · ${payment.purpose}. ${note || "No reason written."}`,
             tone: "alert",
           },
           ...ledger.audit,
@@ -736,7 +741,7 @@ export default function Desk() {
     setLedger(data.ledger);
     setNotice("Sample ledger restored.");
     setOpenId(null);
-    setView("centre");
+    setView("home");
   }
 
   async function claim(event: FormEvent) {
@@ -908,7 +913,7 @@ export default function Desk() {
       setSetup(null);
       setStep("code");
       setNotice(null);
-      setView(data.person.role === "chairman" ? "centre" : data.person.role === "witness" ? "record" : "holds");
+      setView(data.person.role === "chairman" ? "home" : data.person.role === "witness" ? "record" : "holds");
     } catch {
       setNotice("The signal is slow. Try again. Nothing was changed.");
     }
@@ -940,7 +945,7 @@ export default function Desk() {
       setLedger(book.ledger);
       setNotice(null);
       setStep("code");
-      setView(data.person.role === "chairman" ? "centre" : "holds");
+      setView(data.person.role === "chairman" ? "home" : "holds");
     } catch (caught) {
       const why = caught instanceof Error ? `${caught.name}: ${caught.message}`.slice(0, 140) : "unknown";
       setNotice(`This phone could not confirm a face or fingerprint (${why}). ${opt.canSkip ? "You can continue without it for this demo." : "Use the office computer, or ask the installer to allow older phones."}`);
@@ -963,7 +968,7 @@ export default function Desk() {
     setLedger(book.ledger);
     setNotice(null);
     setStep("code");
-    setView(data.person.role === "chairman" ? "centre" : "holds");
+    setView(data.person.role === "chairman" ? "home" : "holds");
   }
 
   async function copyText(text: string, label: string) {
@@ -1118,7 +1123,7 @@ export default function Desk() {
       applyNames({ seats });
       if (data.ledger) setLedger(data.ledger);
       setNotice(watchOn ? `${name} is open. Account watch is on. A line that does not belong is flagged, and you call the bank.` : `${name} is open.`);
-      setView("centre");
+      setView("home");
     } catch {
       setNotice("No signal. Open the company when this phone is online. The practice book is not a company.");
     }
@@ -1299,6 +1304,15 @@ export default function Desk() {
           </div>
           {pinMessage ? <p className="notice">{pinMessage}</p> : null}
         </form>
+      </main>
+    );
+  }
+
+  if (!ready && !person) {
+    return (
+      <main className="shell splash" aria-busy="true">
+        <p className="mark">{BRAND}</p>
+        <p className="splash-line">Opening</p>
       </main>
     );
   }
@@ -1533,8 +1547,9 @@ export default function Desk() {
   const seat = roleById(ledger.role);
   const visible = listedPayments().filter((payment) => matches(payment, ledger, filter));
 
+  const dock = ledger.role === "chairman" && (live || tour);
   return (
-    <main className="shell">
+    <main className={`shell${dock ? " has-dock" : ""}`}>
       <HideMoney on={ledger.role === "counter"} />
       <header className="top">
         <div className="brand">
@@ -1547,7 +1562,7 @@ export default function Desk() {
             Leave
           </button>
         </div>
-        {view !== "centre" ? <p className="fine">{BRAND} approves and records. It does not move money. Your bank still pays.</p> : null}
+        {view !== "centre" && view !== "home" && view !== "decide" ? <p className="fine">{BRAND} approves and records. It does not move money. Your bank still pays.</p> : null}
       </header>
 
       {ledger.frozen ? (
@@ -1556,7 +1571,7 @@ export default function Desk() {
         </p>
       ) : null}
 
-      {ledger.role === "chairman" && (view === "centre" || (!live && !tour)) ? null : (
+      {ledger.role === "chairman" && (view === "centre" || view === "home" || view === "decide" || view === "more" || (!live && !tour)) ? null : (
       <section className="hero">
         <p className="kicker">{ledger.role === "chairman" ? "Money that has not left" : ledger.role === "counter" ? "Your gate" : "Held until a second key"}</p>
         <h2>{ledger.role === "counter" ? "Count what arrives" : nairaFull(figures.held)}</h2>
@@ -1631,7 +1646,7 @@ export default function Desk() {
         </form>
       ) : (
       <>
-      {!live ? (
+      {!live && view !== "decide" ? (
         <p className="notice">
           Practice company. The sample bills are not yours.
           {ledger.role === "chairman" ? (
@@ -1641,6 +1656,7 @@ export default function Desk() {
           )}
         </p>
       ) : null}
+      {!dock ? (
       <nav className="nav" aria-label="Sections">
         {(ledger.role === "chairman"
           ? ([
@@ -1672,8 +1688,17 @@ export default function Desk() {
           </button>
         ))}
       </nav>
+      ) : null}
 
-      {notice ? <p className="notice">{notice}</p> : null}
+      {notice && view !== "decide" ? <p className="notice">{notice}</p> : null}
+
+      {view === "home" && ledger.role === "chairman" ? (
+        <Home ledger={ledger} company={companyName || "Your company"} onDecide={() => setView("decide")} onFreeze={(on) => freeze(on)} />
+      ) : null}
+      {view === "decide" && ledger.role === "chairman" ? (
+        <Decide ledger={ledger} message={notice} onRelease={(id, why) => release(id, why)} onRefuse={(id, why) => refuse(id, why)} onDone={() => setView("home")} />
+      ) : null}
+      {view === "more" && ledger.role === "chairman" ? <MoreView onOpen={(next) => { setNotice(null); setView(next); }} /> : null}
 
       {view === "yard" && ledger.role === "chairman" ? (
         <form className="actions" onSubmit={(event) => void saveCompany(event)}>
@@ -1725,6 +1750,8 @@ export default function Desk() {
           ledger={ledger}
           offline={offline}
           company={companyName}
+          opened={{ today: false }}
+          onHome={() => setView("home")}
           onOpen={(id) => {
             setOpenId(id);
             setView("holds");
@@ -1888,6 +1915,7 @@ export default function Desk() {
       </>
       )}
       <LegalLinks />
+      {dock ? <Dock view={view} ledger={ledger} onGo={(next) => { setNotice(null); setView(next); }} /> : null}
     </main>
   );
 }

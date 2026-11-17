@@ -1225,10 +1225,12 @@ export async function faceCheck(
   const { origin, rpID } = relyingParty(request);
   // Older phones that cannot check a face or fingerprint: only when the installer set MAVREN_DEVICE_CHECK=relaxed.
   if (skip && (wait.kind === "face" || wait.kind === "face-setup")) return { person, cookies: [setCookie(await issueSeat(person.id)), clearWait()] };
+  const challenge = wait.challenge;
+  if (!challenge) return { error: "Start the face check again." };
   if (wait.kind === "face-setup") {
     const verified = await verifyRegistrationResponse({
       response: response as RegistrationResponseJSON,
-      expectedChallenge: wait.challenge,
+      expectedChallenge: challenge,
       expectedOrigin: origin,
       expectedRPID: rpID,
       requireUserVerification: false,
@@ -1250,7 +1252,7 @@ export async function faceCheck(
     if (!key) return { error: "This device is not the one you registered." };
     const verified = await verifyAuthenticationResponse({
       response: response as AuthenticationResponseJSON,
-      expectedChallenge: wait.challenge,
+      expectedChallenge: challenge,
       expectedOrigin: origin,
       expectedRPID: rpID,
       requireUserVerification: false,

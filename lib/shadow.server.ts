@@ -25,7 +25,8 @@ export function newOwnerDecisions(before: Ledger, after: Ledger): Mirrored[] {
   return out;
 }
 
-const minor = (naira: number) => BigInt(Math.round(naira)) * 100n;
+// Whole naira to kobo. Exact for any amount below 90 trillion, far above any payment.
+const minor = (naira: number) => Math.round(naira) * 100;
 
 export type Company = { key: string; name: string; ownerName: string };
 

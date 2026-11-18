@@ -115,3 +115,19 @@ export async function coreHealth(): Promise<{ app: string; auth: string }> {
   };
   return { app: await who("app"), auth: await who("auth") };
 }
+
+/** For the few calls made before a company is known (finding the core company for a live-book company). */
+export async function withoutTenant<T>(job: (db: Query) => Promise<T>, login: Login = "app"): Promise<T> {
+  const client = await (await database(login)).connect();
+  try {
+    await client.query("begin");
+    const result = await job(client);
+    await client.query("commit");
+    return result;
+  } catch (error) {
+    await client.query("rollback").catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}

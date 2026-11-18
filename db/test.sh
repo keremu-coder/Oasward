@@ -8,7 +8,7 @@ cleanup() { dropdb --if-exists "$name" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 createdb "$name"
 export PGDATABASE="$name"
-psql -v ON_ERROR_STOP=1 -q -f "${SCHEMA_FILE:-$here/core/001_foundation.sql}" >/dev/null
+if [ -n "${SCHEMA_FILE:-}" ]; then psql -v ON_ERROR_STOP=1 -q -f "$SCHEMA_FILE" >/dev/null; else for f in "$here"/core/*.sql; do psql -v ON_ERROR_STOP=1 -q -f "$f" >/dev/null; done; fi
 fail=0
 for file in "$here"/tests/*.sql; do
   if psql -v ON_ERROR_STOP=1 -q -f "$file" >/tmp/oasward-db-test.out 2>&1; then

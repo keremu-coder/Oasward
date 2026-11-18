@@ -62,3 +62,29 @@ test("a decision is copied in kobo with a fresh authentication, and a failure ne
   delete process.env.MAVREN_CORE_MIRROR;
   delete process.env.OASWARD_CORE_URL;
 });
+
+test("a backfilled decision says it was copied later", async () => {
+  const { backfill } = await import("./shadow.server");
+  process.env.OASWARD_CORE_URL = "x";
+  process.env.MAVREN_CORE_MIRROR = "on";
+  const sql: string[] = [];
+  const client = {
+    async query(text: string, values?: unknown[]) {
+      sql.push(text + (values ? " " + JSON.stringify(values) : ""));
+      if (text.includes("legacy_org")) return { rows: [{ org: { tenant_id: T, owner_identity_id: T } }] };
+      if (text.includes("shadow_state")) return { rows: [] };
+      return { rows: [{ id: T }] };
+    },
+    release() {},
+  };
+  const pool: Pool = { query: client.query, connect: async () => client };
+  useCorePool(pool);
+  useCorePool(pool, "auth");
+  await backfill({ key: "home", name: "Co", ownerName: "Owner" }, ledger({ p1: dec("chairman"), p2: dec("finance") }), [pay]);
+  const call = sql.find((line) => line.includes("select core.shadow_decide")) ?? "";
+  assert.equal(call.includes("copied later from the live book"), true);
+  assert.equal(call.includes('"home:p1"'), true);
+  assert.equal(sql.filter((line) => line.includes("select core.shadow_decide")).length, 1);
+  delete process.env.MAVREN_CORE_MIRROR;
+  delete process.env.OASWARD_CORE_URL;
+});

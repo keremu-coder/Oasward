@@ -88,4 +88,5 @@ NOT DONE in M1, and said plainly:
 - 2026-11-18: M1 foundation built and proven. Documentation started.
 - 2026-11-18: founder signed in after rotation; C3 cleanup done. M2 note: the build sandbox cannot reach the npm registry, so the `pg` driver and lockfile must be added from GitHub's build machines (see PR).
 - 2026-11-18: M2 step 2 started: `pg` driver added (via GitHub build machine), `lib/core.server.ts` (restricted-role connection, tenant set per transaction, step-up, release, chain check) with tests. Switched OFF until `OASWARD_CORE_URL` is set. Production database not touched yet.
+- 2026-11-18: `core` schema APPLIED TO PRODUCTION (migration core_foundation_001). Checked there as the restricted role: no company named means no rows, direct writes refused, step-up refused for the app role; test data rolled back. Roles are nologin until the server logins are created. Module split into app and auth logins (OASWARD_CORE_URL, OASWARD_CORE_AUTH_URL).
 - 2026-11-18: `MAVREN_DEVICE_CHECK` set to `relaxed` for smoke testing (C22, launch blocker).

@@ -8,9 +8,10 @@ export default function CoreCheck() {
   return (
     <main style={box}>
       <h1 style={{ fontSize: 22 }}>Core mirror check</h1>
-      <p>Sign in as the owner first. Each button shows its answer on a plain page.</p>
+      <p>Sign in as the owner first. Each button shows its answer on a plain page. Button 4 makes a report you can send to Oasward support: counts and yes/no answers only.</p>
       <form method="get" action="/api/core/health"><button style={button} type="submit">1. Test the database connection</button></form>
       <form method="get" action="/api/core/reconcile"><button style={button} type="submit">2. Compare the live book with the mirror</button></form>
+      <form method="get" action="/api/support/report"><button style={button} type="submit">4. Make a support report (no customer content)</button></form>
       <form method="post" action="/api/core/reconcile"><button style={button} type="submit">3. Copy the decisions the mirror missed</button></form>
     </main>
   );

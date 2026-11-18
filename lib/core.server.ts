@@ -94,3 +94,24 @@ export async function verifyChain(tenantId: string): Promise<number | null> {
     return broken === null || broken === undefined ? null : Number(broken);
   });
 }
+
+/** Proves both logins connect and are who they should be. Returns names and yes/no only, never a password or a row. */
+export async function coreHealth(): Promise<{ app: string; auth: string }> {
+  const who = async (login: Login): Promise<string> => {
+    try {
+      const client = await (await database(login)).connect();
+      try {
+        const row = (await client.query("select current_user as me")).rows[0];
+        // The auth login reads no tables. The app login, with no company named, must see nothing.
+        if (login === "auth") return String(row.me);
+        const seen = (await client.query("select count(*) as seen from core.organizations")).rows[0];
+        return Number(seen.seen) === 0 ? String(row.me) : "ROW_SECURITY_NOT_ENFORCED";
+      } finally {
+        client.release();
+      }
+    } catch {
+      return "unreachable";
+    }
+  };
+  return { app: await who("app"), auth: await who("auth") };
+}

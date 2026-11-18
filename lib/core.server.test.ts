@@ -52,3 +52,16 @@ test("recording a fresh authentication uses the auth login, never the app login"
   assert.deepEqual(app, []);
   assert.equal(auth.includes("commit"), true);
 });
+
+test("the health check names each login and flags row security that is not working", async () => {
+  const mk = (me: string, seen: number): Pool => {
+    const c = { async query() { return { rows: [{ me, seen }] }; }, release() {} };
+    return { query: c.query, connect: async () => c };
+  };
+  const { coreHealth } = await import("./core.server");
+  useCorePool(mk("oasward_app", 0));
+  useCorePool(mk("oasward_auth", 0), "auth");
+  assert.deepEqual(await coreHealth(), { app: "oasward_app", auth: "oasward_auth" });
+  useCorePool(mk("oasward_app", 3));
+  assert.equal((await coreHealth()).app, "ROW_SECURITY_NOT_ENFORCED");
+});

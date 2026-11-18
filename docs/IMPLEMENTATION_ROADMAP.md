@@ -53,8 +53,8 @@ NOT DONE in M1, and said plainly:
 |---|---|---|
 | C1 | Face/fingerprint skip was unconditional | DONE by the founder (commit 76b22a1): Skip shows only when `MAVREN_DEVICE_CHECK=relaxed`. Open: D2. |
 | C2 | Rotate demo keys (data, session, setup) | DONE 2026-11-17. All five stored records re-sealed under the new key. Live sign-in after rotation not yet confirmed by the founder. |
-| C3 | Remove `MAVREN_DATA_KEY_PREVIOUS`, drop backup table `mavren_records_backup_1117`, delete the old key file in the build sandbox | BLOCKED on the founder confirming sign-in works. |
-| C4 | Turn on `MAVREN_COMPANY_KEYS=on` (per-company keys in the legacy store) | BLOCKED on C3. |
+| C3 | Remove `MAVREN_DATA_KEY_PREVIOUS`, drop backup table, delete the old key file | DONE 2026-11-18 after the founder signed in. The variable's value is blanked (the tool cannot delete variables); founder may delete the empty variable in the Vercel dashboard. Backup table dropped. Local key file shredded. |
+| C4 | Turn on `MAVREN_COMPANY_KEYS=on` (per-company keys in the legacy store) | READY. Next after the new deployment is confirmed. |
 | C5 | Support mode with owner consent (time-limited, read-only, visible to the owner) so Oasward can help without reading customer data | NOT STARTED |
 | C6 | Diagnostics button and content-free logs | NOT STARTED |
 | C7 | Owner recovery key | NOT STARTED |
@@ -86,4 +86,6 @@ NOT DONE in M1, and said plainly:
 
 - 2026-11-17: key rotation (previous keys) and per-company key format shipped to the legacy store; demo keys rotated; skip bug found and fixed (superseded by the founder's stricter fix).
 - 2026-11-18: M1 foundation built and proven. Documentation started.
+- 2026-11-18: founder signed in after rotation; C3 cleanup done. M2 note: the build sandbox cannot reach the npm registry, so the `pg` driver and lockfile must be added from GitHub's build machines (see PR).
+- 2026-11-18: M2 step 2 started: `pg` driver added (via GitHub build machine), `lib/core.server.ts` (restricted-role connection, tenant set per transaction, step-up, release, chain check) with tests. Switched OFF until `OASWARD_CORE_URL` is set. Production database not touched yet.
 - 2026-11-18: `MAVREN_DEVICE_CHECK` set to `relaxed` for smoke testing (C22, launch blocker).

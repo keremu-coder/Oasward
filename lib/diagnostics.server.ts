@@ -50,7 +50,8 @@ export async function supportReport(person: { id: string }): Promise<Report> {
     store: process.env.MAVREN_STORE === "supabase" ? "supabase" : "file",
     faceCheck: process.env.MAVREN_DEVICE_CHECK === "relaxed" ? "relaxed" : "strict",
     companyKeys: process.env.MAVREN_COMPANY_KEYS === "on" ? "on" : "off",
-    oldKeyStillSet: Boolean((process.env.MAVREN_DATA_KEY_PREVIOUS ?? "").trim()),
+    // True only when an old key that could still open records is set. A retired placeholder does not count.
+    oldKeyStillSet: (process.env.MAVREN_DATA_KEY_PREVIOUS ?? "").split(",").some((text) => Buffer.from(text.trim(), "base64url").length === 32),
     records,
     counts: {
       people: await counted(() => doorPeople(), (list) => list.length),

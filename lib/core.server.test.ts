@@ -41,3 +41,14 @@ test("no company, no database work", async () => {
   await assert.rejects(withTenant("' or 1=1 --", async () => 1));
   assert.deepEqual(log, []);
 });
+
+test("recording a fresh authentication uses the auth login, never the app login", async () => {
+  const app: string[] = [];
+  const auth: string[] = [];
+  useCorePool(fake(app));
+  useCorePool(fake(auth), "auth");
+  const { recordStepUp } = await import("./core.server");
+  await recordStepUp(T, T, "passkey");
+  assert.deepEqual(app, []);
+  assert.equal(auth.includes("commit"), true);
+});

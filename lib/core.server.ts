@@ -13,24 +13,31 @@ export interface Pool extends Query {
   connect(): Promise<Query & { release(): void }>;
 }
 
-let pool: Pool | null = null;
+// Two logins, two powers. The app login decides holds and handles evidence. Only the auth login can record
+// that someone proved who they are, so a bug in the app cannot invent a fresh authentication.
+type Login = "app" | "auth";
+const ENV: Record<Login, string> = { app: "OASWARD_CORE_URL", auth: "OASWARD_CORE_AUTH_URL" };
+const pools: Partial<Record<Login, Pool>> = {};
 
 export function coreEnabled(): boolean {
   return Boolean(process.env.OASWARD_CORE_URL);
 }
 
 /** For tests. */
-export function useCorePool(next: Pool | null): void {
-  pool = next;
+export function useCorePool(next: Pool | null, login: Login = "app"): void {
+  if (next) pools[login] = next;
+  else delete pools[login];
 }
 
-async function database(): Promise<Pool> {
-  if (pool) return pool;
-  const url = process.env.OASWARD_CORE_URL;
-  if (!url) throw new Error("OASWARD_CORE_URL is not set. The core database is switched off.");
+async function database(login: Login): Promise<Pool> {
+  const have = pools[login];
+  if (have) return have;
+  const url = process.env[ENV[login]];
+  if (!url) throw new Error(`${ENV[login]} is not set. The core database is switched off.`);
   const { default: pg } = await import("pg");
-  pool = new pg.Pool({ connectionString: url, max: 5, ssl: { rejectUnauthorized: false } }) as unknown as Pool;
-  return pool;
+  const made = new pg.Pool({ connectionString: url, max: 5, ssl: { rejectUnauthorized: false } }) as unknown as Pool;
+  pools[login] = made;
+  return made;
 }
 
 /**
@@ -38,9 +45,9 @@ async function database(): Promise<Pool> {
  * never from the request body. The tenant is set for this transaction only, so a pooled connection
  * can never carry one company's context into the next request.
  */
-export async function withTenant<T>(tenantId: string, job: (db: Query) => Promise<T>): Promise<T> {
+export async function withTenant<T>(tenantId: string, job: (db: Query) => Promise<T>, login: Login = "app"): Promise<T> {
   if (!UUID.test(tenantId)) throw new Error("A company id is required before the core database is used.");
-  const client = await (await database()).connect();
+  const client = await (await database(login)).connect();
   try {
     await client.query("begin");
     await client.query("select core.use_tenant($1::uuid)", [tenantId]);
@@ -60,7 +67,7 @@ export async function recordStepUp(tenantId: string, identityId: string, method:
   return withTenant(tenantId, async (db) => {
     const out = await db.query("select core.record_step_up($1::uuid,$2::uuid,$3) as id", [tenantId, identityId, method]);
     return String(out.rows[0].id);
-  });
+  }, "auth");
 }
 
 export type ReleaseInput = {

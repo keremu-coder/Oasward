@@ -87,3 +87,17 @@ export async function reconcile(company: Company, ledger: Ledger): Promise<Recon
   for (const key of core.keys()) if (!live.has(key)) result.onlyInCore.push(key.slice(company.key.length + 1));
   return result;
 }
+
+/**
+ * Copies owner decisions the mirror missed, such as ones made before it was switched on. Each copy says in its reason that it
+ * was copied later, because the core record carries today's time, not the time of the original decision.
+ */
+export async function backfill(company: Company, ledger: Ledger, payments: Payment[]): Promise<{ copied: number; stillMissing: string[] }> {
+  const empty = { released: {}, rejected: {} } as unknown as Ledger;
+  const gap = (await reconcile(company, ledger)).missingInCore;
+  const todo = newOwnerDecisions(empty, ledger)
+    .filter((d) => gap.includes(d.payment))
+    .map((d) => ({ ...d, reason: `${d.reason} (copied later from the live book)` }));
+  const copied = await mirrorDecisions(company, todo, payments);
+  return { copied, stillMissing: (await reconcile(company, ledger)).missingInCore };
+}

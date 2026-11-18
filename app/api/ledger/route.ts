@@ -1,9 +1,10 @@
 import { exclusive } from "@/lib/exclusive";
-import { acceptLedger, alertCompany, forPerson, liveSeat, readCompany, readCookie, readLedger, refuseCrossSite, trialView, writeLedger } from "@/lib/door.server";
+import { acceptLedger, alertCompany, forPerson, liveSeat, readCompany, readCookie, readGroup, readLedger, refuseCrossSite, trialView, writeLedger } from "@/lib/door.server";
 import { tellIfNew } from "@/lib/alert.server";
 import { ceoAlerts } from "@/lib/centre";
-import { initialLedger, hideInvoiceNumbers, keepStoredNotes, redactNotes, todayStamp, type Ledger } from "@/lib/ledger";
+import { initialLedger, listedPayments, hideInvoiceNumbers, keepStoredNotes, redactNotes, todayStamp, type Ledger } from "@/lib/ledger";
 import { serial } from "@/lib/store";
+import { mirrorDecisions, newOwnerDecisions } from "@/lib/shadow.server";
 
 function locked(error: unknown) {
   const message = error instanceof Error ? error.message : "The record did not open.";
@@ -49,6 +50,16 @@ export const POST = serial(async (request: Request) => {
       const result = acceptLedger(prev, keepStoredNotes(stored, next, person.role), person.role, person.name);
       if ("error" in result) return Response.json({ error: result.error }, { status: 403 });
       await writeLedger(result.ok, scope);
+      // Copy any new owner decision into the core database. This runs after the live save, ignores its own failures,
+      // and changes nothing the person sees.
+      await (async () => {
+        const decisions = newOwnerDecisions(stored, result.ok);
+        if (decisions.length === 0) return;
+        const group = await readGroup();
+        const key = scope ?? group.openBy[person.id] ?? group.open ?? "home";
+        const book = await readCompany(person.id, scope);
+        await mirrorDecisions({ key, name: book.name, ownerName: "The owner" }, decisions, listedPayments());
+      })().catch(() => undefined);
       await tellIfNew(await alertCompany(person.id, scope), before, ceoAlerts(result.ok)).catch(() => undefined);
       const company = await readCompany(person.id, scope);
       return Response.json({ ledger: redactNotes(forPerson(result.ok, person.role), person.role), person, company: hideInvoiceNumbers(company, person.role) });

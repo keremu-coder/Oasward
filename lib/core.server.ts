@@ -1,0 +1,89 @@
+// The only door from the running app into the `core` database schema.
+// It connects as the restricted role (oasward_app), never with the Supabase service key,
+// so the database's row-level security is the real wall between companies.
+// Off unless OASWARD_CORE_URL is set, so nothing existing changes until it is switched on.
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The small part of a database client this module uses. Tests give it a fake. */
+export interface Query {
+  query(text: string, values?: unknown[]): Promise<{ rows: Record<string, unknown>[] }>;
+}
+export interface Pool extends Query {
+  connect(): Promise<Query & { release(): void }>;
+}
+
+let pool: Pool | null = null;
+
+export function coreEnabled(): boolean {
+  return Boolean(process.env.OASWARD_CORE_URL);
+}
+
+/** For tests. */
+export function useCorePool(next: Pool | null): void {
+  pool = next;
+}
+
+async function database(): Promise<Pool> {
+  if (pool) return pool;
+  const url = process.env.OASWARD_CORE_URL;
+  if (!url) throw new Error("OASWARD_CORE_URL is not set. The core database is switched off.");
+  const { default: pg } = await import("pg");
+  pool = new pg.Pool({ connectionString: url, max: 5, ssl: { rejectUnauthorized: false } }) as unknown as Pool;
+  return pool;
+}
+
+/**
+ * Runs one transaction for one company. The company comes from the signed-in session on the server,
+ * never from the request body. The tenant is set for this transaction only, so a pooled connection
+ * can never carry one company's context into the next request.
+ */
+export async function withTenant<T>(tenantId: string, job: (db: Query) => Promise<T>): Promise<T> {
+  if (!UUID.test(tenantId)) throw new Error("A company id is required before the core database is used.");
+  const client = await (await database()).connect();
+  try {
+    await client.query("begin");
+    await client.query("select core.use_tenant($1::uuid)", [tenantId]);
+    const result = await job(client);
+    await client.query("commit");
+    return result;
+  } catch (error) {
+    await client.query("rollback").catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+/** Call only after the passkey was verified. The database cannot check a passkey itself. */
+export async function recordStepUp(tenantId: string, identityId: string, method: string): Promise<string> {
+  return withTenant(tenantId, async (db) => {
+    const out = await db.query("select core.record_step_up($1::uuid,$2::uuid,$3) as id", [tenantId, identityId, method]);
+    return String(out.rows[0].id);
+  });
+}
+
+export type ReleaseInput = {
+  tenantId: string; hold: string; actor: string; decision: string; reason: string;
+  stepUp: string; idempotencyKey: string; override?: boolean; correlation: string;
+};
+
+/** The owner's decision on a critical hold. The database decides whether it is allowed. */
+export async function releaseHold(input: ReleaseInput): Promise<unknown> {
+  return withTenant(input.tenantId, async (db) => {
+    const out = await db.query(
+      "select core.release_hold($1::uuid,$2::uuid,$3::uuid,$4,$5,$6::uuid,$7,$8,$9) as result",
+      [input.tenantId, input.hold, input.actor, input.decision, input.reason, input.stepUp, input.idempotencyKey, input.override ?? false, input.correlation],
+    );
+    return out.rows[0].result;
+  });
+}
+
+/** The first broken audit entry for this company, or null when the chain is whole. */
+export async function verifyChain(tenantId: string): Promise<number | null> {
+  return withTenant(tenantId, async (db) => {
+    const out = await db.query("select core.verify_audit_chain($1::uuid) as broken", [tenantId]);
+    const broken = out.rows[0].broken;
+    return broken === null || broken === undefined ? null : Number(broken);
+  });
+}

@@ -8,17 +8,19 @@
     "build": "next build",
     "start": "next start",
     "check": "tsc --noEmit",
-    "test": "tsx --test lib/ledger.test.ts lib/totp.test.ts lib/vault.test.ts lib/secret.test.ts lib/door.test.ts lib/seats.test.ts lib/guard.test.ts lib/guard.door.test.ts lib/author.test.ts lib/offer.test.ts lib/claim.test.ts lib/claim2.test.ts lib/codehash.test.ts lib/exclusive.test.ts lib/guard.parallel.test.ts lib/counter.door.test.ts lib/store.test.ts lib/store.door.test.ts lib/chain.test.ts lib/origin.test.ts lib/store.supabase.test.ts lib/yard.sync.test.ts lib/within.test.ts lib/devicelock.test.ts lib/account.erase.test.ts lib/centre.test.ts lib/company.live.test.ts lib/world.test.ts lib/nigeria.test.ts lib/cert.test.ts lib/adopt.test.ts lib/holes.test.ts lib/bank.test.ts lib/books.test.ts lib/alert.test.ts lib/mail.test.ts lib/trial.test.ts lib/attack.test.ts lib/screens.test.ts lib/rotate.door.test.ts lib/face.skip.test.ts"
+    "test": "tsx --test lib/core.server.test.ts lib/ledger.test.ts lib/totp.test.ts lib/vault.test.ts lib/secret.test.ts lib/door.test.ts lib/seats.test.ts lib/guard.test.ts lib/guard.door.test.ts lib/author.test.ts lib/offer.test.ts lib/claim.test.ts lib/claim2.test.ts lib/codehash.test.ts lib/exclusive.test.ts lib/guard.parallel.test.ts lib/counter.door.test.ts lib/store.test.ts lib/store.door.test.ts lib/chain.test.ts lib/origin.test.ts lib/store.supabase.test.ts lib/yard.sync.test.ts lib/within.test.ts lib/devicelock.test.ts lib/account.erase.test.ts lib/centre.test.ts lib/company.live.test.ts lib/world.test.ts lib/nigeria.test.ts lib/cert.test.ts lib/adopt.test.ts lib/holes.test.ts lib/bank.test.ts lib/books.test.ts lib/alert.test.ts lib/mail.test.ts lib/trial.test.ts lib/attack.test.ts lib/screens.test.ts lib/rotate.door.test.ts lib/face.skip.test.ts"
   },
   "dependencies": {
     "@simplewebauthn/browser": "^13.3.0",
     "@simplewebauthn/server": "^13.3.3",
     "next": "^15.5.4",
+    "pg": "8.13.1",
     "react": "^19.1.1",
     "react-dom": "^19.1.1"
   },
   "devDependencies": {
     "@types/node": "^22.19.0",
+    "@types/pg": "8.11.10",
     "@types/react": "^19.1.13",
     "@types/react-dom": "^19.1.9",
     "tsx": "^4.20.5",

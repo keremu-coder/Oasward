@@ -1,0 +1,43 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { releaseHold, useCorePool, verifyChain, withTenant, type Pool } from "./core.server";
+
+const T = "11111111-1111-4111-8111-111111111111";
+
+function fake(log: string[], failOn?: string): Pool {
+  const client = {
+    async query(text: string) {
+      log.push(text.split(" ")[0] + (text.includes("use_tenant") ? ":tenant" : ""));
+      if (failOn && text.includes(failOn)) throw new Error("boom");
+      return { rows: [{ result: { ok: true }, broken: null }] };
+    },
+    release() { log.push("release"); },
+  };
+  return { query: client.query, connect: async () => client };
+}
+
+test("the company is set first and the work commits", async () => {
+  const log: string[] = [];
+  useCorePool(fake(log));
+  const out = await releaseHold({ tenantId: T, hold: T, actor: T, decision: "release", reason: "checked with the supplier", stepUp: T, idempotencyKey: "k1", correlation: "c1" });
+  assert.deepEqual(out, { ok: true });
+  assert.deepEqual(log, ["begin", "select:tenant", "select", "commit", "release"]);
+  assert.equal(await verifyChain(T), null);
+});
+
+test("a failure rolls back and still gives the connection back", async () => {
+  const log: string[] = [];
+  useCorePool(fake(log, "release_hold"));
+  await assert.rejects(releaseHold({ tenantId: T, hold: T, actor: T, decision: "release", reason: "checked with the supplier", stepUp: T, idempotencyKey: "k1", correlation: "c1" }));
+  assert.equal(log.includes("rollback"), true);
+  assert.equal(log.at(-1), "release");
+  assert.equal(log.includes("commit"), false);
+});
+
+test("no company, no database work", async () => {
+  const log: string[] = [];
+  useCorePool(fake(log));
+  await assert.rejects(withTenant("not-a-company", async () => 1));
+  await assert.rejects(withTenant("' or 1=1 --", async () => 1));
+  assert.deepEqual(log, []);
+});

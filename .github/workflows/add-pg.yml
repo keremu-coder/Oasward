@@ -1,5 +1,8 @@
 name: add-pg-driver
-on: workflow_dispatch
+on:
+  push:
+    branches: [m2-driver]
+    paths: [".github/workflows/add-pg.yml"]
 permissions:
   contents: write
 jobs:

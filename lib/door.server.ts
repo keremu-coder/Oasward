@@ -1472,3 +1472,19 @@ export function acceptLedger(prev: Ledger, next: Ledger, role: Role, who = ""): 
     return { error: "That change is not a bill this company has." };
   }
 }
+
+/** The stored records a support report may name. Names only, never contents. */
+export const RECORD_FILES: Record<string, string> = { ledger: FILE, company: COMPANY, group: GROUP, codes: CODES, factors: FACTORS, strikes: STRIKES, generations: GENS, sources: KNOWN };
+
+/** Whether one stored record is there and opens with the current keys. Says nothing about what is in it. */
+export async function recordStatus(file: string): Promise<"missing" | "not sealed" | "opens v1" | "opens v2" | "cannot open"> {
+  try {
+    const raw = await store().get(file);
+    if (raw === null) return "missing";
+    if (!isSealed(raw)) return "not sealed";
+    await openRecord(raw, file);
+    return raw.startsWith("v2.") ? "opens v2" : "opens v1";
+  } catch {
+    return "cannot open";
+  }
+}

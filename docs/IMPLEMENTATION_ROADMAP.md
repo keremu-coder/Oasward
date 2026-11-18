@@ -1,0 +1,87 @@
+# Oasward implementation roadmap and record
+
+This is the master record. It says what is done, what is not, and what comes next. It is updated at the end of every milestone, and a status here is never higher than what was actually run and inspected.
+
+Status words: COMPLETED AND VERIFIED, PARTIALLY IMPLEMENTED, NOT STARTED, BLOCKED, REQUIRES EXTERNAL CREDENTIALS, REQUIRES CUSTOMER OR LEGAL APPROVAL, REQUIRES INDEPENDENT SECURITY VALIDATION.
+
+## Order of work (dependency order, from the directive)
+
+| Phase | Scope | Status |
+|---|---|---|
+| 0 | Forensic audit of the real repository | PARTIALLY IMPLEMENTED. First audit written (`EXISTING_IMPLEMENTATION_AUDIT.md`). API inventory done. Mobile and every UI screen not yet audited. |
+| 1 | Enterprise foundation | PARTIALLY IMPLEMENTED. Milestone M1 below: the database foundation is built and proven on Postgres 16. It is not yet connected to the running app. |
+| 2 | Procurement and financial control (the first full workflow) | NOT STARTED |
+| 3 | Physical operations (inventory, assets, fuel, logistics) | NOT STARTED |
+| 4 | Workforce, payroll, projects | NOT STARTED |
+| 5 | Intelligence and investigation | NOT STARTED |
+| 6 | Enterprise deployment (cloud, dedicated, private, SSO, DR) | NOT STARTED |
+| 7 | Customer readiness | NOT STARTED |
+
+Rule for this build: no dashboard work until the database, authorization, evidence and enforcement foundation is proven and wired in.
+
+## Milestone M1 (2026-11-17/18): the foundation, proven in the database
+
+COMPLETED AND VERIFIED (database level only, local Postgres 16.15, 6 test files, 9 deliberate breakages all caught):
+- Structured, tenant-scoped schema `core`: organizations, legal entities, identities, memberships, owner authorities, step-up events, critical holds, hold decisions, evidence objects, evidence custody, audit events, audit checkpoints, outbox events.
+- Money as whole minor units (`bigint`) with a three-letter currency code. No floating-point column exists in `core` (tested).
+- Row-level security on every tenant table: a request that has not named its tenant sees nothing (tested as the restricted app role).
+- The app role cannot insert, update or delete anything directly. Every change goes through a function (tested).
+- Owner authority is a legal record, not a role. No role holds `hold.release` or `authority.grant`. An administrator cannot grant owner authority to anyone, including themselves. A company is never left without an owner authority (tested).
+- Critical hold release: needs an active owner authority, one fresh authentication (single use, five minutes), a reason of 10+ characters, an atomic state change, a decision record, an audit event and an outbox event in the same transaction. Retries are idempotent. Two simultaneous decisions on one hold produce exactly one winner (tested with real concurrent sessions).
+- Evidence: submitted, validated, independently verified, accepted. A declaration can never become independent proof. The submitter cannot verify or accept their own evidence. Content fields cannot change; nothing is deleted; custody and access are recorded (tested).
+- Audit: append-only (update, delete and truncate refused), hash-linked per tenant, written inside the same transaction as the change. A privileged operator who switches the guard off and edits or deletes history is detected by `core.verify_audit_chain` (tested). Forty concurrent writers on one tenant keep one unbroken chain (tested).
+
+Files: `db/core/001_foundation.sql`, `db/test.sh`, `db/tests/*`, this folder's documents, a CI job that runs the database tests.
+
+NOT DONE in M1, and said plainly:
+- REQUIRES INDEPENDENT SECURITY VALIDATION: none of this has had an outside review.
+- The running app does not use `core` yet. Production uses the legacy sealed-record store. Nothing was applied to the production database in M1.
+- The database cannot verify a passkey. The auth service must call `record_step_up` only after it verified one. That bridge is not built.
+- Row-level security does not protect against the Supabase service key (it bypasses RLS). It protects a connection made as the restricted `oasward_app` role. See decision D1.
+- Audit checkpoints are stored and compared, but the signing key and signer are not built (D3).
+
+## Decisions needed from the founder
+
+- D1 (blocks wiring). Connect the app to Postgres directly as the restricted role `oasward_app` (through the Supabase pooler) instead of the REST service key. Without this, row-level security is decoration. It adds one database driver dependency and one sensitive environment variable. Recommended: yes.
+- D2. How the owner's iPhone enters while Face ID is broken. Main now hides Skip unless `MAVREN_DEVICE_CHECK=relaxed`. Options: set `relaxed` for demos only, or register a passkey that uses the device passcode, or use a second device.
+- D3. Where the audit-checkpoint signing key lives, so that no Oasward operator holds it: customer-held, a cloud KMS, or an external notary. Recommended for first pilots: a cloud KMS key that Oasward staff cannot export, plus customer-downloadable checkpoints.
+- D4. Migration approach for the legacy ledger. Recommended: strangler. New holds, evidence and audit for new flows go to `core`. The legacy ledger keeps running and its decisions are copied in by a dry-run reader. Nothing is deleted until reconciled.
+
+## Carried-over fixes from earlier sessions (none may be lost)
+
+| # | Item | Status |
+|---|---|---|
+| C1 | Face/fingerprint skip was unconditional | DONE by the founder (commit 76b22a1): Skip shows only when `MAVREN_DEVICE_CHECK=relaxed`. Open: D2. |
+| C2 | Rotate demo keys (data, session, setup) | DONE 2026-11-17. All five stored records re-sealed under the new key. Live sign-in after rotation not yet confirmed by the founder. |
+| C3 | Remove `MAVREN_DATA_KEY_PREVIOUS`, drop backup table `mavren_records_backup_1117`, delete the old key file in the build sandbox | BLOCKED on the founder confirming sign-in works. |
+| C4 | Turn on `MAVREN_COMPANY_KEYS=on` (per-company keys in the legacy store) | BLOCKED on C3. |
+| C5 | Support mode with owner consent (time-limited, read-only, visible to the owner) so Oasward can help without reading customer data | NOT STARTED |
+| C6 | Diagnostics button and content-free logs | NOT STARTED |
+| C7 | Owner recovery key | NOT STARTED |
+| C8 | Move the master key into a managed key vault or KMS | NOT STARTED |
+| C9 | Duress approval option; second owner or delay on large releases | NOT STARTED (the second-owner rule is a policy on top of `core.owner_authorities`) |
+| C10 | Daily bank reconciliation | PARTIALLY IMPLEMENTED in the legacy app: statement paste, debit matching, "account watch" that holds new releases (see audit). Not automatic. No bank feed. |
+| C11 | Mono key (`MONO_SECRET_KEY`) and an SMS/WhatsApp provider key (Termii) | REQUIRES EXTERNAL CREDENTIALS |
+| C12 | Confirm `alerts@oasward.com` is verified at the mail provider | REQUIRES EXTERNAL CREDENTIALS |
+| C13 | Billing | NOT STARTED |
+| C14 | Independent security test | REQUIRES INDEPENDENT SECURITY VALIDATION |
+| C15 | Restored-backup test | NOT STARTED |
+| C16 | Three paid Port Harcourt pilots with naira stopped recorded | NOT STARTED |
+| C17 | Shared, privacy-safe vendor-risk record across customers | NOT STARTED (Phase 5) |
+| C18 | Retire the old "Today" screen inside Centre | NOT STARTED |
+| C19 | Consider turning off Vercel SSO protection for the CEO demo link | NOT STARTED (founder's call) |
+| C20 | Discard the stale `os-shell` branch | NOT STARTED |
+| C21 | Collect the founder's phone screenshots of Home, Decide, More and tune spacing and wording | NOT STARTED |
+
+## Next milestone (M2): wire the foundation in
+
+1. Founder decides D1.
+2. Add a Postgres connection with the restricted role; a `core` data-access module; tenant context set per request from the session, never from the client.
+3. The legacy release path calls `core.record_step_up` after passkey verification and writes holds, decisions and audit into `core` (dual write, dry-run reconciliation, no deletion).
+4. Tests that go through the HTTP routes, not only the database (direct API access, cross-tenant, replay).
+5. Then Phase 2: the procurement-to-payment workflow on this foundation.
+
+## Progress log
+
+- 2026-11-17: key rotation (previous keys) and per-company key format shipped to the legacy store; demo keys rotated; skip bug found and fixed (superseded by the founder's stricter fix).
+- 2026-11-18: M1 foundation built and proven. Documentation started.

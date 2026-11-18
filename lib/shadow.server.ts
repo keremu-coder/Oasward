@@ -4,6 +4,14 @@
 import { coreEnabled, recordStepUp, withoutTenant, withTenant } from "./core.server";
 import type { Decision, Ledger, Payment } from "./ledger";
 
+/** A log line may say what kind of failure it was, never what was in the database. Only a database error code or a lowercase word gets through. */
+export function plainCause(error: unknown): string {
+  const code = (error as { code?: unknown } | null)?.code;
+  if (typeof code === "string" && /^[0-9A-Z]{5}$/.test(code)) return code;
+  const word = String((error as Error | null)?.message ?? "").split(/[:\s]/)[0];
+  return /^[a-z_]{3,40}$/.test(word) ? word : "error";
+}
+
 export function mirrorOn(): boolean {
   return coreEnabled() && process.env.MAVREN_CORE_MIRROR === "on";
 }
@@ -52,11 +60,11 @@ export async function mirrorDecisions(company: Company, decisions: Mirrored[], p
         );
         done += 1;
       } catch (error) {
-        console.error("core mirror: one decision was not copied", (error as Error).message.split(":")[0]);
+        console.error("core mirror: one decision was not copied", plainCause(error));
       }
     }
   } catch (error) {
-    console.error("core mirror: not available", (error as Error).message.split(":")[0]);
+    console.error("core mirror: not available", plainCause(error));
   }
   return done;
 }

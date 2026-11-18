@@ -110,6 +110,20 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
   const [code, setCode] = useState("");
   const [second, setSecond] = useState("");
   const [step, setStep] = useState<"code" | "factor" | "setup" | "face" | "face-setup" | "recover">("code");
+  // One sign-in request at a time. A double tap used to send two, and the second waited behind the first.
+  const inFlight = useRef(false);
+  const [sending, setSending] = useState(false);
+  async function once(job: () => Promise<unknown>) {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setSending(true);
+    try {
+      await job();
+    } finally {
+      inFlight.current = false;
+      setSending(false);
+    }
+  }
   const [setup, setSetup] = useState<{ secret: string; backups: string[] } | null>(null);
   const [house, setHouse] = useState(true);
   const [spare, setSpare] = useState("");
@@ -1361,7 +1375,11 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
         ) : (
         <form
           className="locks rise"
-          onSubmit={needsOwnerCode && step === "code" ? claim : step === "code" ? enter : step === "factor" || step === "setup" ? finish : (event) => event.preventDefault()}
+          onSubmit={(event) => {
+            event.preventDefault();
+            const handler = needsOwnerCode && step === "code" ? claim : step === "code" ? enter : step === "factor" || step === "setup" ? finish : null;
+            if (handler) void once(() => handler(event));
+          }}
         >
           {step !== "recover" ? (
             <div className="dots" aria-hidden="true">
@@ -1449,8 +1467,8 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
                 placeholder="Your code"
                 aria-label="Your code"
               />
-              <button type="submit" className="primary">
-                Next
+              <button type="submit" className="primary" disabled={sending}>
+                {sending ? "Working..." : "Next"}
               </button>
               <button type="button" onClick={() => setStep("recover")}>
                 The phone is gone and I do not remember the code
@@ -1495,8 +1513,8 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
                 placeholder="6-digit number from the app"
                 aria-label="Six numbers"
               />
-              <button type="submit" className="primary">
-                Next
+              <button type="submit" className="primary" disabled={sending}>
+                {sending ? "Working..." : "Next"}
               </button>
             </div>
           ) : null}
@@ -1513,11 +1531,11 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
                   <span>This device stays at the house</span>
                 </label>
               ) : null}
-              <button type="button" className="primary" onClick={() => void useFace()}>
-                Check my face or fingerprint
+              <button type="button" className="primary" disabled={sending} onClick={() => void once(useFace)}>
+                {sending ? "Working..." : "Check my face or fingerprint"}
               </button>
               {canSkip ? (
-                <button type="button" onClick={() => void skipDevice()}>
+                <button type="button" disabled={sending} onClick={() => void once(skipDevice)}>
                   Face ID or fingerprint is not working on this phone. Skip for now
                 </button>
               ) : null}

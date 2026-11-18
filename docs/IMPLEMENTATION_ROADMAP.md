@@ -71,6 +71,7 @@ NOT DONE in M1, and said plainly:
 | C18 | Retire the old "Today" screen inside Centre | NOT STARTED |
 | C19 | Consider turning off Vercel SSO protection for the CEO demo link | NOT STARTED (founder's call) |
 | C20 | Discard the stale `os-shell` branch | NOT STARTED |
+| C22 | **Switch `MAVREN_DEVICE_CHECK` back to `strict` before launch and before any real customer data.** It was set to `relaxed` on 2026-11-18 (founder's decision) so the founder's phone, whose Face ID is broken, can sign in for smoke testing. While relaxed, anyone holding the owner code and six numbers can skip the face step. | OPEN, LAUNCH BLOCKER. Real fix: a per-device exception or passcode-based passkey, then strict. |
 | C21 | Collect the founder's phone screenshots of Home, Decide, More and tune spacing and wording | NOT STARTED |
 
 ## Next milestone (M2): wire the foundation in
@@ -85,3 +86,4 @@ NOT DONE in M1, and said plainly:
 
 - 2026-11-17: key rotation (previous keys) and per-company key format shipped to the legacy store; demo keys rotated; skip bug found and fixed (superseded by the founder's stricter fix).
 - 2026-11-18: M1 foundation built and proven. Documentation started.
+- 2026-11-18: `MAVREN_DEVICE_CHECK` set to `relaxed` for smoke testing (C22, launch blocker).

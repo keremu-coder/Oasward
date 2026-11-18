@@ -88,3 +88,11 @@ test("a backfilled decision says it was copied later", async () => {
   delete process.env.MAVREN_CORE_MIRROR;
   delete process.env.OASWARD_CORE_URL;
 });
+
+test("a log line names the kind of failure and never copies text from the database", async () => {
+  const { plainCause } = await import("./shadow.server");
+  assert.equal(plainCause({ code: "23505", message: 'duplicate key value (Chinedu Okoro)' }), "23505");
+  assert.equal(plainCause(new Error("fresh_authentication_required: verify again")), "fresh_authentication_required");
+  assert.equal(plainCause(new Error("Amount 49,600,000 for Harbor Light failed")), "error");
+  assert.equal(plainCause("weird"), "error");
+});

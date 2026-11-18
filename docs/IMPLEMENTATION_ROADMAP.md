@@ -87,4 +87,5 @@ NOT DONE in M1, and said plainly:
 - 2026-11-17: key rotation (previous keys) and per-company key format shipped to the legacy store; demo keys rotated; skip bug found and fixed (superseded by the founder's stricter fix).
 - 2026-11-18: M1 foundation built and proven. Documentation started.
 - 2026-11-18: founder signed in after rotation; C3 cleanup done. M2 note: the build sandbox cannot reach the npm registry, so the `pg` driver and lockfile must be added from GitHub's build machines (see PR).
+- 2026-11-18: M2 step 2 started: `pg` driver added (via GitHub build machine), `lib/core.server.ts` (restricted-role connection, tenant set per transaction, step-up, release, chain check) with tests. Switched OFF until `OASWARD_CORE_URL` is set. Production database not touched yet.
 - 2026-11-18: `MAVREN_DEVICE_CHECK` set to `relaxed` for smoke testing (C22, launch blocker).

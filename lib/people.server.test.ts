@@ -1,0 +1,48 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { useCorePool, type Pool } from "./core.server";
+import { retireSeat, sayWhy, whoAmI } from "./people.server";
+
+const T = "11111111-1111-4111-8111-111111111111";
+const OWNER = "22222222-2222-4222-8222-222222222222";
+const PERSON = "33333333-3333-4333-8333-333333333333";
+const company = { tenant: T, owner: OWNER };
+
+function fake(log: string[], failWith?: string): Pool {
+  const client = {
+    async query(text: string, values?: unknown[]) {
+      log.push(text.trim().split(/[\s(]/)[1] + ":" + JSON.stringify(values ?? []));
+      if (failWith && text.includes("legacy_person")) throw new Error(failWith);
+      if (text.includes("legacy_person")) return { rows: [{ id: PERSON }] };
+      if (text.includes("my_permissions")) return { rows: [{ permissions: ["goods.receive", "gate.record"] }] };
+      return { rows: [{}] };
+    },
+    release() {},
+  };
+  return { query: client.query, connect: async () => client };
+}
+
+test("the owner is never mapped through the seat door", async () => {
+  const log: string[] = [];
+  useCorePool(fake(log));
+  const me = await whoAmI(company, { id: "owner", name: "The owner", role: "chairman" });
+  assert.ok(!("error" in me) && me.identity === OWNER);
+  assert.equal(log.some((line) => line.includes("legacy_person")), false);
+});
+
+test("another seat gets its own identity and role-based permissions", async () => {
+  const log: string[] = [];
+  useCorePool(fake(log));
+  const me = await whoAmI(company, { id: "site1", name: "Emeka", role: "site" });
+  assert.ok(!("error" in me) && me.identity === PERSON && me.permissions.includes("goods.receive"));
+  assert.ok(log.some((line) => line.includes("legacy_person") && line.includes('"site1"')));
+});
+
+test("refusals are plain sentences with no database text", async () => {
+  useCorePool(fake([], "role_changed: this seat changed role; the owner must retire it"));
+  const out = await whoAmI(company, { id: "fin1", name: "Amaka", role: "finance" });
+  assert.ok("error" in out && /changed role/.test(out.error) && !/role_changed/.test(out.error));
+  assert.match(sayWhy(new Error("odd at 10.0.0.1")), /Nothing was changed/);
+  useCorePool(fake([]));
+  assert.deepEqual(await retireSeat(company, "fin1"), { ok: true });
+});

@@ -1013,8 +1013,23 @@ export async function dropSeat(request: Request, id: string): Promise<{ error: s
       await writeCompany({ ...company, seats }, scope);
     }
   });
+  await retireInCore(scope, id);
   await recordInAudit(`${target.name} was taken off this company. The old sign-in no longer opens it.`, scope);
   return { ok: true };
+}
+
+/** Takes the seat's role away in the new database too. Never fails the removal: the live sign-in is already closed, this only closes the second door. */
+async function retireInCore(scope: string, id: string): Promise<void> {
+  try {
+    const { coreEnabled } = await import("./core.server");
+    if (!coreEnabled()) return;
+    const { coreOwner } = await import("./support.server");
+    const { retireSeat } = await import("./people.server");
+    const book = await readBook(scope);
+    await retireSeat(await coreOwner(scope, book.name), id);
+  } catch {
+    // The seat cannot sign in any more, so it cannot reach the new database either. The next check will show it.
+  }
 }
 
 /**

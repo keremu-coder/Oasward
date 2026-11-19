@@ -10,7 +10,7 @@ Status words: COMPLETED AND VERIFIED, PARTIALLY IMPLEMENTED, NOT STARTED, BLOCKE
 |---|---|---|
 | 0 | Forensic audit of the real repository | PARTIALLY IMPLEMENTED. First audit written (`EXISTING_IMPLEMENTATION_AUDIT.md`). API inventory done. Mobile and every UI screen not yet audited. |
 | 1 | Enterprise foundation | PARTIALLY IMPLEMENTED. Milestone M1 below: the database foundation is built and proven on Postgres 16. It is not yet connected to the running app. |
-| 2 | Procurement and financial control (the first full workflow) | NOT STARTED |
+| 2 | Procurement and financial control (the first full workflow) | MOSTLY IMPLEMENTED 2026-11-19. Database (P2-A/B/C) live in production; screens for the whole chain, request to reconciled payment, built and deployed (P2-D). Not built: partial deliveries, supplier monitoring. Not yet run end to end on a phone. |
 | 3 | Physical operations (inventory, assets, fuel, logistics) | NOT STARTED |
 | 4 | Workforce, payroll, projects | NOT STARTED |
 | 5 | Intelligence and investigation | NOT STARTED |

@@ -5,7 +5,8 @@ import { withTenant } from "./core.server";
 import { plainCause } from "./shadow.server";
 import type { Owner } from "./support.server";
 
-export type Account = { id: string; bank: string; last4: string; name: string; status: string };
+export type AccountDoc = { id: string; state: string; by: string; mine: boolean };
+export type Account = { id: string; bank: string; last4: string; name: string; status: string; mine: boolean; docs: AccountDoc[] };
 export type SupplierRow = {
   id: string; name: string; registration: string | null; status: string; proposedBy: string; mine: boolean;
   accounts: Account[]; myDeclaration: string | null;
@@ -33,11 +34,15 @@ export async function listSuppliers(company: Owner, me: string): Promise<Supplie
       `select s.id, s.name, s.registration_no, s.status, s.proposed_by, i.display_name as proposer,
               (select relationship from core.interest_declarations d where d.supplier_id = s.id and d.tenant_id = s.tenant_id and d.identity_id = $1::uuid order by d.id desc limit 1) as mine
          from core.suppliers s join core.identities i on i.id = s.proposed_by order by s.created_at desc`, [me]);
-    const accounts = await db.query("select id, supplier_id, bank_name, right(account_no, 4) as last4, account_name, status from core.supplier_bank_accounts where status <> 'superseded' order by created_at", []);
+    const accounts = await db.query("select id, supplier_id, bank_name, right(account_no, 4) as last4, account_name, status, proposed_by from core.supplier_bank_accounts where status <> 'superseded' order by created_at", []);
+    const docs = await db.query(
+      `select e.id, e.subject_ref, e.state, e.submitted_by, i.display_name from core.evidence_objects e join core.identities i on i.id = e.submitted_by
+        where e.subject_type = 'supplier_bank_account' and e.evidence_type = 'bank_confirmation' order by e.event_at`, []);
     return suppliers.rows.map((row) => ({
       id: String(row.id), name: String(row.name), registration: row.registration_no ? String(row.registration_no) : null, status: String(row.status),
       proposedBy: String(row.proposer), mine: String(row.proposed_by) === me, myDeclaration: row.mine ? String(row.mine) : null,
-      accounts: accounts.rows.filter((a) => String(a.supplier_id) === String(row.id)).map((a) => ({ id: String(a.id), bank: String(a.bank_name), last4: String(a.last4), name: String(a.account_name), status: String(a.status) })),
+      accounts: accounts.rows.filter((a) => String(a.supplier_id) === String(row.id)).map((a) => ({ id: String(a.id), bank: String(a.bank_name), last4: String(a.last4), name: String(a.account_name), status: String(a.status), mine: String(a.proposed_by) === me,
+        docs: docs.rows.filter((d) => String(d.subject_ref) === String(a.id)).map((d) => ({ id: String(d.id), state: String(d.state), by: String(d.display_name), mine: String(d.submitted_by) === me })) })),
     }));
   });
 }

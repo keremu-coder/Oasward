@@ -4,7 +4,7 @@ import { coreEnabled } from "./core.server";
 import { whoAmI } from "./people.server";
 import { coreOwner, type Owner } from "./support.server";
 
-export type SeatCore = { company: Owner; me: string; permissions: string[]; role: string };
+export type SeatCore = { company: Owner; key: string; me: string; permissions: string[]; role: string };
 
 export async function seatCore(request: Request): Promise<{ ctx: SeatCore } | { response: Response }> {
   const foreign = refuseCrossSite(request);
@@ -17,7 +17,7 @@ export async function seatCore(request: Request): Promise<{ ctx: SeatCore } | { 
     const company = await coreOwner(person.company, book.name);
     const me = await whoAmI(company, { id: person.id, name: person.name, role: person.role });
     if ("error" in me) return { response: Response.json({ error: me.error }, { status: 403 }) };
-    return { ctx: { company, me: me.identity, permissions: me.permissions, role: person.role } };
+    return { ctx: { company, key: person.company, me: me.identity, permissions: me.permissions, role: person.role } };
   } catch {
     return { response: Response.json({ error: "The database did not answer." }, { status: 503 }) };
   }

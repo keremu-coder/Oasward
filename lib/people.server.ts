@@ -1,0 +1,43 @@
+// Who a signed-in live-book person is inside `core` (decision D5, option 1). The owner is the recorded owner authority; every other seat gets
+// one identity and one role the first time it is needed. The database refuses a seat that changed role or was retired.
+import { withTenant } from "./core.server";
+import { plainCause } from "./shadow.server";
+import type { Owner } from "./support.server";
+
+export type Seat = { id: string; name: string; role: string };
+export type Me = { identity: string; permissions: string[] };
+
+const WORDS: Record<string, string> = {
+  role_changed: "This seat changed role. The owner must retire it and add a new one.",
+  seat_retired: "This seat has been retired.",
+  unknown_seat_role: "This seat has no role in the new system yet.",
+};
+export const sayWhy = (error: unknown) => WORDS[plainCause(error)] ?? "That did not work. Nothing was changed.";
+
+/** The core identity and the permissions of a signed-in seat. `company` is the core company of that seat. */
+export async function whoAmI(company: Owner, seat: Seat): Promise<Me | { error: string }> {
+  try {
+    return await withTenant(company.tenant, async (db) => {
+      let identity = company.owner;
+      if (seat.role !== "chairman") {
+        const out = await db.query("select core.legacy_person($1::uuid,$2,$3,$4,$5) as id", [company.tenant, seat.id, seat.name, seat.role, "sign-in"]);
+        identity = String(out.rows[0].id);
+      }
+      const perms = await db.query("select core.my_permissions($1::uuid,$2::uuid) as permissions", [company.tenant, identity]);
+      const raw = perms.rows[0]?.permissions;
+      return { identity, permissions: Array.isArray(raw) ? raw.map(String) : [] };
+    });
+  } catch (error) {
+    return { error: sayWhy(error) };
+  }
+}
+
+/** Retires a seat in `core` (call when the seat is removed from the live book). */
+export async function retireSeat(company: Owner, seatId: string): Promise<{ ok: true } | { error: string }> {
+  try {
+    await withTenant(company.tenant, (db) => db.query("select core.legacy_retire($1::uuid,$2,$3)", [company.tenant, seatId, "seat-removed"]));
+    return { ok: true };
+  } catch (error) {
+    return { error: sayWhy(error) };
+  }
+}

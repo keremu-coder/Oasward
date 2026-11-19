@@ -1,10 +1,12 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-type Account = { id: string; bank: string; last4: string; name: string; status: string };
+type Doc = { id: string; state: string; by: string; mine: boolean };
+type Account = { id: string; bank: string; last4: string; name: string; status: string; mine: boolean; docs: Doc[] };
 type Supplier = { id: string; name: string; registration: string | null; status: string; proposedBy: string; mine: boolean; accounts: Account[]; myDeclaration: string | null };
 
 const STATUS: Record<string, string> = { pending_verification: "Waiting for a different person to verify", verified: "Verified", blocked: "Blocked" };
+const DOC: Record<string, string> = { SUBMITTED: "waiting to be checked", VALIDATED: "being checked", INDEPENDENTLY_VERIFIED: "checked", ACCEPTED: "accepted", REJECTED: "rejected" };
 const ACCOUNT: Record<string, string> = { proposed: "Waiting for verification with bank proof", verified: "Verified" };
 const LINKS: [string, string][] = [["none", "No link"], ["family", "Family"], ["ownership", "I own part of it"], ["employment", "I work or worked for it"], ["financial", "Money between us"], ["other", "Other link"]];
 
@@ -66,6 +68,47 @@ export default function Panel() {
     }
   }
 
+  async function upload(account: string, file: File | undefined) {
+    if (!file || busy.current) return;
+    busy.current = true;
+    setSending(true);
+    setNotice("");
+    try {
+      const form = new FormData();
+      form.set("file", file);
+      form.set("type", "bank_confirmation");
+      form.set("subjectType", "supplier_bank_account");
+      form.set("subjectRef", account);
+      const response = await fetch("/api/core/evidence", { method: "POST", body: form });
+      const data = await response.json();
+      setNotice(response.ok ? "Bank proof uploaded. A different person must check it." : (data.error ?? "That did not work. Nothing was changed."));
+      await load();
+    } catch {
+      setNotice("The signal is slow. Nothing was changed. Try again.");
+    } finally {
+      busy.current = false;
+      setSending(false);
+    }
+  }
+
+  async function put(body: Record<string, unknown>, done: string) {
+    if (busy.current) return;
+    busy.current = true;
+    setSending(true);
+    setNotice("");
+    try {
+      const response = await fetch("/api/core/evidence", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      const data = await response.json();
+      setNotice(response.ok ? done : (data.error ?? "That did not work. Nothing was changed."));
+      await load();
+    } catch {
+      setNotice("The signal is slow. Nothing was changed. Try again.");
+    } finally {
+      busy.current = false;
+      setSending(false);
+    }
+  }
+
   const field = { display: "block", width: "100%", padding: "12px", margin: "6px 0 14px", fontSize: 16, borderRadius: 8, border: "1px solid currentColor", background: "transparent", color: "inherit", boxSizing: "border-box" } as const;
   const button = { display: "block", width: "100%", padding: "14px", margin: "10px 0", fontSize: 16, borderRadius: 8, border: "1px solid currentColor", background: "transparent", color: "inherit" } as const;
 
@@ -86,7 +129,35 @@ export default function Panel() {
         <div key={s.id} style={{ border: "1px solid currentColor", borderRadius: 8, padding: 12, margin: "12px 0" }}>
           <div><b>{s.name}</b></div>
           <div>{STATUS[s.status] ?? s.status}. Added by {s.mine ? "you" : s.proposedBy}.{s.registration ? ` Registration ${s.registration}.` : " No registration number yet."}</div>
-          {s.accounts.map((a) => <div key={a.id}>{a.bank} ending {a.last4}, {a.name}: {ACCOUNT[a.status] ?? a.status}</div>)}
+          {s.accounts.map((a) => (
+            <div key={a.id} style={{ margin: "8px 0", paddingLeft: 8, borderLeft: "2px solid currentColor" }}>
+              <div>{a.bank} ending {a.last4}, {a.name}: {ACCOUNT[a.status] ?? a.status}</div>
+              {a.status === "proposed" ? (
+                <div>
+                  {a.docs.map((d) => (
+                    <div key={d.id}>
+                      Bank proof from {d.mine ? "you" : d.by}: {DOC[d.state] ?? d.state}
+                      {can.includes("evidence.verify") ? <> <a href={`/api/core/evidence?file=${d.id}`} target="_blank" rel="noreferrer">open</a></> : null}
+                      {can.includes("evidence.accept") && !d.mine && (d.state === "SUBMITTED" || d.state === "VALIDATED" || d.state === "INDEPENDENTLY_VERIFIED") ? (
+                        <span>
+                          <button style={button} type="button" disabled={sending} onClick={() => void put({ id: d.id, decision: "accept" }, "Bank proof accepted.")}>Check and accept this proof</button>
+                          <button style={button} type="button" disabled={sending} onClick={() => { const why = window.prompt("Why do you reject it?"); if (why) void put({ id: d.id, decision: "reject", note: why }, "Bank proof rejected."); }}>Reject this proof</button>
+                        </span>
+                      ) : null}
+                    </div>
+                  ))}
+                  {can.includes("evidence.submit") ? (
+                    <label style={{ display: "block", margin: "8px 0" }}>Upload bank proof (PDF, JPG or PNG, under 2.5 MB)
+                      <input style={field} type="file" accept="application/pdf,image/jpeg,image/png" disabled={sending} onChange={(event) => { void upload(a.id, event.target.files?.[0]); event.target.value = ""; }} />
+                    </label>
+                  ) : null}
+                  {can.includes("supplier.verify") && !a.mine && a.docs.some((d) => d.state === "ACCEPTED") ? (
+                    <button style={button} type="button" disabled={sending} onClick={() => void put({ action: "verifyAccount", account: a.id }, "Account verified.")}>Verify this account</button>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+          ))}
           <div>Your link to this supplier: {s.myDeclaration ? (LINKS.find(([k]) => k === s.myDeclaration)?.[1] ?? s.myDeclaration) : "not declared yet"}</div>
           {open === s.id ? (
             <div>

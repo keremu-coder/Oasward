@@ -1,0 +1,101 @@
+"use client";
+import { useCallback, useEffect, useRef, useState } from "react";
+
+type Held = { id: string; payment: string; amountMinor: number; currency: string; reason: string; state: string; createdAt: string; supplier: string | null; missingEvidence: string[] };
+
+const EVIDENCE_WORDS: Record<string, string> = { independent_confirmation: "an independent confirmation (for example a call-back to the supplier)" };
+
+function newKey() {
+  const bytes = new Uint8Array(12);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+export default function Panel() {
+  const [holds, setHolds] = useState<Held[] | null>(null);
+  const [notice, setNotice] = useState("");
+  const [open, setOpen] = useState<string | null>(null);
+  const [reason, setReason] = useState("");
+  const [code, setCode] = useState("");
+  const [sending, setSending] = useState(false);
+  const busy = useRef(false);
+  const key = useRef(newKey());
+
+  const load = useCallback(async () => {
+    try {
+      const response = await fetch("/api/core/holds", { cache: "no-store" });
+      const data = await response.json();
+      if (!response.ok) {
+        setNotice(data.error ?? "That did not open.");
+        setHolds([]);
+        return;
+      }
+      setHolds(data.holds);
+    } catch {
+      setNotice("The signal is slow. Try again.");
+    }
+  }, []);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function decide(hold: string, decision: "release" | "reject") {
+    if (busy.current) return;
+    busy.current = true;
+    setSending(true);
+    setNotice("");
+    try {
+      const response = await fetch("/api/core/holds", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ hold, decision, reason, key: key.current, code }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        setNotice(data.error ?? "That did not work. Nothing was changed.");
+        return;
+      }
+      key.current = newKey();
+      setCode("");
+      setReason("");
+      setOpen(null);
+      setNotice(decision === "release" ? "Released. The payment can now go to approval." : "Rejected. The payment will not be made.");
+      await load();
+    } catch {
+      setNotice("The signal is slow. Nothing was changed. Try again.");
+    } finally {
+      busy.current = false;
+      setSending(false);
+    }
+  }
+
+  const field = { display: "block", width: "100%", padding: "12px", margin: "6px 0 14px", fontSize: 16, borderRadius: 8, border: "1px solid currentColor", background: "transparent", color: "inherit", boxSizing: "border-box" } as const;
+  const button = { display: "block", width: "100%", padding: "14px", margin: "10px 0", fontSize: 16, borderRadius: 8, border: "1px solid currentColor", background: "transparent", color: "inherit" } as const;
+  const money = (minor: number, currency: string) => `${currency} ${(minor / 100).toLocaleString("en-NG", { minimumFractionDigits: 2 })}`;
+
+  return (
+    <div>
+      {notice ? <p role="status"><b>{notice}</b></p> : null}
+      {holds === null ? <p>Loading...</p> : holds.length === 0 ? <p>Nothing is waiting for you.</p> : holds.map((hold) => (
+        <div key={hold.id} style={{ border: "1px solid currentColor", borderRadius: 8, padding: 12, margin: "12px 0" }}>
+          <div><b>{money(hold.amountMinor, hold.currency)}</b>{hold.supplier ? ` to ${hold.supplier}` : ""}</div>
+          <div>{hold.reason}</div>
+          {hold.missingEvidence.length > 0 ? <div>Still needed before release: {hold.missingEvidence.map((t) => EVIDENCE_WORDS[t] ?? t).join(", ")}.</div> : null}
+          {open === hold.id ? (
+            <div>
+              <label>Why (10 to 300 characters)
+                <textarea style={field} rows={3} value={reason} onChange={(event) => setReason(event.target.value)} maxLength={300} />
+              </label>
+              <label>Your six numbers, typed now
+                <input style={field} inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(event) => setCode(event.target.value)} />
+              </label>
+              <button style={button} type="button" disabled={sending} onClick={() => void decide(hold.id, "release")}>{sending ? "Working..." : "Release this payment"}</button>
+              <button style={button} type="button" disabled={sending} onClick={() => void decide(hold.id, "reject")}>{sending ? "Working..." : "Reject this payment"}</button>
+              <button style={button} type="button" disabled={sending} onClick={() => setOpen(null)}>Cancel</button>
+            </div>
+          ) : <button style={button} type="button" onClick={() => { setOpen(hold.id); setNotice(""); }}>Decide</button>}
+        </div>
+      ))}
+    </div>
+  );
+}

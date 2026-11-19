@@ -1,0 +1,93 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { test } from "node:test";
+import { useCorePool, type Pool } from "./core.server";
+import { cleanUpload, openDocument, reviewDocument, uploadDocument, verifyAccount, type Vault } from "./evidence.server";
+
+const T = "11111111-1111-4111-8111-111111111111";
+const ME = "22222222-2222-4222-8222-222222222222";
+const EV = "33333333-3333-4333-8333-333333333333";
+const company = { tenant: T, owner: ME };
+
+function fake(log: string[], opts: { state?: string; failWith?: string; accepted?: boolean } = {}): Pool {
+  const client = {
+    async query(text: string, values?: unknown[]) {
+      log.push(text.trim().split(/[\s(]/)[1] + ":" + JSON.stringify(values ?? []));
+      if (opts.failWith && /record_evidence_access|advance_evidence|verify_bank_account/.test(text)) throw new Error(opts.failWith);
+      if (text.includes("from core.evidence_objects where id")) return { rows: [{ state: opts.state ?? "SUBMITTED", storage_ref: "sealed:44444444-4444-4444-8444-444444444444" }] };
+      if (text.includes("evidence_type = 'bank_confirmation'")) return { rows: opts.accepted === false ? [] : [{ id: EV }] };
+      if (text.includes("submit_evidence")) return { rows: [{ id: EV }] };
+      return { rows: [{}] };
+    },
+    release() {},
+  };
+  return { query: client.query, connect: async () => client };
+}
+
+function vault(written: unknown[]): Vault {
+  return { async write(_c, id, doc) { written.push({ id, ...doc }); }, async read() { return { name: "proof.pdf", mime: "application/pdf", data: Buffer.from("hello").toString("base64") }; } };
+}
+
+const good = { type: "bank_confirmation", subjectType: "supplier_bank_account", subjectRef: EV, name: "bank letter.pdf", mime: "application/pdf", bytes: Buffer.from("%PDF-1.4 hello") };
+
+test("a bad file is refused before anything is stored", async () => {
+  const written: unknown[] = [];
+  const log: string[] = [];
+  useCorePool(fake(log));
+  for (const bad of [
+    { ...good, mime: "text/html" }, { ...good, bytes: Buffer.from("<html><script>alert(1)</script>") }, { ...good, mime: "image/png" }, { ...good, mime: "application/x-msdownload" }, { ...good, type: "declaration" }, { ...good, subjectType: "anything" },
+    { ...good, bytes: Buffer.alloc(0) }, { ...good, bytes: Buffer.alloc(2_500_001) }, { ...good, subjectRef: "" },
+  ]) assert.ok("error" in (await uploadDocument(company, "home", ME, bad, vault(written))));
+  assert.deepEqual(written, []);
+  assert.deepEqual(log, []);
+  assert.equal((cleanUpload({ ...good, size: 5, name: "../../etc/pass wd<>.pdf" }) as { name: string }).name, "etcpass wd.pdf");
+});
+
+test("an upload seals the file, then records its fingerprint in the database", async () => {
+  const written: { id: string; data: string }[] = [];
+  const log: string[] = [];
+  useCorePool(fake(log));
+  const out = await uploadDocument(company, "home", ME, good, vault(written));
+  assert.deepEqual(out, { ok: true, id: EV });
+  assert.equal(written.length, 1);
+  assert.equal(Buffer.from(written[0].data, "base64").toString(), "%PDF-1.4 hello");
+  const call = log.find((line) => line.startsWith("core.submit_evidence"))!;
+  assert.ok(call.includes(`sealed:${written[0].id}`));
+  assert.ok(call.includes(JSON.stringify(createHash("sha256").update("%PDF-1.4 hello").digest())), "the fingerprint of the exact bytes is recorded");
+});
+
+test("accept runs the review steps in order; reject needs a reason; an already checked document is refused", async () => {
+  const log: string[] = [];
+  useCorePool(fake(log, { state: "SUBMITTED" }));
+  assert.deepEqual(await reviewDocument(company, ME, EV, "accept", ""), { ok: true });
+  const steps = log.filter((line) => line.startsWith("core.advance_evidence")).map((line) => JSON.parse(line.slice(line.indexOf(":") + 1))[3]);
+  assert.deepEqual(steps, ["VALIDATED", "INDEPENDENTLY_VERIFIED", "ACCEPTED"]);
+  assert.ok("error" in (await reviewDocument(company, ME, EV, "reject", "no")));
+  assert.ok("error" in (await reviewDocument(company, ME, "nope", "accept", "")));
+  useCorePool(fake([], { state: "ACCEPTED" }));
+  assert.ok("error" in (await reviewDocument(company, ME, EV, "accept", "")));
+  useCorePool(fake([], { state: "SUBMITTED", failWith: "independence_required: the person who submitted it cannot verify or accept it" }));
+  const refused = await reviewDocument(company, ME, EV, "accept", "");
+  assert.ok("error" in refused && /different person/.test(refused.error) && !/independence_required/.test(refused.error));
+});
+
+test("opening a document is recorded first, and a refused seat gets no file", async () => {
+  const log: string[] = [];
+  useCorePool(fake(log));
+  const opened = await openDocument(company, "home", ME, EV, vault([]));
+  assert.ok("doc" in opened && opened.doc.bytes.toString() === "hello");
+  assert.ok(log.findIndex((line) => line.startsWith("core.record_evidence_access")) >= 0);
+  useCorePool(fake([], { failWith: "permission_denied: audit.read" }));
+  const refused = await openDocument(company, "home", ME, EV, vault([]));
+  assert.ok("error" in refused && /cannot do this step/.test(refused.error));
+});
+
+test("an account is verified only with accepted bank proof", async () => {
+  useCorePool(fake([], { accepted: false }));
+  const none = await verifyAccount(company, ME, EV);
+  assert.ok("error" in none && /checked and accepted/.test(none.error));
+  const log: string[] = [];
+  useCorePool(fake(log));
+  assert.deepEqual(await verifyAccount(company, ME, EV), { ok: true });
+  assert.ok(log.some((line) => line.startsWith("core.verify_bank_account")));
+});

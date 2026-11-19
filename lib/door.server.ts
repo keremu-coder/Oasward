@@ -1489,6 +1489,18 @@ export function acceptLedger(prev: Ledger, next: Ledger, role: Role, who = ""): 
 }
 
 /** The stored records a support report may name. Names only, never contents. */
+/** Uploaded documents (bank letters, quotations, invoices, counts). Sealed like every other record, one file each, under the company that owns them. */
+export type Document = { name: string; mime: string; data: string };
+const documentFile = (company: string, id: string) => scopePath(path.join(path.dirname(FILE), `doc-${id}.json`), company);
+export async function writeDocument(company: string, id: string, doc: Document): Promise<void> {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) throw new Error("bad document id");
+  await writeSealed(documentFile(company, id), doc);
+}
+export async function readDocument(company: string, id: string): Promise<Document | null> {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return null;
+  return readSealed<Document | null>(documentFile(company, id), null);
+}
+
 export const RECORD_FILES: Record<string, string> = { ledger: FILE, company: COMPANY, group: GROUP, codes: CODES, factors: FACTORS, strikes: STRIKES, generations: GENS, sources: KNOWN };
 
 /** Whether one stored record is there and opens with the current keys. Says nothing about what is in it. */

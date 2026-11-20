@@ -4,6 +4,27 @@ This is the master record. It says what is done, what is not, and what comes nex
 
 Status words: COMPLETED AND VERIFIED, PARTIALLY IMPLEMENTED, NOT STARTED, BLOCKED, REQUIRES EXTERNAL CREDENTIALS, REQUIRES CUSTOMER OR LEGAL APPROVAL, REQUIRES INDEPENDENT SECURITY VALIDATION.
 
+
+## SHORTCUTS TAKEN FOR TESTING: undo or finish every one before any real customer data
+
+Kept here on purpose so none is forgotten. Each line says what the shortcut is, why it exists, and what finishes it.
+
+| # | Shortcut | Finish it by |
+|---|---|---|
+| T1 | `MAVREN_DEVICE_CHECK=relaxed` (the Face ID skip is visible) | Decide D2, then set `strict` (C22). Launch blocker. |
+| T2 | The bank reference step on /payables lets any person who may instruct a payment record it as the bank ("system" identity). In real life only the bank connector may do this. | Build the bank connector (C11, needs Mono credentials) and remove the `bank` action from `/api/core/payables`. Launch blocker. |
+| T3 | Bank confirmation is typed from a statement by a person, not read from the bank. | Same as T2. |
+| T4 | The demo company's people and codes are set by hand; one phone plays every seat. | Real company with real people on their own phones; remove demo codes. |
+| T5 | Screens never run on a phone by the founder: /suppliers (opens now), /purchasing (opens), /payables (opens), /orders, /held-payments, /supplier-watch, /procurement. Full chain never walked end to end through the screens (the database side is tested). | Founder walks one purchase using DEMO_SCRIPT.md in a company with the extra people. |
+| T6 | Per-company key re-saving (`opens-v2`) never confirmed on the phone. | Founder signs in fresh, then check the support report. |
+| T7 | Documents (invoices, proofs, count sheets) sit in the same sealed store as the ledger; no virus scan. | Object storage and scanning (C24) before real volume. |
+| T8 | The owner recovery key exists in the database only: no screen, no printing, no alert email, new owner not joined to the sign-in book. | Wire it with the founder present (C7), after the alert email works (C12). |
+| T9 | Support access records consent but opens nothing; no support console. | Build the console (C5) or leave it closed on purpose. |
+| T10 | Very large release limit (NGN 20,000,000, 24 hours) and the "just under limit" watch (NGN 900,000 to 999,999.99) use fixed defaults, not each company's own policy. | Per-company settings screen. |
+| T11 | Backup restore never tried (C15). | Restore a backup in the Supabase dashboard to a new project and check it opens. |
+| T12 | Independent security test not done (C14). | Hire the tester before the first paying customer. |
+| T13 | Master key lives in an environment variable, not a key vault (C8); audit checkpoints are not signed (D3). | Vault account and signing key. |
+
 ## Order of work (dependency order, from the directive)
 
 | Phase | Scope | Status |
@@ -11,7 +32,7 @@ Status words: COMPLETED AND VERIFIED, PARTIALLY IMPLEMENTED, NOT STARTED, BLOCKE
 | 0 | Forensic audit of the real repository | PARTIALLY IMPLEMENTED. First audit written (`EXISTING_IMPLEMENTATION_AUDIT.md`). API inventory done. Mobile and every UI screen not yet audited. |
 | 1 | Enterprise foundation | PARTIALLY IMPLEMENTED. Milestone M1 below: the database foundation is built and proven on Postgres 16. It is not yet connected to the running app. |
 | 2 | Procurement and financial control (the first full workflow) | MOSTLY IMPLEMENTED 2026-11-19. Database (P2-A/B/C) live in production; screens for the whole chain, request to reconciled payment, built and deployed (P2-D). Not built: partial deliveries, supplier monitoring. Not yet run end to end on a phone. |
-| 3 | Physical operations (inventory, assets, fuel, logistics) | NOT STARTED |
+| 3 | Physical operations (inventory, assets, fuel, logistics) | IN PROGRESS: slice A stock built and applied |
 | 4 | Workforce, payroll, projects | NOT STARTED |
 | 5 | Intelligence and investigation | NOT STARTED |
 | 6 | Enterprise deployment (cloud, dedicated, private, SSO, DR) | NOT STARTED |
@@ -124,3 +145,4 @@ NOT DONE in M1, and said plainly:
 - 2026-11-20: PROTECTION slice C9 (cooling-off and second-owner check) built, tested and APPLIED TO PRODUCTION (migration core_release_cooling_off_011, test 15_release_cooling_off; three deliberate breakages caught). Reasoning: assume the owner's phone or sign-in is taken. A held payment at or above policy large_release_minor (default NGN 20,000,000) held in this database is not released in one step: the first release only REQUESTS it (hold becomes RELEASE_PENDING, no payment can be approved against it); after release_delay_hours (default 24) it can be completed with fresh authentication, and when the company has two or more active owners a DIFFERENT owner must complete it. Any active owner can cancel a pending release at any time. A direct update to the hold state is still refused. Does not apply to copies of the live book. /held-payments now shows pending releases with the waiting time and the complete/cancel buttons. Order of the remaining protection work: C7 owner recovery key; C8 master key in a key vault and D3 signed checkpoints (both need outside credentials/decisions); C15 backup restore test; C22 strict device check (needs decision D2); C14 independent security test; then Phase 3.
 - 2026-11-20: C7 owner recovery key, DATABASE PART built, tested and APPLIED TO PRODUCTION (migration core_owner_recovery_012, test 16_owner_recovery). A long random key is made once and kept offline; only its hash is stored. The key never works at once: it starts a waiting period (policy recovery_wait_hours, default 72), every owner is alerted through the outbox, any active owner can cancel. After the wait, the same key hands ownership to a new identity and revokes the authority of the owner who set the key. Five wrong guesses in an hour lock attempts for that company. Tables are not readable by the app or auth logins; only the four functions are callable (start and complete by the auth login so a locked-out owner can use them). NEXT for C7, with the founder: screen to make and print the key, recovery page, alert email (needs C12), and joining the new owner identity to the sign-in book.
 - 2026-11-20: HARDENING from the platform's security advisor, applied to production (migration core_pin_search_paths_013, test 17_search_paths). Cleared all 17 "mutable search path" warnings on core helper and guard functions and revoked public/anonymous/signed-in web access to the platform's rls_auto_enable() helper. A new test fails if any function in core ever lacks a pinned search path (proven by removing the migration). The advisor now shows only two INFO notes: the two legacy tables (mavren_records, mavren_lease) have row security on with no policy, which means nobody on the public API can read them, as intended. Audit chain for the one production company checked intact (31 events). C15 (backup restore test) is NOT done: it needs a Supabase dashboard action (point-in-time recovery or a restore to a new project) that the tools here cannot perform; recorded as the founder's or an operator's step, to be done before the first paying customer.
+- 2026-11-20: PHASE 3 slice A (stock control) built, tested and APPLIED TO PRODUCTION (migration core_stock_014, test 18_stock; breakages on stale count, over-issue, issuer separation and evidence-supplier separation all caught). Items; an append-only move book (receipts from received deliveries, one receipt per delivery; issues; count adjustments); issues need three different people (asker, approver, hand-out); a physical count needs accepted physical evidence for that item from someone other than the counter, and the adjustment is decided by someone who is neither counter nor evidence supplier, with a reason of 10+ characters, and is refused if stock moved after the count. New screen /stock, route /api/core/stock, linked from the procurement hub. The shortcuts register T1-T13 above must be cleared before any real customer data. Next in Phase 3: assets, fuel, logistics.

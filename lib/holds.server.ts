@@ -6,7 +6,7 @@ import type { Owner } from "./support.server";
 
 export type HeldPayment = {
   id: string; payment: string; amountMinor: number; currency: string; reason: string; state: string; createdAt: string;
-  supplier: string | null; missingEvidence: string[];
+  supplier: string | null; missingEvidence: string[]; releaseAfter: string | null;
 };
 
 const WORDS: Record<string, string> = {
@@ -17,16 +17,19 @@ const WORDS: Record<string, string> = {
   hold_not_found: "That payment was not found.",
   reason_required: "Write why, in at least 10 characters.",
   idempotency_key_reused: "That was already sent. Refresh the page.",
-  bad_decision: "Choose release or reject.",
+  bad_decision: "Choose release, reject, finish or cancel.",
+  cooling_off: "This release is in its cooling-off period. It cannot be completed yet.",
+  second_owner_required: "A different owner must complete this release.",
+  hold_not_pending: "This payment is not waiting for a release to be completed.",
 };
 export const sayWhy = (error: unknown) => WORDS[plainCause(error)] ?? "That did not work. Nothing was changed.";
 
 export type DecisionInput = { hold: unknown; decision: unknown; reason: unknown; key: unknown };
 
-export function cleanDecision(input: DecisionInput): { hold: string; decision: "release" | "reject"; reason: string; key: string } | { error: string } {
+export function cleanDecision(input: DecisionInput): { hold: string; decision: "release" | "reject" | "finish" | "cancel"; reason: string; key: string } | { error: string } {
   const hold = String(input.hold ?? "");
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(hold)) return { error: WORDS.hold_not_found };
-  if (input.decision !== "release" && input.decision !== "reject") return { error: WORDS.bad_decision };
+  if (input.decision !== "release" && input.decision !== "reject" && input.decision !== "finish" && input.decision !== "cancel") return { error: WORDS.bad_decision };
   const reason = String(input.reason ?? "").trim();
   if (reason.length < 10 || reason.length > 300) return { error: WORDS.reason_required };
   const key = String(input.key ?? "");
@@ -37,14 +40,14 @@ export function cleanDecision(input: DecisionInput): { hold: string; decision: "
 export async function listHeldPayments(who: Owner): Promise<HeldPayment[]> {
   return withTenant(who.tenant, async (db) => {
     const out = await db.query(
-      `select h.id, h.subject_ref, h.amount_minor, h.currency, h.reason, h.state, h.created_at, s.name as supplier,
+      `select h.id, h.subject_ref, h.amount_minor, h.currency, h.reason, h.state, h.created_at, h.release_after, s.name as supplier,
               coalesce((select array_agg(t) from unnest(h.required_evidence_types) as t
                         where not exists (select 1 from core.evidence_objects e where e.tenant_id = h.tenant_id and e.subject_type = h.subject_type
                                           and e.subject_ref = h.subject_ref and e.evidence_type = t and e.state = 'ACCEPTED')), '{}') as missing
          from core.critical_holds h
          left join core.payments p on p.id::text = h.subject_ref and p.tenant_id = h.tenant_id
          left join core.suppliers s on s.id = p.supplier_id and s.tenant_id = h.tenant_id
-        where h.subject_type = 'payment' and h.state in ('ACTIVE', 'UNDER_REVIEW', 'OWNER_REVIEW_REQUIRED')
+        where h.subject_type = 'payment' and h.state in ('ACTIVE', 'UNDER_REVIEW', 'OWNER_REVIEW_REQUIRED', 'RELEASE_PENDING')
         order by h.created_at`,
       [],
     );
@@ -52,6 +55,7 @@ export async function listHeldPayments(who: Owner): Promise<HeldPayment[]> {
       id: String(row.id), payment: String(row.subject_ref), amountMinor: Number(row.amount_minor), currency: String(row.currency), reason: String(row.reason),
       state: String(row.state), createdAt: new Date(String(row.created_at)).toISOString(), supplier: row.supplier ? String(row.supplier) : null,
       missingEvidence: Array.isArray(row.missing) ? row.missing.map(String) : [],
+      releaseAfter: row.release_after ? new Date(String(row.release_after)).toISOString() : null,
     }));
   });
 }
@@ -61,10 +65,14 @@ export async function decideHeldPayment(who: Owner, input: DecisionInput): Promi
   const clean = cleanDecision(input);
   if ("error" in clean) return clean;
   try {
-    const step = await recordStepUp(who.tenant, who.owner, "totp");
+    const step = clean.decision === "cancel" ? null : await recordStepUp(who.tenant, who.owner, "totp");
     const state = await withTenant(who.tenant, async (db) => {
-      const out = await db.query("select core.release_hold($1::uuid,$2::uuid,$3::uuid,$4,$5,$6::uuid,$7,$8::boolean,$9) as result",
-        [who.tenant, clean.hold, who.owner, clean.decision, clean.reason, step, clean.key, false, "held-screen"]);
+      const out = clean.decision === "finish"
+        ? await db.query("select core.finish_release($1::uuid,$2::uuid,$3::uuid,$4,$5::uuid,$6,$7) as result", [who.tenant, clean.hold, who.owner, clean.reason, step, clean.key, "held-screen"])
+        : clean.decision === "cancel"
+          ? await db.query("select core.cancel_release($1::uuid,$2::uuid,$3::uuid,$4,$5) as result", [who.tenant, clean.hold, who.owner, clean.reason, "held-screen"])
+          : await db.query("select core.release_hold($1::uuid,$2::uuid,$3::uuid,$4,$5,$6::uuid,$7,$8::boolean,$9) as result",
+              [who.tenant, clean.hold, who.owner, clean.decision, clean.reason, step, clean.key, false, "held-screen"]);
       return String((out.rows[0].result as { state?: string }).state ?? "");
     });
     return { ok: true, state };

@@ -59,3 +59,31 @@ test("the list shows amount in kobo, the supplier and what is still missing", as
   assert.deepEqual(list[0].missingEvidence, ["independent_confirmation"]);
   assert.equal(list[0].supplier, "Okoro Supplies Ltd");
 });
+
+test("finishing a pending release uses a fresh proof; cancelling needs none; both are in the allowed decisions", async () => {
+  const seen: string[] = [];
+  const pool: Pool = {
+    async query() { return { rows: [{ id: T }] }; },
+    connect: async () => ({
+      async query(text: string) {
+        seen.push(text.trim().split(/[\s(]/)[1] ?? text.slice(0, 30));
+        if (text.includes("finish_release")) return { rows: [{ result: { state: "RELEASED_BY_OWNER" } }] };
+        if (text.includes("cancel_release")) return { rows: [{ result: { state: "ACTIVE" } }] };
+        return { rows: [{ id: T }] };
+      },
+      release() {},
+    }),
+  };
+  useCorePool(pool);
+  const done = await decideHeldPayment({ tenant: T, owner: T } as never, { ...good, decision: "finish" });
+  assert.deepEqual(done, { ok: true, state: "RELEASED_BY_OWNER" });
+  seen.length = 0;
+  const cancelled = await decideHeldPayment({ tenant: T, owner: T } as never, { ...good, decision: "cancel" });
+  assert.deepEqual(cancelled, { ok: true, state: "ACTIVE" });
+  assert.ok(seen.some((q) => q.includes("cancel_release")) && !seen.some((q) => q.includes("record_step_up")));
+});
+
+test("the new refusals are said in plain words", () => {
+  assert.match(sayWhy(new Error("cooling_off: this release can be completed after 2026-11-21")), /cooling-off/);
+  assert.match(sayWhy(new Error("second_owner_required: x")), /different owner/);
+});

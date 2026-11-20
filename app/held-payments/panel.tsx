@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-type Held = { id: string; payment: string; amountMinor: number; currency: string; reason: string; state: string; createdAt: string; supplier: string | null; missingEvidence: string[] };
+type Held = { id: string; payment: string; amountMinor: number; currency: string; reason: string; state: string; createdAt: string; supplier: string | null; missingEvidence: string[]; releaseAfter: string | null };
 
 const EVIDENCE_WORDS: Record<string, string> = { independent_confirmation: "an independent confirmation (for example a call-back to the supplier)" };
 
@@ -39,7 +39,7 @@ export default function Panel() {
     void load();
   }, [load]);
 
-  async function decide(hold: string, decision: "release" | "reject") {
+  async function decide(hold: string, decision: "release" | "reject" | "finish" | "cancel") {
     if (busy.current) return;
     busy.current = true;
     setSending(true);
@@ -59,7 +59,11 @@ export default function Panel() {
       setCode("");
       setReason("");
       setOpen(null);
-      setNotice(decision === "release" ? "Released. The payment can now go to approval." : "Rejected. The payment will not be made.");
+      setNotice(
+        decision === "reject" ? "Rejected. The payment will not be made."
+        : decision === "cancel" ? "The release was cancelled. Nothing was paid."
+        : data.state === "RELEASE_PENDING" ? "Release requested. Because the amount is very large, it can be completed after the waiting period, by a different owner if there is one."
+        : "Released. The payment can now go to approval.");
       await load();
     } catch {
       setNotice("The signal is slow. Nothing was changed. Try again.");
@@ -81,7 +85,20 @@ export default function Panel() {
           <div><b>{money(hold.amountMinor, hold.currency)}</b>{hold.supplier ? ` to ${hold.supplier}` : ""}</div>
           <div>{hold.reason}</div>
           {hold.missingEvidence.length > 0 ? <div>Still needed before release: {hold.missingEvidence.map((t) => EVIDENCE_WORDS[t] ?? t).join(", ")}.</div> : null}
-          {open === hold.id ? (
+          {hold.state === "RELEASE_PENDING" ? <div><b>Release requested. Waiting period until {hold.releaseAfter ? new Date(hold.releaseAfter).toLocaleString("en-NG") : "later"}.</b> If you did not ask for this, cancel it.</div> : null}
+          {open === hold.id && hold.state === "RELEASE_PENDING" ? (
+            <div>
+              <label>Why (10 to 300 characters)
+                <textarea style={field} rows={3} value={reason} onChange={(event) => setReason(event.target.value)} maxLength={300} />
+              </label>
+              <label>Your six numbers, typed now
+                <input style={field} inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(event) => setCode(event.target.value)} />
+              </label>
+              <button style={button} type="button" disabled={sending} onClick={() => void decide(hold.id, "finish")}>{sending ? "Working..." : "Complete the release"}</button>
+              <button style={button} type="button" disabled={sending} onClick={() => void decide(hold.id, "cancel")}>{sending ? "Working..." : "Cancel the release"}</button>
+              <button style={button} type="button" disabled={sending} onClick={() => setOpen(null)}>Close</button>
+            </div>
+          ) : open === hold.id ? (
             <div>
               <label>Why (10 to 300 characters)
                 <textarea style={field} rows={3} value={reason} onChange={(event) => setReason(event.target.value)} maxLength={300} />

@@ -11,6 +11,7 @@ const steps = [
   ["/stock", "7. Stock", "Put received goods on the shelf record, request, approve and hand out stock, count with evidence, correct differences."],
   ["/assets", "8. Assets", "Register an asset, hand it over (the receiver must accept), check it in person, write it off."],
   ["/fuel", "9. Fuel", "The holder confirms fuel received with the meter reading; owners see fuel nobody confirmed and heavy use."],
+  ["/trips", "10. Trips", "Plan, load and seal, accept the load by seal number, receive at the destination. Owners see overdue, short and broken-seal trips."],
 ] as const;
 
 export default function Procurement() {

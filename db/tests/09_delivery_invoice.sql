@@ -34,9 +34,9 @@ begin
   po2 := core.create_purchase_order(tn, proc, req2, s, q2, 290000000, 'only one supplier stocks this model locally', 'c');
   perform core.decide_purchase_order(tn, dir, po2, 'approve', 'approved against quotation', 'c');
 
-  -- delivery authorization: not by the order's creator; one delivery per order; only approved orders
+  -- delivery authorization: not by the order's creator; one open delivery per order; only approved orders
   d := core.authorize_delivery(tn, dir, po, 10, current_date + 5, 'Haulage Ltd', 'c');
-  perform t.expect_error(format('select core.authorize_delivery(%L,%L,%L,10,current_date+5,'''',null)', tn, dir, po), 'deliveries_order_id_key');
+  perform t.expect_error(format('select core.authorize_delivery(%L,%L,%L,10,current_date+5,'''',null)', tn, dir, po), 'delivery_in_progress');
   perform t.expect_error(format('select core.authorize_delivery(%L,%L,%L,10,current_date+5,'''',null)', tn, own, gen_random_uuid()), 'order_not_approved');
 
   -- nothing can be skipped: no count or receipt before the arrival is recorded

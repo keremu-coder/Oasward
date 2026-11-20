@@ -5,7 +5,7 @@ type Quotation = { id: string; supplierId: string; supplier: string; amountMinor
 type Ready = { id: string; description: string; amountMinor: number; quotations: Quotation[] };
 type Doc = { id: string; state: string; by: string; mine: boolean };
 type Delivery = { id: string; state: string; expectedQty: number; expectedOn: string; vehicle: string | null; verifiedQty: number | null; receivedQty: number | null; docs: Doc[] };
-type Order = { id: string; description: string; supplier: string; amountMinor: number; state: string; by: string; mine: boolean; reason: string | null; soleSource: string | null; delivery: Delivery | null };
+type Order = { id: string; description: string; supplier: string; amountMinor: number; state: string; by: string; mine: boolean; reason: string | null; soleSource: string | null; delivery: Delivery | null; orderedQty: number | null; postedQty: number };
 
 const ORDER: Record<string, string> = { PENDING_APPROVAL: "Waiting for approval", APPROVED: "Approved", REJECTED: "Rejected", RECEIVED: "Goods received", CLOSED: "Paid and closed", CANCELLED: "Cancelled" };
 const DELIVERY: Record<string, string> = { AUTHORIZED: "Delivery authorized, waiting at the gate", ARRIVED: "Arrived at the gate, waiting for the count", VERIFIED: "Count verified, waiting for the store", RECEIVED: "Received into the store" };
@@ -25,6 +25,7 @@ export default function Panel() {
   const [sole, setSole] = useState("");
   const [why, setWhy] = useState("");
   const [qty, setQty] = useState("");
+  const [orderQty, setOrderQty] = useState("");
   const [on, setOn] = useState("");
   const [carrier, setCarrier] = useState("");
   const [vehicle, setVehicle] = useState("");
@@ -138,13 +139,16 @@ export default function Panel() {
               ) : <button style={button} type="button" onClick={() => setOpen(o.id)}>Decide</button>
             ) : null}
 
-            {o.state === "APPROVED" && !d && can.includes("delivery.authorize") && !o.mine ? (
+            {o.orderedQty !== null ? <div>Whole order: {o.orderedQty} units. In stock so far: {o.postedQty}. Still to come: {Math.max(0, o.orderedQty - o.postedQty)}.</div> : null}
+
+            {o.state === "APPROVED" && (!d || d.state === "RECEIVED") && can.includes("delivery.authorize") && !o.mine ? (
               open === o.id ? (
-                <form onSubmit={(event) => { event.preventDefault(); void run(() => post({ action: "authorize", order: o.id, qty, expectedOn: on, carrier }), "Delivery authorized."); }}>
-                  <input style={field} placeholder="Units expected" inputMode="numeric" value={qty} onChange={(event) => setQty(event.target.value)} />
+                <form onSubmit={(event) => { event.preventDefault(); void run(() => post({ action: "authorize", order: o.id, qty, orderQty, expectedOn: on, carrier }), "Delivery authorized."); }}>
+                  <input style={field} placeholder={o.orderedQty === null ? "Units in this delivery" : "Units in this delivery (a part of what is still to come)"} inputMode="numeric" value={qty} onChange={(event) => setQty(event.target.value)} />
+                  {o.orderedQty === null ? <input style={field} placeholder="Units in the whole order (leave empty if all arrive together)" inputMode="numeric" value={orderQty} onChange={(event) => setOrderQty(event.target.value)} /> : null}
                   <label>Expected on<input style={field} type="date" min={today} value={on} onChange={(event) => setOn(event.target.value)} /></label>
                   <input style={field} placeholder="Carrier (optional)" value={carrier} onChange={(event) => setCarrier(event.target.value)} maxLength={80} />
-                  <button style={button} type="submit" disabled={sending}>{sending ? "Working..." : "Authorize delivery"}</button>
+                  <button style={button} type="submit" disabled={sending}>{sending ? "Working..." : o.orderedQty === null ? "Authorize delivery" : "Authorize the next delivery"}</button>
                 </form>
               ) : <button style={button} type="button" onClick={() => setOpen(o.id)}>Authorize delivery</button>
             ) : null}

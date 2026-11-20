@@ -45,8 +45,8 @@ export type InvoiceRow = {
 export async function overview(company: Owner, me: string): Promise<{ orders: OrderOption[]; invoices: InvoiceRow[] }> {
   return withTenant(company.tenant, async (db) => {
     const o = await db.query(
-      `select p.id, p.amount_minor, r.description, s.name, d.verified_qty from core.purchase_orders p join core.requisitions r on r.id = p.requisition_id
-         join core.suppliers s on s.id = p.supplier_id left join core.deliveries d on d.order_id = p.id where p.state = 'RECEIVED' order by p.created_at desc`, []);
+      `select p.id, p.amount_minor, r.description, s.name, (select sum(m.quantity) from core.inventory_movements m where m.order_id = p.id) as verified_qty from core.purchase_orders p join core.requisitions r on r.id = p.requisition_id
+         join core.suppliers s on s.id = p.supplier_id where p.state in ('APPROVED', 'RECEIVED') and exists (select 1 from core.inventory_movements m where m.order_id = p.id) order by p.created_at desc`, []);
     const i = await db.query(
       `select i.id, i.invoice_no, i.quantity, i.amount_minor, i.state, i.submitted_by, rq.description, s.name, m.reasons,
               y.id as pay_id, y.state as pay_state, y.hold_reasons, y.amount_minor as pay_amount, y.bank_reference, y.requested_by, y.approved_by, y.instructed_by

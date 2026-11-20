@@ -88,7 +88,7 @@ test("a partial delivery states the load and the whole order; a load cannot be b
   const log: string[] = [];
   useCorePool(fake(log));
   assert.ok("error" in (await authorizeDelivery(company, ME, { order: R, qty: "6", orderQty: "4", expectedOn: "2026-12-01", carrier: "" }, "2026-11-19")));
-  assert.deepEqual(log, []);
+  assert.equal(log.length, 0);
   await authorizeDelivery(company, ME, { order: R, qty: "4", orderQty: "10", expectedOn: "2026-12-01", carrier: "" }, "2026-11-19");
   const line = log.find((l) => l.startsWith("core.authorize_delivery"))!;
   assert.ok(line.includes("4,10") || (line.includes(",4,") && line.includes(",10,")));

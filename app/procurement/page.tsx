@@ -8,6 +8,7 @@ const steps = [
   ["/payables", "4. Invoices and payments", "Invoice, match, payment, approval, bank reference, confirmation, reconcile."],
   ["/held-payments", "5. Held payments (owner)", "Payments the protection rules stopped. Only the owner decides."],
   ["/supplier-watch", "6. Supplier watch (owner and auditors)", "Suppliers that deserve a second look: new or shared bank accounts, links, patterns in invoices and orders."],
+  ["/stock", "7. Stock", "Put received goods on the shelf record, request, approve and hand out stock, count with evidence, correct differences."],
 ] as const;
 
 export default function Procurement() {

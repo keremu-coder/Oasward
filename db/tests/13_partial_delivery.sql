@@ -14,7 +14,7 @@ end $$;
 
 do $$
 declare a jsonb := t.company('Golf'); tn uuid; own uuid; proc uuid; fin uuid; dir uuid; aud uuid; emp uuid; sto uuid; sysid uuid;
-  b uuid; s uuid; acct uuid; ev uuid; req uuid; q uuid; po uuid; d1 uuid; d2 uuid; d3 uuid; i1 uuid; i2 uuid; i3 uuid;
+  b uuid; s uuid; acct uuid; ev uuid; req uuid; q uuid; po uuid; d1 uuid; d2 uuid; d3 uuid; i1 uuid; i2 uuid; i3 uuid; itm uuid;
 begin
   tn := (a->>'tenant')::uuid; own := (a->>'owner')::uuid; proc := (a->>'procurement')::uuid; fin := (a->>'finance')::uuid; dir := (a->>'director')::uuid;
   aud := (a->>'auditor')::uuid; emp := (a->>'employee')::uuid; sto := (a->>'storekeeper')::uuid; sysid := (a->>'system')::uuid;
@@ -68,6 +68,11 @@ begin
   i3 := core.submit_invoice(tn, fin, po, 'INV-P3', 6, 348000000, 'NGN', '1012345678',
     core.submit_evidence(tn, fin, null, 'invoice', 'INV-P3', 'external_document', 'pdf', 's3://e/i3', sha256('i3'::bytea), now(), null, '', 'c'), 'c');
   perform t.eq(core.match_invoice(tn, aud, i3, 'c'), 'MATCHED', 'invoice for the second load matches');
+  -- goods received on a delivery go onto the shelf record once, at the verified quantity
+  itm := core.create_stock_item(tn, sto, 'Diesel generators', 'unit', 'c');
+  perform t.eq(core.stock_receipt_from_delivery(tn, sto, d1, itm, 'c'), 4, 'receipt posts the verified quantity');
+  perform t.expect_error(format('select core.stock_receipt_from_delivery(%L,%L,%L,%L,null)', tn, sto, d1, itm), 'already_in_stock');
+  perform t.eq(core.stock_balance(tn, itm), 4, 'shelf record shows the load');
   perform t.ok(core.verify_audit_chain(tn) is null, 'chain verifies');
 end $$;
 rollback;

@@ -22,7 +22,7 @@ export const POST = serial(async (request: Request) => {
   const result =
     body.action === "order" ? await createOrder(company, me, { requisition: body.requisition, supplier: body.supplier, quotation: body.quotation, naira: body.naira, soleReason: body.soleReason })
     : body.action === "decide" ? await decideOrder(company, me, body.id, body.decision, body.reason)
-    : body.action === "authorize" ? await authorizeDelivery(company, me, { order: body.order, qty: body.qty, expectedOn: body.expectedOn, carrier: body.carrier })
+    : body.action === "authorize" ? await authorizeDelivery(company, me, { order: body.order, qty: body.qty, orderQty: body.orderQty, expectedOn: body.expectedOn, carrier: body.carrier })
     : body.action === "gate" ? await gateEntry(company, me, body.delivery, body.vehicle)
     : body.action === "count" ? await verifyCount(company, me, body.delivery, body.qty)
     : body.action === "receive" ? await receive(company, me, body.delivery, body.qty, body.reason)

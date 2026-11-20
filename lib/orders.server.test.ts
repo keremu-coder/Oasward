@@ -83,3 +83,21 @@ test("the overview joins quotations, deliveries and count sheets", async () => {
   assert.equal(out.orders[0].delivery?.docs[0].by, "Amaka");
   assert.equal(out.orders[0].delivery?.verifiedQty, null);
 });
+
+test("a partial delivery states the load and the whole order; a load cannot be bigger than the order", async () => {
+  const log: string[] = [];
+  useCorePool(fake(log));
+  assert.ok("error" in (await authorizeDelivery(company, ME, { order: R, qty: "6", orderQty: "4", expectedOn: "2026-12-01", carrier: "" }, "2026-11-19")));
+  assert.deepEqual(log, []);
+  await authorizeDelivery(company, ME, { order: R, qty: "4", orderQty: "10", expectedOn: "2026-12-01", carrier: "" }, "2026-11-19");
+  const line = log.find((l) => l.startsWith("core.authorize_delivery"))!;
+  assert.ok(line.includes("4,10") || (line.includes(",4,") && line.includes(",10,")));
+  await authorizeDelivery(company, ME, { order: R, qty: "10", expectedOn: "2026-12-01", carrier: "" }, "2026-11-19");
+  const whole = log.filter((l) => l.startsWith("core.authorize_delivery"))[1];
+  assert.ok(whole.includes(",10,10,"));
+});
+
+test("the new refusals are said in plain words", () => {
+  assert.match(sayWhy(new Error("delivery_in_progress: x")), /open delivery/);
+  assert.match(sayWhy(new Error("delivery_exceeds_order: only 6 units")), /outstanding/);
+});

@@ -29,6 +29,10 @@ const WORDS: Record<string, string> = {
   order_not_approved: "Only an approved order can be delivered.",
   order_not_found: "That order was not found.",
   delivery_out_of_order: "That step comes at a different point. Check where the delivery is.",
+  delivery_in_progress: "Finish the open delivery before authorizing another one.",
+  delivery_exceeds_order: "That is more units than are still outstanding on this order.",
+  delivery_quantity_invalid: "A delivery cannot be larger than the whole order.",
+  order_quantity_differs: "The whole-order quantity must match what was stated for the first delivery.",
   delivery_not_found: "That delivery was not found.",
   vehicle_required: "Write the vehicle number or waybill.",
   independent_evidence_required: "The count needs accepted evidence from someone else first (upload it, then a different person checks it).",
@@ -43,7 +47,7 @@ export type Quotation = { id: string; supplierId: string; supplier: string; amou
 export type Ready = { id: string; description: string; amountMinor: number; quotations: Quotation[] };
 export type DeliveryDoc = { id: string; state: string; by: string; mine: boolean };
 export type Delivery = { id: string; state: string; expectedQty: number; expectedOn: string; vehicle: string | null; verifiedQty: number | null; receivedQty: number | null; docs: DeliveryDoc[] };
-export type Order = { id: string; description: string; supplier: string; amountMinor: number; state: string; by: string; mine: boolean; reason: string | null; soleSource: string | null; delivery: Delivery | null };
+export type Order = { id: string; description: string; supplier: string; amountMinor: number; state: string; by: string; mine: boolean; reason: string | null; soleSource: string | null; delivery: Delivery | null; orderedQty: number | null; postedQty: number };
 
 export async function overview(company: Owner, me: string): Promise<{ ready: Ready[]; orders: Order[] }> {
   return withTenant(company.tenant, async (db) => {
@@ -53,9 +57,10 @@ export async function overview(company: Owner, me: string): Promise<{ ready: Rea
         where r.state = 'APPROVED' and not exists (select 1 from core.purchase_orders p where p.requisition_id = r.id) order by r.created_at`, []);
     const q = await db.query("select q.id, q.requisition_id, q.supplier_id, q.amount_minor, q.valid_until, s.name from core.quotations q join core.suppliers s on s.id = q.supplier_id order by q.created_at", []);
     const o = await db.query(
-      `select p.id, p.state, p.amount_minor, p.created_by, p.decision_reason, p.sole_source_reason, r.description, s.name as supplier, i.display_name
+      `select p.id, p.state, p.amount_minor, p.created_by, p.decision_reason, p.sole_source_reason, p.ordered_qty,
+              (select coalesce(sum(m.quantity), 0) from core.inventory_movements m where m.order_id = p.id) as posted, r.description, s.name as supplier, i.display_name
          from core.purchase_orders p join core.requisitions r on r.id = p.requisition_id join core.suppliers s on s.id = p.supplier_id join core.identities i on i.id = p.created_by order by p.created_at desc`, []);
-    const d = await db.query("select id, order_id, state, expected_qty, expected_on, gate_vehicle, verified_qty, received_qty from core.deliveries", []);
+    const d = await db.query("select id, order_id, state, expected_qty, expected_on, gate_vehicle, verified_qty, received_qty from core.deliveries order by created_at", []);
     const e = await db.query(
       `select e.id, e.subject_ref, e.state, e.submitted_by, i.display_name from core.evidence_objects e join core.identities i on i.id = e.submitted_by
         where e.subject_type = 'delivery' and e.evidence_type = 'physical_measurement' order by e.event_at`, []);
@@ -65,10 +70,12 @@ export async function overview(company: Owner, me: string): Promise<{ ready: Rea
         quotations: q.rows.filter((y) => String(y.requisition_id) === String(x.id)).map((y) => ({ id: String(y.id), supplierId: String(y.supplier_id), supplier: String(y.name), amountMinor: Number(y.amount_minor), validUntil: day(y.valid_until) })),
       })),
       orders: o.rows.map((x) => {
-        const del = d.rows.find((y) => String(y.order_id) === String(x.id));
+        const mine_ = d.rows.filter((y) => String(y.order_id) === String(x.id));
+        const del = mine_.find((y) => String(y.state) !== "RECEIVED") ?? mine_[mine_.length - 1];
         return {
           id: String(x.id), description: String(x.description), supplier: String(x.supplier), amountMinor: Number(x.amount_minor), state: String(x.state), by: String(x.display_name),
           mine: String(x.created_by) === me, reason: x.decision_reason ? String(x.decision_reason) : null, soleSource: x.sole_source_reason ? String(x.sole_source_reason) : null,
+          orderedQty: x.ordered_qty === null || x.ordered_qty === undefined ? null : Number(x.ordered_qty), postedQty: Number(x.posted ?? 0),
           delivery: del ? {
             id: String(del.id), state: String(del.state), expectedQty: Number(del.expected_qty), expectedOn: day(del.expected_on), vehicle: del.gate_vehicle ? String(del.gate_vehicle) : null,
             verifiedQty: del.verified_qty === null || del.verified_qty === undefined ? null : Number(del.verified_qty), receivedQty: del.received_qty === null || del.received_qty === undefined ? null : Number(del.received_qty),
@@ -109,12 +116,14 @@ export async function decideOrder(company: Owner, me: string, id: unknown, decis
   return call(company, "select core.decide_purchase_order($1::uuid,$2::uuid,$3::uuid,$4,$5,$6) as id", [company.tenant, me, String(id), decision, why, "orders-screen"]);
 }
 
-export async function authorizeDelivery(company: Owner, me: string, input: { order: unknown; qty: unknown; expectedOn: unknown; carrier: unknown }, today = new Date().toISOString().slice(0, 10)): Promise<Done> {
+export async function authorizeDelivery(company: Owner, me: string, input: { order: unknown; qty: unknown; orderQty?: unknown; expectedOn: unknown; carrier: unknown }, today = new Date().toISOString().slice(0, 10)): Promise<Done> {
   if (!UUID.test(String(input.order))) return { error: WORDS.order_not_found };
   const qty = Number(input.qty);
   if (!Number.isInteger(qty) || qty < 1 || qty > 1_000_000) return { error: "Write how many units are expected, as a whole number." };
   if (!DAY.test(String(input.expectedOn)) || String(input.expectedOn) < today) return { error: "Choose the expected delivery date, not in the past." };
-  return call(company, "select core.authorize_delivery($1::uuid,$2::uuid,$3::uuid,$4::int,$5::date,$6,$7) as id", [company.tenant, me, String(input.order), qty, String(input.expectedOn), text(input.carrier, 80), "orders-screen"]);
+  const orderQty = input.orderQty === undefined || input.orderQty === null || input.orderQty === "" ? qty : Number(input.orderQty);
+  if (!Number.isInteger(orderQty) || orderQty < qty || orderQty > 1_000_000) return { error: "The units in the whole order cannot be fewer than the units in this delivery." };
+  return call(company, "select core.authorize_delivery($1::uuid,$2::uuid,$3::uuid,$4::int,$5::int,$6::date,$7,$8) as id", [company.tenant, me, String(input.order), qty, orderQty, String(input.expectedOn), text(input.carrier, 80), "orders-screen"]);
 }
 
 export async function gateEntry(company: Owner, me: string, delivery: unknown, vehicle: unknown): Promise<Done> {

@@ -17,7 +17,6 @@ const WORDS: Record<string, string> = {
   currency_not_supported: "Only naira invoices can be used.",
   amount_invalid: "Write the cost of this asset in naira.",
   over_invoice: "The assets from this invoice would cost more than the invoice.",
-  separation_of_duties: "The person who submitted the invoice cannot register the asset.",
   asset_not_found: "That asset was not found.",
   asset_not_in_use: "That asset is not in use any more.",
   not_custodian: "Only the person holding the asset can hand it over.",

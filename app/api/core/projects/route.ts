@@ -1,4 +1,4 @@
-import { chargePayment, chargePayroll, close, decide, decideChange, overview, propose, requestChange } from "@/lib/projects.server";
+import { chargePayment, chargePayroll, close, decide, decideChange, overview, propose, requestChange, chargeStock } from "@/lib/projects.server";
 import { seatCore } from "@/lib/seatcore.server";
 import { serial } from "@/lib/store";
 
@@ -25,6 +25,7 @@ export const POST = serial(async (request: Request) => {
     : body.action === "change" ? await requestChange(company, me, body.project, body.naira, body.reason)
     : body.action === "changedecide" ? await decideChange(company, me, body.id, body.decision, body.reason)
     : body.action === "payment" ? await chargePayment(company, me, body.project, body.payment)
+    : body.action === "stock" ? await chargeStock(company, me, body.project, body.issue)
     : body.action === "payroll" ? await chargePayroll(company, me, body.project, body.run, body.naira)
     : body.action === "close" ? await close(company, me, body.project)
     : { error: "Choose what to do." };

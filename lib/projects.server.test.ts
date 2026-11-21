@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { useCorePool, type Pool } from "./core.server";
-import { chargePayment, chargePayroll, close, decide, decideChange, overview, propose, requestChange, sayWhy } from "./projects.server";
+import { chargePayment, chargePayroll, close, decide, decideChange, overview, propose, requestChange, chargeStock, sayWhy } from "./projects.server";
 
 const T = "11111111-1111-4111-8111-111111111111";
 const ME = "22222222-2222-4222-8222-222222222222";
@@ -78,4 +78,14 @@ test("refusals are plain sentences with no database text", async () => {
   const out = await chargePayment(company, ME, P, Y);
   assert.ok("error" in out && out.error === "That would take the project above its budget. Ask for a budget increase first.");
   assert.equal(sayWhy(new Error("boom secret detail")), "That did not work. Nothing was changed.");
+});
+
+test("charging stock checks input, then calls the function with the person's identity", async () => {
+  const log: string[] = [];
+  useCorePool(fake(log));
+  assert.ok("error" in (await chargeStock(company, ME, "x", P)));
+  assert.ok("error" in (await chargeStock(company, ME, P, "x")));
+  assert.equal(log.length, 0);
+  assert.ok("ok" in (await chargeStock(company, ME, P, P)));
+  assert.ok(log.some((x) => x.startsWith("core.charge_issue") && x.includes(ME)));
 });

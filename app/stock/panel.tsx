@@ -1,7 +1,9 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-type Item = { id: string; name: string; unit: string; balance: number };
+type Item = { id: string; name: string; unit: string; balance: number; unitCostMinor: number | null };
+type ToValue = { delivery: string; item: string; quantity: number; ready: boolean; mine: boolean };
+const naira = (minor: number) => `₦${(minor / 100).toLocaleString("en-NG", { minimumFractionDigits: 2 })}`;
 type Doc = { id: string; state: string; by: string; mine: boolean };
 type Issue = { id: string; item: string; quantity: number; purpose: string; state: string; by: string; mine: boolean; approvedByMe: boolean; project: string | null };
 type ActiveProject = { id: string; code: string; name: string };
@@ -30,6 +32,7 @@ export default function Panel() {
   const [why, setWhy] = useState("");
   const [pick, setPick] = useState("");
   const [projects, setProjects] = useState<ActiveProject[]>([]);
+  const [toValue, setToValue] = useState<ToValue[]>([]);
 
   const load = useCallback(async () => {
     try {
@@ -40,7 +43,7 @@ export default function Panel() {
         setItems([]);
         return;
       }
-      setItems(data.items); setIssues(data.issues); setCounts(data.counts); setReceivable(data.receivable); setDocs(data.docs); setProjects(data.projects ?? []); setCan(data.permissions);
+      setItems(data.items); setIssues(data.issues); setCounts(data.counts); setReceivable(data.receivable); setDocs(data.docs); setProjects(data.projects ?? []); setToValue(data.toValue ?? []); setCan(data.permissions);
     } catch {
       setNotice("The signal is slow. Try again.");
     }
@@ -110,6 +113,20 @@ export default function Panel() {
         </div>
       ) : null}
 
+      {toValue.length > 0 && can.includes("stock.value") ? (
+        <div>
+          <h2 style={{ fontSize: 18 }}>Goods waiting for a cost</h2>
+          {toValue.map((v) => (
+            <div key={v.delivery} style={card}>
+              <b>{v.quantity} of {v.item}</b>
+              <div>{v.ready ? "Its invoice has matched, so it can be valued." : "Waiting for its invoice to match."}</div>
+              {v.ready && !v.mine ? <button style={button} type="button" disabled={sending} onClick={() => void run(() => post({ action: "value", delivery: v.delivery }), "Cost recorded.")}>Put the invoice cost on these goods</button> : null}
+              {v.ready && v.mine ? <div>You put these on the shelf record, so someone else must value them.</div> : null}
+            </div>
+          ))}
+        </div>
+      ) : null}
+
       <h2 style={{ fontSize: 18 }}>Items</h2>
       {items === null ? <p>Loading...</p> : items.length === 0 ? <p>None yet.</p> : items.map((i) => {
         const list = docs[i.id] ?? [];
@@ -117,7 +134,7 @@ export default function Panel() {
         return (
           <div key={i.id} style={card}>
             <b>{i.name}</b>
-            <div>{i.balance} {i.unit} in stock.</div>
+            <div>{i.balance} {i.unit} in stock{i.unitCostMinor === null ? ". No cost yet." : `, average cost ${naira(i.unitCostMinor)} each.`}</div>
 
             {can.includes("stock.request") ? (
               open === "req:" + i.id ? (

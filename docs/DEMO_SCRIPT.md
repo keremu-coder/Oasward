@@ -48,7 +48,8 @@ There is no director or ordinary-employee chair on the door. Everything a direct
 2. Chinedu: request 10 bags out of stock and say what for. Name the project (see Projects) while the request waits.
 3. Amaka: approve the request (not Chinedu, who asked).
 4. Site Two: hand the stock out (not Chinedu or Amaka).
-5. Ibrahim: record a count that is lower than the books. It needs a document, a different person to decide, and a written reason. Try handing out more than is in stock: refused.
+5. Amaka (not Tunde, who posted the goods, and not whoever submitted the invoice): once the invoice from Part 1 has matched, put its cost on the goods ("Goods waiting for a cost"). Then on /projects a different person (the owner) charges the handed-out stock to the project at the average cost. A payment whose goods went to stock cannot also be charged to the project: that would count the cost twice.
+6. Ibrahim: record a count that is lower than the books. It needs a document, a different person to decide, and a written reason. Try handing out more than is in stock: refused.
 
 ## Assets (/assets)
 1. Tunde or Site Two (not Amaka, who submitted the invoice): register an asset from the matched invoice, cost within what is left on the invoice. Try more than the invoice: refused.

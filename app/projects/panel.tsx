@@ -5,6 +5,7 @@ type Project = { id: string; code: string; name: string; budgetMinor: number; sp
 type Payment = { id: string; amountMinor: number; supplier: string; state: string; by: string; mine: boolean };
 type Run = { id: string; month: string; leftMinor: number; mine: boolean };
 type Person = { id: string; name: string; role: string };
+type StockCharge = { issue: string; project: string; item: string; quantity: number; unitCostMinor: number | null; mine: boolean };
 type Flag = { kind: string; project: string | null; detail: string };
 
 const STATE: Record<string, string> = { PROPOSED: "Waiting for budget approval", ACTIVE: "Active", REJECTED: "Rejected", CLOSED: "Closed" };
@@ -17,6 +18,7 @@ export default function Panel() {
   const [runs, setRuns] = useState<Run[]>([]);
   const [people, setPeople] = useState<Person[]>([]);
   const [flags, setFlags] = useState<Flag[]>([]);
+  const [stock, setStock] = useState<StockCharge[]>([]);
   const [can, setCan] = useState<string[]>([]);
   const [notice, setNotice] = useState("");
   const [sending, setSending] = useState(false);
@@ -39,7 +41,7 @@ export default function Panel() {
         setProjects([]);
         return;
       }
-      setProjects(data.projects); setPayments(data.payments); setRuns(data.runs); setPeople(data.people); setFlags(data.flags); setCan(data.permissions);
+      setProjects(data.projects); setPayments(data.payments); setRuns(data.runs); setPeople(data.people); setFlags(data.flags); setStock(data.stock ?? []); setCan(data.permissions);
     } catch {
       setNotice("The signal is slow. Try again.");
     }
@@ -143,6 +145,12 @@ export default function Panel() {
                   </div>
                 ) : <button style={button} type="button" onClick={() => setOpen("pay:" + p.id)}>Charge a confirmed payment</button>
               ) : null}
+              {stock.filter((z) => z.project === p.id).map((z) => (
+                <div key={z.issue} style={{ marginTop: 8 }}>
+                  <div>{z.quantity} of {z.item} handed out for this project{z.unitCostMinor === null ? ". No cost yet, so it cannot be charged." : `, about ${naira(z.unitCostMinor * z.quantity)} at the average cost.`}{z.mine ? " (you asked for it or handed it out)" : ""}</div>
+                  {z.unitCostMinor !== null && !z.mine ? <button style={button} type="button" disabled={sending} onClick={() => void run({ action: "stock", project: p.id, issue: z.issue }, "Stock charged to the project.")}>Charge this stock to the project</button> : null}
+                </div>
+              ))}
               {runs.length > 0 ? (
                 open === "prl:" + p.id ? (
                   <div>

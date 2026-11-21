@@ -12,6 +12,7 @@ const RULE: Record<string, string> = {
   declared_link_paid: "Supplier with a declared staff link was paid",
   paid_to_new_account: "Large payment to a newly verified account",
   count_came_up_short: "Stock count came up short",
+  asset_without_invoice: "Large asset registered with no invoice",
 };
 const OUTCOME: Record<string, string> = { confirmed: "Confirmed", explained: "Explained", no_action: "No action needed" };
 

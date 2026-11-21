@@ -1,4 +1,4 @@
-import { decideDisposal, offerHandover, overview, registerAsset, requestDisposal, respondHandover, verify } from "@/lib/assets.server";
+import { decideDisposal, offerHandover, overview, registerAsset, registerFromInvoice, requestDisposal, respondHandover, verify } from "@/lib/assets.server";
 import { seatCore } from "@/lib/seatcore.server";
 import { serial } from "@/lib/store";
 
@@ -20,7 +20,8 @@ export const POST = serial(async (request: Request) => {
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body) return Response.json({ error: "That did not arrive. Try again." }, { status: 400 });
   const result =
-    body.action === "register" ? await registerAsset(company, me, { tag: body.tag, description: body.description, category: body.category, naira: body.naira, location: body.location, custodian: body.custodian })
+    body.action === "register_invoice" ? await registerFromInvoice(company, me, { invoice: body.invoice, tag: body.tag, description: body.description, category: body.category, naira: body.naira, location: body.location, custodian: body.custodian })
+    : body.action === "register" ? await registerAsset(company, me, { tag: body.tag, description: body.description, category: body.category, naira: body.naira, location: body.location, custodian: body.custodian })
     : body.action === "offer" ? await offerHandover(company, me, body.asset, body.to)
     : body.action === "respond" ? await respondHandover(company, me, body.id, body.accept)
     : body.action === "verify" ? await verify(company, me, body.asset, body.location)

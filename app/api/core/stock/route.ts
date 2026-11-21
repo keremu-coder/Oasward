@@ -1,6 +1,6 @@
 import { seatCore } from "@/lib/seatcore.server";
 import { serial } from "@/lib/store";
-import { createItem, decideAdjustment, decideIssue, issue, overview, receiveDelivery, recordCount, requestIssue } from "@/lib/stock.server";
+import { createItem, decideAdjustment, decideIssue, issue, overview, receiveDelivery, recordCount, requestIssue, tagProject } from "@/lib/stock.server";
 
 // Any signed-in seat. Stock control. The database decides who may do what and that each step is a different person.
 export async function GET(request: Request) {
@@ -25,6 +25,7 @@ export const POST = serial(async (request: Request) => {
     : body.action === "request" ? await requestIssue(company, me, body.item, body.qty, body.purpose)
     : body.action === "decide" ? await decideIssue(company, me, body.id, body.decision, body.reason)
     : body.action === "issue" ? await issue(company, me, body.id)
+    : body.action === "project" ? await tagProject(company, me, body.id, body.project)
     : body.action === "count" ? await recordCount(company, me, body.item, body.qty)
     : body.action === "adjust" ? await decideAdjustment(company, me, body.id, body.decision, body.reason)
     : { error: "Choose what to do." };

@@ -11,6 +11,10 @@ const WORDS: Record<string, string> = {
   permission_denied: "Your seat cannot do this step.",
   separation_of_duties: "A different person must do this step.",
   item_not_found: "That item was not found.",
+  not_your_request: "Only the person who asked for the stock can name its project.",
+  already_tagged: "This request already names a project.",
+  project_not_found: "That project was not found.",
+  project_not_active: "That project is not active.",
   delivery_not_received: "Only goods already received into the store can be put on the shelf record.",
   already_in_stock: "This delivery is already on the shelf record.",
   quantity_invalid: "Write the quantity as a whole number above zero.",
@@ -30,17 +34,19 @@ export const sayWhy = (error: unknown) => WORDS[plainCause(error)] ?? "That did 
 
 export type Item = { id: string; name: string; unit: string; balance: number };
 export type Doc = { id: string; state: string; by: string; mine: boolean };
-export type Issue = { id: string; item: string; quantity: number; purpose: string; state: string; by: string; mine: boolean; approvedByMe: boolean };
+export type Issue = { id: string; item: string; quantity: number; purpose: string; state: string; by: string; mine: boolean; approvedByMe: boolean; project: string | null };
+export type ActiveProject = { id: string; code: string; name: string };
 export type Count = { id: string; item: string; itemId: string; counted: number; system: number; state: string; by: string; mine: boolean; reason: string | null; evidenceByMe: boolean };
 export type Receivable = { delivery: string; description: string; quantity: number };
 
-export async function overview(company: Owner, me: string): Promise<{ items: Item[]; issues: Issue[]; counts: Count[]; receivable: Receivable[]; docs: Record<string, Doc[]> }> {
+export async function overview(company: Owner, me: string): Promise<{ items: Item[]; issues: Issue[]; counts: Count[]; receivable: Receivable[]; docs: Record<string, Doc[]>; projects: ActiveProject[] }> {
   return withTenant(company.tenant, async (db) => {
     const items = await db.query(
       `select i.id, i.name, i.unit, coalesce((select sum(m.quantity) from core.stock_moves m where m.item_id = i.id), 0) as balance from core.stock_items i order by lower(i.name)`, []);
     const issues = await db.query(
-      `select s.id, s.quantity, s.purpose, s.state, s.requested_by, s.approved_by, i.name, p.display_name
-         from core.stock_issues s join core.stock_items i on i.id = s.item_id join core.identities p on p.id = s.requested_by order by s.created_at desc limit 50`, []);
+      `select s.id, s.quantity, s.purpose, s.state, s.requested_by, s.approved_by, i.name, p.display_name, pr.code as project_code
+         from core.stock_issues s join core.stock_items i on i.id = s.item_id join core.identities p on p.id = s.requested_by left join core.projects pr on pr.id = s.project_id order by s.created_at desc limit 50`, []);
+    const act = await db.query(`select id, code, name from core.projects where state = 'ACTIVE' order by lower(code)`, []);
     const counts = await db.query(
       `select c.id, c.item_id, c.counted_qty, c.system_qty, c.state, c.counted_by, c.decision_reason, e.submitted_by as evidence_by, i.name, p.display_name
          from core.stock_counts c join core.stock_items i on i.id = c.item_id join core.identities p on p.id = c.counted_by join core.evidence_objects e on e.id = c.evidence_id order by c.created_at desc limit 50`, []);
@@ -54,7 +60,8 @@ export async function overview(company: Owner, me: string): Promise<{ items: Ite
     for (const x of ev.rows) (docs[String(x.subject_ref)] ??= []).push({ id: String(x.id), state: String(x.state), by: String(x.display_name), mine: String(x.submitted_by) === me });
     return {
       items: items.rows.map((x) => ({ id: String(x.id), name: String(x.name), unit: String(x.unit), balance: Number(x.balance) })),
-      issues: issues.rows.map((x) => ({ id: String(x.id), item: String(x.name), quantity: Number(x.quantity), purpose: String(x.purpose), state: String(x.state), by: String(x.display_name), mine: String(x.requested_by) === me, approvedByMe: String(x.approved_by ?? "") === me })),
+      issues: issues.rows.map((x) => ({ id: String(x.id), item: String(x.name), quantity: Number(x.quantity), purpose: String(x.purpose), state: String(x.state), by: String(x.display_name), mine: String(x.requested_by) === me, approvedByMe: String(x.approved_by ?? "") === me, project: x.project_code ? String(x.project_code) : null })),
+      projects: act.rows.map((x) => ({ id: String(x.id), code: String(x.code), name: String(x.name) })),
       counts: counts.rows.map((x) => ({ id: String(x.id), item: String(x.name), itemId: String(x.item_id), counted: Number(x.counted_qty), system: Number(x.system_qty), state: String(x.state), by: String(x.display_name), mine: String(x.counted_by) === me, reason: x.decision_reason ? String(x.decision_reason) : null, evidenceByMe: String(x.evidence_by) === me })),
       receivable: rec.rows.map((x) => ({ delivery: String(x.delivery_id), description: String(x.description), quantity: Number(x.quantity) })),
       docs,
@@ -137,4 +144,10 @@ export async function decideAdjustment(company: Owner, me: string, id: unknown, 
   const why = text(reason, 300);
   if (why.length < 10) return { error: "Say why, in at least 10 characters." };
   return call(company, "select core.decide_count_adjustment($1::uuid,$2::uuid,$3::uuid,$4,$5,$6) as id", [company.tenant, me, String(id), decision, why, "stock-screen"]);
+}
+
+export async function tagProject(company: Owner, me: string, issue: unknown, project: unknown): Promise<Done> {
+  if (!UUID.test(String(issue))) return { error: WORDS.issue_not_found };
+  if (!UUID.test(String(project))) return { error: WORDS.project_not_found };
+  return call(company, "select core.tag_issue_project($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5)", [company.tenant, me, String(issue), String(project), "stock-screen"]);
 }

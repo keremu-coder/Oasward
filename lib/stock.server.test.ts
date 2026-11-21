@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { useCorePool, type Pool } from "./core.server";
-import { createItem, decideAdjustment, decideIssue, issue, overview, receiveDelivery, recordCount, requestIssue, sayWhy } from "./stock.server";
+import { createItem, decideAdjustment, decideIssue, issue, overview, receiveDelivery, recordCount, requestIssue, tagProject, sayWhy } from "./stock.server";
 
 const T = "11111111-1111-4111-8111-111111111111";
 const ME = "22222222-2222-4222-8222-222222222222";
@@ -81,4 +81,14 @@ test("refusals are plain sentences with no database text", async () => {
   const out = await issue(company, ME, D);
   assert.ok("error" in out && out.error === "There is not enough in stock for that.");
   assert.equal(sayWhy(new Error("boom secret detail")), "That did not work. Nothing was changed.");
+});
+
+test("naming a project checks input, then calls the function with the person's identity", async () => {
+  const log: string[] = [];
+  useCorePool(fake(log));
+  assert.ok("error" in (await tagProject(company, ME, "x", ME)));
+  assert.ok("error" in (await tagProject(company, ME, ME, "x")));
+  assert.equal(log.length, 0);
+  assert.ok("ok" in (await tagProject(company, ME, ME, ME)));
+  assert.ok(log.some((x) => x.startsWith("core.tag_issue_project") && x.includes(ME)));
 });

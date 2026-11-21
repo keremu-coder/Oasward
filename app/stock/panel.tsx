@@ -3,7 +3,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 type Item = { id: string; name: string; unit: string; balance: number };
 type Doc = { id: string; state: string; by: string; mine: boolean };
-type Issue = { id: string; item: string; quantity: number; purpose: string; state: string; by: string; mine: boolean; approvedByMe: boolean };
+type Issue = { id: string; item: string; quantity: number; purpose: string; state: string; by: string; mine: boolean; approvedByMe: boolean; project: string | null };
+type ActiveProject = { id: string; code: string; name: string };
 type Count = { id: string; item: string; itemId: string; counted: number; system: number; state: string; by: string; mine: boolean; reason: string | null; evidenceByMe: boolean };
 type Receivable = { delivery: string; description: string; quantity: number };
 
@@ -28,6 +29,7 @@ export default function Panel() {
   const [purpose, setPurpose] = useState("");
   const [why, setWhy] = useState("");
   const [pick, setPick] = useState("");
+  const [projects, setProjects] = useState<ActiveProject[]>([]);
 
   const load = useCallback(async () => {
     try {
@@ -38,7 +40,7 @@ export default function Panel() {
         setItems([]);
         return;
       }
-      setItems(data.items); setIssues(data.issues); setCounts(data.counts); setReceivable(data.receivable); setDocs(data.docs); setCan(data.permissions);
+      setItems(data.items); setIssues(data.issues); setCounts(data.counts); setReceivable(data.receivable); setDocs(data.docs); setProjects(data.projects ?? []); setCan(data.permissions);
     } catch {
       setNotice("The signal is slow. Try again.");
     }
@@ -172,6 +174,17 @@ export default function Panel() {
         <div key={s.id} style={card}>
           <b>{s.quantity} of {s.item}</b>
           <div>For: {s.purpose}. Asked by {s.mine ? "you" : s.by}.</div>
+          {s.project ? <div>Project: {s.project}</div> : null}
+          {s.state === "REQUESTED" && s.mine && !s.project && projects.length > 0 && can.includes("stock.request") ? (
+            open === "prj:" + s.id ? (
+              <div>
+                <select style={field} value={pick || projects[0].id} onChange={(event) => setPick(event.target.value)}>
+                  {projects.map((q) => <option key={q.id} value={q.id}>{q.code}: {q.name}</option>)}
+                </select>
+                <button style={button} type="button" disabled={sending} onClick={() => void run(() => post({ action: "project", id: s.id, project: pick || projects[0].id }), "Project named. It cannot be changed.")}>Name this project</button>
+              </div>
+            ) : <button style={button} type="button" onClick={() => setOpen("prj:" + s.id)}>Name the project it is for</button>
+          ) : null}
           <div>{ISSUE[s.state] ?? s.state}</div>
           {s.state === "REQUESTED" && can.includes("stock.approve") && !s.mine ? (
             open === "dec:" + s.id ? (

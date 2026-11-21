@@ -12,6 +12,12 @@ const WORDS: Record<string, string> = {
   permission_denied: "Your seat cannot do this step.",
   separation_of_duties: "A different person must do this step.",
   custodian_invalid: "Choose an active person in this company.",
+  invoice_not_found: "That invoice was not found.",
+  invoice_not_matched: "Only an invoice that matched its order and delivery can be used.",
+  currency_not_supported: "Only naira invoices can be used.",
+  amount_invalid: "Write the cost of this asset in naira.",
+  over_invoice: "The assets from this invoice would cost more than the invoice.",
+  separation_of_duties: "The person who submitted the invoice cannot register the asset.",
   asset_not_found: "That asset was not found.",
   asset_not_in_use: "That asset is not in use any more.",
   not_custodian: "Only the person holding the asset can hand it over.",
@@ -35,7 +41,9 @@ export type Doc = { id: string; state: string; by: string; mine: boolean };
 export type Asset = { id: string; tag: string; description: string; category: string; costMinor: number; location: string; custodian: string; mine: boolean; state: string; verifiedAt: string | null; offeredTo: string | null; offerId: string | null; offerToMe: boolean; disposalId: string | null; disposalMine: boolean; disposalReason: string | null; docs: Doc[] };
 export type Person = { id: string; name: string; role: string };
 
-export async function overview(company: Owner, me: string): Promise<{ assets: Asset[]; people: Person[] }> {
+export type InvoiceLeft = { id: string; no: string; supplier: string; leftMinor: number; mine: boolean };
+
+export async function overview(company: Owner, me: string): Promise<{ assets: Asset[]; people: Person[]; invoices: InvoiceLeft[] }> {
   return withTenant(company.tenant, async (db) => {
     const a = await db.query(
       `select a.id, a.tag, a.description, a.category, a.cost_minor, a.location, a.custodian, a.state, a.last_verified_at, i.display_name
@@ -47,7 +55,11 @@ export async function overview(company: Owner, me: string): Promise<{ assets: As
       `select e.id, e.subject_ref, e.state, e.submitted_by, p.display_name from core.evidence_objects e join core.identities p on p.id = e.submitted_by
         where e.subject_type = 'asset' and e.evidence_type in ('physical_measurement', 'inspection') order by e.event_at`, []);
     const m = await db.query(`select i.id, i.display_name, m.role from core.memberships m join core.identities i on i.id = m.identity_id where m.status = 'active' and m.role <> 'system' order by i.display_name`, []);
+    const v = await db.query(
+      `select v.id, v.invoice_no, v.submitted_by, s.name, v.amount_minor - coalesce((select sum(x.cost_minor) from core.assets x where x.invoice_id = v.id), 0) as left_minor
+         from core.invoices v join core.suppliers s on s.id = v.supplier_id where v.state = 'MATCHED' and v.currency = 'NGN' order by v.created_at desc limit 40`, []);
     return {
+      invoices: v.rows.filter((x) => Number(x.left_minor) > 0).map((x) => ({ id: String(x.id), no: String(x.invoice_no), supplier: String(x.name), leftMinor: Number(x.left_minor), mine: String(x.submitted_by) === me })),
       assets: a.rows.map((x) => {
         const offer = h.rows.find((y) => String(y.asset_id) === String(x.id));
         const disposal = d.rows.find((y) => String(y.asset_id) === String(x.id));
@@ -140,4 +152,18 @@ export async function decideDisposal(company: Owner, me: string, id: unknown, de
   const why = text(reason, 300);
   if (why.length < 10) return { error: WORDS.reason_required };
   return call(company, "select core.decide_disposal($1::uuid,$2::uuid,$3::uuid,$4,$5,$6) as id", [company.tenant, me, String(id), decision, why, "assets-screen"]);
+}
+
+export async function registerFromInvoice(company: Owner, me: string, input: { invoice: unknown; tag: unknown; description: unknown; category: unknown; naira: unknown; location: unknown; custodian: unknown }): Promise<Done> {
+  const tag = text(input.tag, 40);
+  const description = text(input.description, 120);
+  const location = text(input.location, 80);
+  if (!UUID.test(String(input.invoice))) return { error: WORDS.invoice_not_found };
+  if (tag.length < 2) return { error: "Write the asset tag, at least 2 characters." };
+  if (description.length < 3) return { error: "Describe the asset." };
+  if (location.length < 2) return { error: "Write where it is kept." };
+  if (!UUID.test(String(input.custodian))) return { error: WORDS.custodian_invalid };
+  const cost = parseNaira(input.naira);
+  if (cost === null || cost <= 0) return { error: WORDS.amount_invalid };
+  return call(company, "select core.register_asset_from_invoice($1::uuid,$2::uuid,$3::uuid,$4,$5,$6,$7::bigint,$8,$9::uuid,$10) as id", [company.tenant, me, String(input.invoice), tag, description, text(input.category, 40) || "general", cost, location, String(input.custodian), "assets-screen"]);
 }

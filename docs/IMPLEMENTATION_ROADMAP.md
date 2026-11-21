@@ -31,8 +31,8 @@ Kept here on purpose so none is forgotten. Each line says what the shortcut is, 
 | Phase | Scope | Status |
 |---|---|---|
 | 0 | Forensic audit of the real repository | PARTIALLY IMPLEMENTED. First audit written (`EXISTING_IMPLEMENTATION_AUDIT.md`). API inventory done. Mobile and every UI screen not yet audited. |
-| 1 | Enterprise foundation | PARTIALLY IMPLEMENTED. Milestone M1 below: the database foundation is built and proven on Postgres 16. It is not yet connected to the running app. |
-| 2 | Procurement and financial control (the first full workflow) | MOSTLY IMPLEMENTED 2026-11-19. Database (P2-A/B/C) live in production; screens for the whole chain, request to reconciled payment, built and deployed (P2-D). Not built: partial deliveries, supplier monitoring. Not yet run end to end on a phone. |
+| 1 | Enterprise foundation | DONE for the database and the connection: the foundation (milestone M1) is proven on Postgres 16 and the running app uses it through the restricted `oasward_app` login. Open: the passkey bridge to `record_step_up` (see M2), signed checkpoints (D3), key vault (C8). |
+| 2 | Procurement and financial control (the first full workflow) | MOSTLY IMPLEMENTED 2026-11-19. Database (P2-A/B/C) live in production; screens for the whole chain, request to reconciled payment, built and deployed (P2-D). Partial deliveries and supplier monitoring were built on 2026-11-20 (see the log). Not yet run end to end on a phone. |
 | 3 | Physical operations (inventory, assets, fuel, logistics) | DONE for the database and screens: stock, assets, fuel and trips (slices A to D) |
 | 4 | Workforce, payroll, projects | DONE for the database and screens: workers and payroll (slice A) and projects (slice B) |
 | 5 | Intelligence and investigation | STARTED: slice A (cross-module findings and investigation cases), database and screen |
@@ -97,7 +97,11 @@ NOT DONE in M1, and said plainly:
 | C23 | Sign-in setup step: a repeated request should return the same secret, not a new one (the client guard prevents it today). Also review the 8-second timeout on slow 3G. | OPEN, low priority |
 | C21 | Collect the founder's phone screenshots of Home, Decide, More and tune spacing and wording | NOT STARTED |
 
-## Next milestone (M2): wire the foundation in
+## Milestone M2 (wire the foundation in): mostly done
+
+Done in practice: the app talks to Postgres as the restricted role and every procurement, stock, asset, fuel, trip, payroll, project and case screen goes through `core` functions. Still open: the legacy release path calling `core.record_step_up` after passkey verification, and dry-run reconciliation of the legacy ledger. The list below is the original plan, kept for the record.
+
+### Original plan
 
 1. Founder decides D1.
 2. Add a Postgres connection with the restricted role; a `core` data-access module; tenant context set per request from the session, never from the client.

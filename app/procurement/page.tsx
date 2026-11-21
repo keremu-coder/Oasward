@@ -13,6 +13,7 @@ const steps = [
   ["/fuel", "9. Fuel", "The holder confirms fuel received with the meter reading; owners see fuel nobody confirmed and heavy use."],
   ["/trips", "10. Trips", "Plan, load and seal, accept the load by seal number, receive at the destination. Owners see overdue, short and broken-seal trips."],
   ["/payroll", "11. Workers and payroll", "Add workers, confirm them in person, change pay, prepare and approve the monthly payroll. No money moves."],
+  ["/projects", "12. Projects", "Propose a project with a budget, get it approved independently, charge confirmed payments and payroll shares, never beyond the budget."],
 ] as const;
 
 export default function Procurement() {

@@ -25,3 +25,53 @@ The system refuses one person doing two steps on the same purchase. Nothing move
 19. Owner or Ibrahim: /supplier-watch, see what stands out.
 
 Try to break it: approve your own request, receive as the gate person, invoice more than received, change the account, bill the same units twice. Each is refused in plain words.
+
+---
+
+# Part 2: the new screens (stock, assets, fuel, trips, payroll, projects, investigations)
+
+Draft written from the database rules and permissions, not yet walked on a phone. When you walk it, fix any step that is wrong and tell me.
+
+## Who is who in the database
+The door's chairs become these database roles. What each can do follows from the role, not the name.
+| Door chair | Database role | Notable rights on the new screens |
+|---|---|---|
+| Owner | owner | nearly everything; approves projects, payroll, payments; closes cases; reads findings |
+| Amaka (finance) | finance | registers assets, proposes workers and projects, prepares payroll, charges costs to projects |
+| Chinedu (procurement) | procurement | proposes workers and projects, plans and loads trips, approves stock requests |
+| Tunde and Site Two (site) | storekeeper | receives stock, hands it out, registers assets, loads trips, counts stock |
+| Ibrahim, Fatima (counters) and the witness | auditor | counts stock, verifies assets and workers, reads findings, opens cases |
+There is no director or ordinary-employee chair on the door. Everything a director would do is done by the owner here.
+
+## Stock (/stock)
+1. Tunde: add an item (for example Cement, bags). Then put the goods from the purchase in Part 1 on the shelf record (only goods already received can be put on).
+2. Chinedu: request 10 bags out of stock and say what for. Name the project (see Projects) while the request waits.
+3. Amaka: approve the request (not Chinedu, who asked).
+4. Site Two: hand the stock out (not Chinedu or Amaka).
+5. Ibrahim: record a count that is lower than the books. It needs a document, a different person to decide, and a written reason. Try handing out more than is in stock: refused.
+
+## Assets (/assets)
+1. Tunde or Site Two (not Amaka, who submitted the invoice): register an asset from the matched invoice, cost within what is left on the invoice. Try more than the invoice: refused.
+2. Hand it over to a person, who accepts it. Ibrahim verifies it with a photo. Request disposal, and a different person decides.
+
+## Fuel and trips (/fuel, /trips)
+1. Anyone: log a fuel fill for an asset with litres and odometer reading. A reading that goes backwards, or too many litres for the distance, shows up for the owner and auditors.
+2. Chinedu: plan a trip. Tunde loads it (the loader cannot be the driver). Site Two drives and delivers; a third person receives it.
+
+## Payroll (/payroll)
+1. Amaka: propose a worker with a bank account. Ibrahim (auditor) or the owner verifies the worker with a document from someone else.
+2. Amaka: prepare the month's run. The owner approves it. Amaka requests the payroll payment; the owner decides. Try paying someone who is not verified: refused.
+
+## Projects (/projects)
+1. Amaka: propose a project with a budget. The owner approves it (not Amaka).
+2. Chinedu (not the person who requested the payment): charge a confirmed payment, and a payroll share, to the project. Try going over the budget: refused. Stock requests can name the project, but no money is charged for stock yet.
+
+## Investigations (/investigations)
+Seen by the owner and the auditors (Ibrahim, Fatima, the witness).
+1. To make findings appear: use a worker with the same bank account as a supplier, a worker who left but is in a later payroll month, or a payment of NGN 500,000 or more to an account verified under 14 days ago.
+2. Ibrahim: open a case from a finding with a first note, add a second note after checking. He cannot close it.
+3. Owner: decide the outcome (confirmed, explained, no action) with a reason. Closing needs at least two notes from others, and the opener can never close.
+4. Notes cannot be edited or deleted. A closed case takes no more notes.
+
+## Things to say to the CEO
+Every screen answers one question: could one person do this alone? The system says no, in plain words, at the database, so even a bug or a stolen password in the app cannot get around it.

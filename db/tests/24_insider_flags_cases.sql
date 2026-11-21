@@ -3,7 +3,7 @@ begin;
 do $$
 declare a jsonb := t.company('Papa'); b jsonb := t.company('Other'); tn uuid; tn2 uuid; own uuid; fin uuid; proc uuid; aud uuid; emp uuid; dir uuid;
   s1 uuid := gen_random_uuid(); s2 uuid := gen_random_uuid(); ac1 uuid := gen_random_uuid(); ac2 uuid := gen_random_uuid();
-  w1 uuid := gen_random_uuid(); w2 uuid := gen_random_uuid(); w3 uuid := gen_random_uuid(); it uuid := gen_random_uuid();
+  w1 uuid := gen_random_uuid(); w2 uuid := gen_random_uuid(); w3 uuid := gen_random_uuid(); it uuid := gen_random_uuid(); as1 uuid := gen_random_uuid();
   r1 uuid := gen_random_uuid(); r2 uuid := gen_random_uuid(); p1 uuid := gen_random_uuid(); p2 uuid := gen_random_uuid(); p3 uuid := gen_random_uuid(); p4 uuid := gen_random_uuid();
   n int; d text; cs uuid; cs2 uuid;
 begin
@@ -28,6 +28,12 @@ begin
     (p3, tn, gen_random_uuid(), gen_random_uuid(), s2, ac2, 60000000, 'NGN', 'CONFIRMED', proc, now()),
     (p4, tn, gen_random_uuid(), gen_random_uuid(), s2, ac2, 100000, 'NGN', 'CONFIRMED', proc, now());
   insert into core.stock_items (id, tenant_id, name, unit, created_by) values (it, tn, 'Cement', 'bag', proc);
+  insert into core.assets (id, tenant_id, tag, description, cost_minor, location, custodian, created_by, invoice_id) values
+    (as1, tn, 'GEN-1', 'Generator', 200000000, 'Depot', emp, fin, null),
+    (gen_random_uuid(), tn, 'GEN-2', 'Generator', 200000000, 'Depot', emp, fin, gen_random_uuid()),
+    (gen_random_uuid(), tn, 'DSK-1', 'Desk', 5000000, 'Office', emp, fin, null),
+    (gen_random_uuid(), tn, 'OLD-1', 'Old truck', 900000000, 'Yard', emp, fin, null);
+  update core.assets set state = 'DISPOSED' where tag = 'OLD-1';
   insert into core.stock_counts (tenant_id, item_id, counted_qty, system_qty, counted_by, evidence_id, state) values
     (tn, it, 80, 100, proc, gen_random_uuid(), 'COUNTED'), (tn, it, 95, 100, proc, gen_random_uuid(), 'COUNTED'), (tn, it, 70, 100, proc, gen_random_uuid(), 'MATCHED');
   set local session_replication_role = origin;
@@ -45,8 +51,10 @@ begin
   perform t.eq(n, 1, 'only the large payment to the new account');
   select count(*) into n from core.insider_flags(tn, aud) where rule = 'count_came_up_short';
   perform t.eq(n, 1, 'only the count that is 10 percent or more short');
+  select count(*) into n from core.insider_flags(tn, aud) where rule = 'asset_without_invoice' and subject_id = as1;
+  perform t.eq(n, 1, 'only the large, live, invoice-less asset');
   select count(*) into n from core.insider_flags(tn, aud);
-  perform t.eq(n, 6, 'six findings in all');
+  perform t.eq(n, 7, 'seven findings in all');
   perform core.use_tenant(tn2);
   select count(*) into n from core.insider_flags(tn2, (b->>'auditor')::uuid);
   perform t.eq(n, 0, 'another company sees none of it');

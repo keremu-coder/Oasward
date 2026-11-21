@@ -9,7 +9,7 @@ import type { Owner } from "./support.server";
 export const MAX_BYTES = 2_500_000;
 export const MIME: Record<string, string> = { "application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png" };
 export const TYPES = ["bank_confirmation", "external_document", "inspection", "physical_measurement", "independent_confirmation"] as const;
-export const SUBJECTS = ["supplier_bank_account", "requisition", "delivery", "invoice", "payment", "stock_item", "asset"] as const;
+export const SUBJECTS = ["supplier_bank_account", "requisition", "delivery", "invoice", "payment", "stock_item", "asset", "worker"] as const;
 
 export type Vault = {
   write(company: string, id: string, doc: { name: string; mime: string; data: string }): Promise<void>;

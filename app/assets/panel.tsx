@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 type Doc = { id: string; state: string; by: string; mine: boolean };
 type Asset = { id: string; tag: string; description: string; category: string; costMinor: number; location: string; custodian: string; mine: boolean; state: string; verifiedAt: string | null; offeredTo: string | null; offerId: string | null; offerToMe: boolean; disposalId: string | null; disposalMine: boolean; disposalReason: string | null; docs: Doc[] };
 type Person = { id: string; name: string; role: string };
+type InvoiceLeft = { id: string; no: string; supplier: string; leftMinor: number; mine: boolean };
 
 const STATE: Record<string, string> = { IN_USE: "In use", DISPOSAL_PENDING: "Waiting for a write-off decision", DISPOSED: "Written off" };
 const DOC: Record<string, string> = { SUBMITTED: "waiting to be checked", VALIDATED: "being checked", INDEPENDENTLY_VERIFIED: "checked", ACCEPTED: "accepted", REJECTED: "rejected" };
@@ -12,6 +13,8 @@ const naira = (minor: number) => `₦${(minor / 100).toLocaleString("en-NG", { m
 export default function Panel() {
   const [assets, setAssets] = useState<Asset[] | null>(null);
   const [people, setPeople] = useState<Person[]>([]);
+  const [invoices, setInvoices] = useState<InvoiceLeft[]>([]);
+  const [inv, setInv] = useState("");
   const [can, setCan] = useState<string[]>([]);
   const [notice, setNotice] = useState("");
   const [sending, setSending] = useState(false);
@@ -33,7 +36,7 @@ export default function Panel() {
         setAssets([]);
         return;
       }
-      setAssets(data.assets); setPeople(data.people); setCan(data.permissions);
+      setAssets(data.assets); setPeople(data.people); setInvoices(data.invoices ?? []); setCan(data.permissions);
     } catch {
       setNotice("The signal is slow. Try again.");
     }
@@ -176,6 +179,28 @@ export default function Panel() {
             <button style={button} type="submit" disabled={sending}>{sending ? "Working..." : "Register the asset"}</button>
           </form>
         ) : <button style={button} type="button" onClick={() => setOpen("new")}>Register an asset</button>
+      ) : null}
+
+      {can.includes("asset.register") && invoices.length > 0 ? (
+        open === "inv" ? (
+          <form style={card} onSubmit={(event) => { event.preventDefault(); void run(() => post({ action: "register_invoice", invoice: inv || invoices[0].id, tag, description: desc, naira: cost, location: where, custodian: choose(people[0]?.id ?? "") }), "Asset registered from the invoice."); }}>
+            <label>Invoice it was bought on
+              <select style={field} value={inv || invoices[0].id} onChange={(event) => setInv(event.target.value)}>
+                {invoices.map((v) => <option key={v.id} value={v.id}>{v.no} from {v.supplier}: ₦{(v.leftMinor / 100).toLocaleString("en-NG")} left{v.mine ? " (you submitted it, so you cannot use it)" : ""}</option>)}
+              </select>
+            </label>
+            <input style={field} placeholder="Asset tag, for example GEN-001" value={tag} onChange={(event) => setTag(event.target.value)} maxLength={40} />
+            <input style={field} placeholder="What it is" value={desc} onChange={(event) => setDesc(event.target.value)} maxLength={120} />
+            <input style={field} placeholder="Its cost in naira (within what is left on the invoice)" inputMode="decimal" value={cost} onChange={(event) => setCost(event.target.value)} />
+            <input style={field} placeholder="Where it is kept" value={where} onChange={(event) => setWhere(event.target.value)} maxLength={80} />
+            <label>Who holds it
+              <select style={field} value={choose(people[0]?.id ?? "")} onChange={(event) => setWho(event.target.value)}>
+                {people.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.role})</option>)}
+              </select>
+            </label>
+            <button style={button} type="submit" disabled={sending}>{sending ? "Working..." : "Register from the invoice"}</button>
+          </form>
+        ) : <button style={button} type="button" onClick={() => setOpen("inv")}>Register an asset from an invoice</button>
       ) : null}
     </div>
   );

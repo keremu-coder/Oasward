@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { useCorePool, type Pool } from "./core.server";
-import { decideDisposal, offerHandover, overview, registerAsset, requestDisposal, respondHandover, sayWhy, verify } from "./assets.server";
+import { decideDisposal, offerHandover, overview, registerAsset, registerFromInvoice, requestDisposal, respondHandover, sayWhy, verify } from "./assets.server";
 
 const T = "11111111-1111-4111-8111-111111111111";
 const ME = "22222222-2222-4222-8222-222222222222";
@@ -13,7 +13,7 @@ function fake(log: string[], opts: { failWith?: string; accepted?: boolean } = {
   const client = {
     async query(text: string, values?: unknown[]) {
       log.push(text.trim().split(/[\s(]/)[1] + ":" + JSON.stringify(values ?? []));
-      if (opts.failWith && /core\.(register_asset|offer_handover|respond_handover|verify_asset|request_disposal|decide_disposal)/.test(text)) throw new Error(opts.failWith);
+      if (opts.failWith && /core\.(register_asset|register_asset_from_invoice|offer_handover|respond_handover|verify_asset|request_disposal|decide_disposal)/.test(text)) throw new Error(opts.failWith);
       if (text.includes("from core.assets a")) return { rows: [{ id: A, tag: "GEN-001", description: "Generator", category: "plant", cost_minor: "500000000", location: "Depot", custodian: ME, state: "IN_USE", last_verified_at: null, display_name: "Chidi" }] };
       if (text.includes("from core.asset_handovers h")) return { rows: [{ id: D, asset_id: A, to_id: ME, display_name: "Chidi" }] };
       if (text.includes("from core.asset_disposals")) return { rows: [] };
@@ -78,4 +78,23 @@ test("refusals are plain sentences with no database text", async () => {
   const out = await respondHandover(company, ME, D, true);
   assert.ok("error" in out && out.error === "Only the person receiving the asset can answer.");
   assert.equal(sayWhy(new Error("boom secret detail")), "That did not work. Nothing was changed.");
+});
+
+test("registering from an invoice checks input, then calls the invoice function with the person's identity", async () => {
+  const log: string[] = [];
+  useCorePool(fake(log));
+  const base = { invoice: A, tag: "GEN-1", description: "Generator", category: "plant", naira: "4,000,000", location: "Depot", custodian: A };
+  assert.ok("error" in (await registerFromInvoice(company, ME, { ...base, invoice: "x" })));
+  assert.ok("error" in (await registerFromInvoice(company, ME, { ...base, naira: "" })));
+  assert.ok("error" in (await registerFromInvoice(company, ME, { ...base, naira: "0" })));
+  assert.ok("error" in (await registerFromInvoice(company, ME, { ...base, tag: "G" })));
+  assert.equal(log.length, 0);
+  assert.ok("ok" in (await registerFromInvoice(company, ME, base)));
+  assert.ok(log.some((x) => x.startsWith("core.register_asset_from_invoice") && x.includes(ME) && x.includes("400000000")));
+});
+
+test("an invoice over-spend is a plain sentence", async () => {
+  useCorePool(fake([], { failWith: "over_invoice: the assets from this invoice would cost 5 more" }));
+  const out = await registerFromInvoice(company, ME, { invoice: A, tag: "GEN-1", description: "Generator", category: "", naira: "1", location: "Depot", custodian: A });
+  assert.ok("error" in out && out.error === "The assets from this invoice would cost more than the invoice.");
 });

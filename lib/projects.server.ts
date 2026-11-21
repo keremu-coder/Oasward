@@ -25,7 +25,12 @@ const WORDS: Record<string, string> = {
   payment_not_found: "That payment was not found.",
   payment_not_confirmed: "Only a payment the bank has confirmed can be charged.",
   currency_not_supported: "Only naira payments can be charged to a project.",
-  already_charged: "That payment is already charged to a project.",
+  already_charged: "That is already charged to a project.",
+  goods_in_stock: "These goods went on the shelf record. Charge the stock requests to the project instead, so the cost is not counted twice.",
+  issue_not_found: "That stock request was not found.",
+  issue_not_issued: "Only stock that was handed out can be charged.",
+  wrong_project: "That stock request names a different project.",
+  item_not_valued: "This item has no cost yet. Value a received delivery first.",
   over_budget: "That would take the project above its budget. Ask for a budget increase first.",
   run_not_found: "That payroll run was not found.",
   run_not_approved: "Only an approved payroll run can be charged.",
@@ -41,9 +46,10 @@ export type Project = {
 export type Payment = { id: string; amountMinor: number; supplier: string; state: string; by: string; mine: boolean };
 export type Run = { id: string; month: string; leftMinor: number; mine: boolean };
 export type Person = { id: string; name: string; role: string };
+export type StockCharge = { issue: string; project: string; item: string; quantity: number; unitCostMinor: number | null; mine: boolean };
 export type Flag = { kind: string; project: string | null; detail: string };
 
-export async function overview(company: Owner, me: string, canWatch: boolean): Promise<{ projects: Project[]; payments: Payment[]; runs: Run[]; people: Person[]; flags: Flag[] }> {
+export async function overview(company: Owner, me: string, canWatch: boolean): Promise<{ projects: Project[]; payments: Payment[]; runs: Run[]; people: Person[]; flags: Flag[]; stock: StockCharge[] }> {
   return withTenant(company.tenant, async (db) => {
     const p = await db.query(
       `select p.id, p.code, p.name, p.budget_minor, p.manager, p.state, p.proposed_by, p.decision_reason, m.display_name as manager_name, q.display_name as proposer,
@@ -52,10 +58,14 @@ export async function overview(company: Owner, me: string, canWatch: boolean): P
     const c = await db.query(`select id, project_id, new_budget_minor, reason, requested_by from core.project_budget_changes where state = 'REQUESTED'`, []);
     const y = await db.query(
       `select y.id, y.amount_minor, y.state, y.requested_by, s.name, i.display_name from core.payments y join core.suppliers s on s.id = y.supplier_id join core.identities i on i.id = y.requested_by
-        where y.state in ('CONFIRMED', 'RECONCILED') and y.currency = 'NGN' and not exists (select 1 from core.project_costs k where k.source = 'payment' and k.source_id = y.id) order by y.created_at desc limit 40`, []);
+        where y.state in ('CONFIRMED', 'RECONCILED') and y.currency = 'NGN' and not core.payment_went_to_stock(y.tenant_id, y.id) and not exists (select 1 from core.project_costs k where k.source = 'payment' and k.source_id = y.id) order by y.created_at desc limit 40`, []);
     const r = await db.query(
       `select r.id, r.month, r.total_minor, r.prepared_by, r.total_minor - coalesce((select sum(k.amount_minor) from core.project_costs k where k.source = 'payroll' and k.source_id = r.id), 0) as left_minor
          from core.payroll_runs r where r.state = 'APPROVED' order by r.month desc limit 12`, []);
+    const st = await db.query(
+      `select s.id, s.project_id, s.quantity, s.requested_by, s.issued_by, i.name, core.stock_unit_cost(s.tenant_id, s.item_id) as unit
+         from core.stock_issues s join core.stock_items i on i.id = s.item_id
+        where s.state = 'ISSUED' and s.project_id is not null and not exists (select 1 from core.project_costs k where k.source = 'stock' and k.source_id = s.id) order by s.created_at desc limit 60`, []);
     const m = await db.query(`select i.id, i.display_name, m.role from core.memberships m join core.identities i on i.id = m.identity_id where m.status = 'active' and m.role <> 'system' order by i.display_name`, []);
     let flags: Flag[] = [];
     if (canWatch) {
@@ -75,6 +85,7 @@ export async function overview(company: Owner, me: string, canWatch: boolean): P
       runs: r.rows.filter((x) => Number(x.left_minor) > 0).map((x) => ({ id: String(x.id), month: String(x.month), leftMinor: Number(x.left_minor), mine: String(x.prepared_by) === me })),
       people: m.rows.map((x) => ({ id: String(x.id), name: String(x.display_name), role: String(x.role) })),
       flags,
+      stock: st.rows.map((x) => ({ issue: String(x.id), project: String(x.project_id), item: String(x.name), quantity: Number(x.quantity), unitCostMinor: x.unit === null ? null : Number(x.unit), mine: [String(x.requested_by), String(x.issued_by ?? "")].includes(me) })),
     };
   });
 }
@@ -145,4 +156,10 @@ export async function chargePayroll(company: Owner, me: string, project: unknown
 export async function close(company: Owner, me: string, project: unknown): Promise<Done> {
   if (!UUID.test(String(project))) return { error: WORDS.project_not_found };
   return call(company, "select core.close_project($1::uuid,$2::uuid,$3::uuid,$4)", [company.tenant, me, String(project), "projects-screen"]);
+}
+
+export async function chargeStock(company: Owner, me: string, project: unknown, issue: unknown): Promise<Done> {
+  if (!UUID.test(String(project))) return { error: WORDS.project_not_found };
+  if (!UUID.test(String(issue))) return { error: WORDS.issue_not_found };
+  return call(company, "select core.charge_issue($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5)", [company.tenant, me, String(project), String(issue), "projects-screen"]);
 }

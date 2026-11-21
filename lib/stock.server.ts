@@ -15,6 +15,10 @@ const WORDS: Record<string, string> = {
   already_tagged: "This request already names a project.",
   project_not_found: "That project was not found.",
   project_not_active: "That project is not active.",
+  not_in_stock: "That delivery is not on the shelf record yet.",
+  no_matched_invoice: "The goods can be valued once a naira invoice for the order has matched.",
+  already_valued: "That delivery already has a cost.",
+  "stock.value": "Your seat cannot value goods.",
   delivery_not_received: "Only goods already received into the store can be put on the shelf record.",
   already_in_stock: "This delivery is already on the shelf record.",
   quantity_invalid: "Write the quantity as a whole number above zero.",
@@ -32,17 +36,23 @@ const WORDS: Record<string, string> = {
 };
 export const sayWhy = (error: unknown) => WORDS[plainCause(error)] ?? "That did not work. Nothing was changed.";
 
-export type Item = { id: string; name: string; unit: string; balance: number };
+export type Item = { id: string; name: string; unit: string; balance: number; unitCostMinor: number | null };
 export type Doc = { id: string; state: string; by: string; mine: boolean };
+export type ToValue = { delivery: string; item: string; quantity: number; ready: boolean; mine: boolean };
 export type Issue = { id: string; item: string; quantity: number; purpose: string; state: string; by: string; mine: boolean; approvedByMe: boolean; project: string | null };
 export type ActiveProject = { id: string; code: string; name: string };
 export type Count = { id: string; item: string; itemId: string; counted: number; system: number; state: string; by: string; mine: boolean; reason: string | null; evidenceByMe: boolean };
 export type Receivable = { delivery: string; description: string; quantity: number };
 
-export async function overview(company: Owner, me: string): Promise<{ items: Item[]; issues: Issue[]; counts: Count[]; receivable: Receivable[]; docs: Record<string, Doc[]>; projects: ActiveProject[] }> {
+export async function overview(company: Owner, me: string): Promise<{ items: Item[]; issues: Issue[]; counts: Count[]; receivable: Receivable[]; docs: Record<string, Doc[]>; projects: ActiveProject[]; toValue: ToValue[] }> {
   return withTenant(company.tenant, async (db) => {
     const items = await db.query(
-      `select i.id, i.name, i.unit, coalesce((select sum(m.quantity) from core.stock_moves m where m.item_id = i.id), 0) as balance from core.stock_items i order by lower(i.name)`, []);
+      `select i.id, i.name, i.unit, coalesce((select sum(m.quantity) from core.stock_moves m where m.item_id = i.id), 0) as balance, core.stock_unit_cost(i.tenant_id, i.id) as unit_cost from core.stock_items i order by lower(i.name)`, []);
+    const tv = await db.query(
+      `select substring(s.ref from 10) as delivery, i.name, s.quantity, s.posted_by,
+              exists (select 1 from core.invoices v join core.inventory_movements m on m.order_id = v.order_id where m.delivery_id::text = substring(s.ref from 10) and v.state = 'MATCHED' and v.currency = 'NGN') as ready
+         from core.stock_moves s join core.stock_items i on i.id = s.item_id
+        where s.kind = 'receipt' and s.ref like 'delivery:%' and not exists (select 1 from core.stock_valuations w where w.delivery_id::text = substring(s.ref from 10)) order by s.posted_at desc limit 30`, []);
     const issues = await db.query(
       `select s.id, s.quantity, s.purpose, s.state, s.requested_by, s.approved_by, i.name, p.display_name, pr.code as project_code
          from core.stock_issues s join core.stock_items i on i.id = s.item_id join core.identities p on p.id = s.requested_by left join core.projects pr on pr.id = s.project_id order by s.created_at desc limit 50`, []);
@@ -59,7 +69,8 @@ export async function overview(company: Owner, me: string): Promise<{ items: Ite
     const docs: Record<string, Doc[]> = {};
     for (const x of ev.rows) (docs[String(x.subject_ref)] ??= []).push({ id: String(x.id), state: String(x.state), by: String(x.display_name), mine: String(x.submitted_by) === me });
     return {
-      items: items.rows.map((x) => ({ id: String(x.id), name: String(x.name), unit: String(x.unit), balance: Number(x.balance) })),
+      items: items.rows.map((x) => ({ id: String(x.id), name: String(x.name), unit: String(x.unit), balance: Number(x.balance), unitCostMinor: x.unit_cost === null ? null : Number(x.unit_cost) })),
+      toValue: tv.rows.map((x) => ({ delivery: String(x.delivery), item: String(x.name), quantity: Number(x.quantity), ready: Boolean(x.ready), mine: String(x.posted_by) === me })),
       issues: issues.rows.map((x) => ({ id: String(x.id), item: String(x.name), quantity: Number(x.quantity), purpose: String(x.purpose), state: String(x.state), by: String(x.display_name), mine: String(x.requested_by) === me, approvedByMe: String(x.approved_by ?? "") === me, project: x.project_code ? String(x.project_code) : null })),
       projects: act.rows.map((x) => ({ id: String(x.id), code: String(x.code), name: String(x.name) })),
       counts: counts.rows.map((x) => ({ id: String(x.id), item: String(x.name), itemId: String(x.item_id), counted: Number(x.counted_qty), system: Number(x.system_qty), state: String(x.state), by: String(x.display_name), mine: String(x.counted_by) === me, reason: x.decision_reason ? String(x.decision_reason) : null, evidenceByMe: String(x.evidence_by) === me })),
@@ -150,4 +161,9 @@ export async function tagProject(company: Owner, me: string, issue: unknown, pro
   if (!UUID.test(String(issue))) return { error: WORDS.issue_not_found };
   if (!UUID.test(String(project))) return { error: WORDS.project_not_found };
   return call(company, "select core.tag_issue_project($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5)", [company.tenant, me, String(issue), String(project), "stock-screen"]);
+}
+
+export async function valueDelivery(company: Owner, me: string, delivery: unknown): Promise<Done> {
+  if (!UUID.test(String(delivery))) return { error: WORDS.not_in_stock };
+  return call(company, "select core.value_receipt($1::uuid,$2::uuid,$3::uuid,$4) as unit", [company.tenant, me, String(delivery), "stock-screen"]);
 }

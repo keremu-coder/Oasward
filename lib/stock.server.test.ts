@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { useCorePool, type Pool } from "./core.server";
-import { createItem, decideAdjustment, decideIssue, issue, overview, receiveDelivery, recordCount, requestIssue, tagProject, sayWhy } from "./stock.server";
+import { createItem, decideAdjustment, decideIssue, issue, overview, receiveDelivery, recordCount, requestIssue, tagProject, valueDelivery, sayWhy } from "./stock.server";
 
 const T = "11111111-1111-4111-8111-111111111111";
 const ME = "22222222-2222-4222-8222-222222222222";
@@ -91,4 +91,13 @@ test("naming a project checks input, then calls the function with the person's i
   assert.equal(log.length, 0);
   assert.ok("ok" in (await tagProject(company, ME, ME, ME)));
   assert.ok(log.some((x) => x.startsWith("core.tag_issue_project") && x.includes(ME)));
+});
+
+test("valuing a delivery checks input, then calls the function with the person's identity", async () => {
+  const log: string[] = [];
+  useCorePool(fake(log));
+  assert.ok("error" in (await valueDelivery(company, ME, "x")));
+  assert.equal(log.length, 0);
+  assert.ok("ok" in (await valueDelivery(company, ME, I)));
+  assert.ok(log.some((x) => x.startsWith("core.value_receipt") && x.includes(ME)));
 });

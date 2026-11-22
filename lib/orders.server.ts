@@ -23,6 +23,7 @@ const WORDS: Record<string, string> = {
   amount_above_requisition: "The order cannot be more than what was approved.",
   quotation_mismatch: "That quotation is not from this supplier for this request.",
   quotation_expired: "That quotation has expired.",
+  no_exchange_rate: "This is in a foreign currency and there is no confirmed exchange rate from the last 14 days. Finance records one on the Exchange rates screen and another person confirms it.",
   senior_approval_required: "Orders of this size need the owner to approve.",
   budget_exceeded: "That is more than is left in the budget.",
   order_not_pending: "This order was already decided.",

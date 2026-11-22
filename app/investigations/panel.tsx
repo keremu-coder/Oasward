@@ -16,6 +16,7 @@ const RULE: Record<string, string> = {
   heat_number_reused: "Same heat number on certificates from different suppliers",
   casual_account_matches: "Casual worker paid into a staff or supplier account",
   casual_sheet_spike: "Crew sheet far larger than the usual",
+  hire_paid_over_certified: "Paid for a hire beyond the days confirmed on site and certified",
   stock_short_on_delivery: "Stock arrived short on a trip",
 };
 const OUTCOME: Record<string, string> = { confirmed: "Confirmed", explained: "Explained", no_action: "No action needed" };

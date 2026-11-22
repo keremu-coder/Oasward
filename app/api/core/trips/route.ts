@@ -1,4 +1,4 @@
-import { deliverTrip, loadTrip, overview, planTrip, startTrip } from "@/lib/logistics.server";
+import { deliverTrip, loadTrip, overview, planTrip, startTrip, planStockTrip } from "@/lib/logistics.server";
 import { seatCore } from "@/lib/seatcore.server";
 import { serial } from "@/lib/store";
 
@@ -21,6 +21,7 @@ export const POST = serial(async (request: Request) => {
   if (!body) return Response.json({ error: "That did not arrive. Try again." }, { status: 400 });
   const result =
     body.action === "plan" ? await planTrip(company, me, { asset: body.asset, origin: body.origin, destination: body.destination, cargo: body.cargo, qty: body.qty })
+    : body.action === "stocktrip" ? await planStockTrip(company, me, { asset: body.asset, origin: body.origin, destination: body.destination, issue: body.issue })
     : body.action === "load" ? await loadTrip(company, me, body.trip, body.qty, body.seal)
     : body.action === "start" ? await startTrip(company, me, body.trip, body.seal)
     : body.action === "deliver" ? await deliverTrip(company, me, body.trip, body.qty, body.sealIntact, body.reason)

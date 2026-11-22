@@ -7,6 +7,7 @@ type Trip = {
   receiver: string | null; receivedQty: number | null; sealIntact: boolean | null; reason: string | null;
 };
 type Vehicle = { id: string; tag: string; description: string; holder: string };
+type StockToSend = { issue: string; item: string; quantity: number; project: string | null; mine: boolean };
 type Flag = { kind: string; tripId: string; detail: string };
 
 const STATE: Record<string, string> = { PLANNED: "Planned, waiting to be loaded", LOADED: "Loaded and sealed, waiting for the driver", IN_TRANSIT: "On the road", DELIVERED: "Delivered" };
@@ -16,6 +17,7 @@ export default function Panel() {
   const [trips, setTrips] = useState<Trip[] | null>(null);
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [flags, setFlags] = useState<Flag[]>([]);
+  const [stock, setStock] = useState<StockToSend[]>([]);
   const [can, setCan] = useState<string[]>([]);
   const [notice, setNotice] = useState("");
   const [sending, setSending] = useState(false);
@@ -39,7 +41,7 @@ export default function Panel() {
         setTrips([]);
         return;
       }
-      setTrips(data.trips); setVehicles(data.vehicles); setFlags(data.flags); setCan(data.permissions);
+      setTrips(data.trips); setVehicles(data.vehicles); setFlags(data.flags); setStock(data.stock ?? []); setCan(data.permissions);
     } catch {
       setNotice("The signal is slow. Try again.");
     }
@@ -91,6 +93,27 @@ export default function Panel() {
               </div>
             );
           })}
+        </div>
+      ) : null}
+
+      {can.includes("trip.plan") && stock.length > 0 ? (
+        <div>
+          <h2 style={{ fontSize: 18 }}>Stock handed out, not yet on a trip</h2>
+          {stock.map((x) => (
+            <div key={x.issue} style={card}>
+              <b>{x.quantity} of {x.item}</b>{x.project ? <> for {x.project}</> : null}
+              {x.mine ? <div><small>You handed this out, so someone else must plan its trip.</small></div> : vehicles.length === 0 ? <div>No free vehicle right now.</div> : open === "st:" + x.issue ? (
+                <form onSubmit={(event) => { event.preventDefault(); void run({ action: "stocktrip", asset: vehicle || vehicles[0].id, origin, destination, issue: x.issue }, "Trip planned for the stock. A different person must load and seal exactly " + x.quantity + "."); }}>
+                  <select style={field} value={vehicle || vehicles[0].id} onChange={(event) => setVehicle(event.target.value)}>
+                    {vehicles.map((v) => <option key={v.id} value={v.id}>{v.tag}: {v.description} (driver {v.holder})</option>)}
+                  </select>
+                  <input style={field} placeholder="From" value={origin} onChange={(event) => setOrigin(event.target.value)} maxLength={80} />
+                  <input style={field} placeholder="To" value={destination} onChange={(event) => setDestination(event.target.value)} maxLength={80} />
+                  <button style={button} type="submit" disabled={sending}>{sending ? "Working..." : "Plan the trip for this stock"}</button>
+                </form>
+              ) : <button style={button} type="button" onClick={() => setOpen("st:" + x.issue)}>Send this stock</button>}
+            </div>
+          ))}
         </div>
       ) : null}
 

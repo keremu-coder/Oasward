@@ -20,6 +20,10 @@ const WORDS: Record<string, string> = {
   not_driver: "Only the driver accepts the load.",
   trip_not_found: "That trip was not found.",
   trip_out_of_order: "That trip is at a different step now.",
+  issue_not_found: "That stock request was not found.",
+  issue_not_issued: "Only stock that was handed out of the store can go on a trip.",
+  already_on_trip: "That stock is already on a trip.",
+  load_differs_from_issue: "This trip carries stock handed out for a set quantity. Load exactly that many.",
   discrepancy_reason_required: "The quantity or the seal is not as loaded. Write why, in at least 10 characters.",
   "23514": "Check the details and try again.",
 };
@@ -30,10 +34,11 @@ export type Trip = {
   planner: string; driver: string; iAmDriver: boolean; loader: string | null; loadedQty: number | null; seal: string | null; startedAt: string | null;
   receiver: string | null; receivedQty: number | null; sealIntact: boolean | null; reason: string | null;
 };
+export type StockToSend = { issue: string; item: string; quantity: number; project: string | null; mine: boolean };
 export type Vehicle = { id: string; tag: string; description: string; holder: string };
 export type Flag = { kind: string; tripId: string; detail: string };
 
-export async function overview(company: Owner, me: string, canWatch: boolean): Promise<{ trips: Trip[]; vehicles: Vehicle[]; flags: Flag[] }> {
+export async function overview(company: Owner, me: string, canWatch: boolean): Promise<{ trips: Trip[]; vehicles: Vehicle[]; flags: Flag[]; stock: StockToSend[] }> {
   return withTenant(company.tenant, async (db) => {
     const t = await db.query(
       `select t.id, t.origin, t.destination, t.cargo, t.planned_qty, t.state, t.driver, t.loaded_qty, t.seal, t.started_at, t.received_qty, t.seal_intact, t.discrepancy_reason,
@@ -44,6 +49,9 @@ export async function overview(company: Owner, me: string, canWatch: boolean): P
     const v = await db.query(
       `select a.id, a.tag, a.description, i.display_name from core.assets a join core.identities i on i.id = a.custodian
         where a.state = 'IN_USE' and a.category = 'vehicle' and not exists (select 1 from core.trips t where t.asset_id = a.id and t.state <> 'DELIVERED') order by lower(a.tag)`, []);
+    const st = await db.query(
+      `select s.id, s.quantity, s.issued_by, i.name, pr.code from core.stock_issues s join core.stock_items i on i.id = s.item_id left join core.projects pr on pr.id = s.project_id
+        where s.state = 'ISSUED' and not exists (select 1 from core.trips t where t.stock_issue_id = s.id) order by s.created_at desc limit 30`, []);
     let flags: Flag[] = [];
     if (canWatch) {
       const f = await db.query("select kind, trip_id, detail from core.trip_flags($1::uuid,$2::uuid)", [company.tenant, me]);
@@ -59,6 +67,7 @@ export async function overview(company: Owner, me: string, canWatch: boolean): P
         sealIntact: x.seal_intact === null || x.seal_intact === undefined ? null : Boolean(x.seal_intact), reason: x.discrepancy_reason ? String(x.discrepancy_reason) : null,
       })),
       vehicles: v.rows.map((x) => ({ id: String(x.id), tag: String(x.tag), description: String(x.description), holder: String(x.display_name) })),
+      stock: st.rows.map((x) => ({ issue: String(x.id), item: String(x.name), quantity: Number(x.quantity), project: x.code ? String(x.code) : null, mine: String(x.issued_by ?? "") === me })),
       flags,
     };
   });
@@ -115,4 +124,13 @@ export async function deliverTrip(company: Owner, me: string, trip: unknown, qty
   if (n === null) return { error: "Write the quantity received as a whole number." };
   if (sealIntact !== true && sealIntact !== false) return { error: WORDS.seal_answer_required };
   return call(company, "select core.deliver_trip($1::uuid,$2::uuid,$3::uuid,$4::int,$5::boolean,$6,$7)", [company.tenant, me, String(trip), n, sealIntact, text(reason, 300) || null, "trips-screen"]);
+}
+
+export async function planStockTrip(company: Owner, me: string, input: { asset: unknown; origin: unknown; destination: unknown; issue: unknown }): Promise<Done> {
+  if (!UUID.test(String(input.asset))) return { error: WORDS.asset_not_found };
+  if (!UUID.test(String(input.issue))) return { error: WORDS.issue_not_found };
+  const origin = text(input.origin, 80);
+  const destination = text(input.destination, 80);
+  if (origin.length < 2 || destination.length < 2) return { error: "Write where it starts and where it goes." };
+  return call(company, "select core.plan_stock_trip($1::uuid,$2::uuid,$3::uuid,$4,$5,$6::uuid,$7)", [company.tenant, me, String(input.asset), origin, destination, String(input.issue), "trips-screen"]);
 }

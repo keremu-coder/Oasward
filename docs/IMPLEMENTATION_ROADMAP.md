@@ -25,6 +25,7 @@ Kept here on purpose so none is forgotten. Each line says what the shortcut is, 
 | T12 | Independent security test not done (C14). | Hire the tester before the first paying customer. |
 | T13 | Master key lives in an environment variable, not a key vault (C8); audit checkpoints are not signed (D3). | Vault account and signing key. |
 | T14 | Worker bank account numbers are stored as plain text in the database (needed to pay); the screen shows only the last 4 digits. | Column encryption with the key vault (C8). |
+| T15 | The demo company is seeded by hand (fictional yard company, fictional names and numbers) and demo data lives in the same database as real data. | Keep demo and real companies strictly separate; delete the demo company before a customer's real data goes in; never put a customer's real figures in the demo. |
 
 ## Order of work (dependency order, from the directive)
 
@@ -109,6 +110,26 @@ Done in practice: the app talks to Postgres as the restricted role and every pro
 4. Tests that go through the HTTP routes, not only the database (direct API access, cross-tenant, replay).
 5. Then Phase 2: the procurement-to-payment workflow on this foundation.
 
+## Pitch track: first client, a Port Harcourt fabrication, engineering and marine company (added 2026-11-22)
+
+Founder's instruction: the first pitch is to a company of this kind (his father is a project manager there, so access is possible). The demo must look like how such a company works, with a fictional company, never the real name, and it must be good enough that the chief executive cannot say no. Built from public information about this type of business only; nothing confidential is used, and the real company's data never enters the demo (T15).
+
+**How such a company works (what the demo must show):** it wins contracts (oil and gas operators, marine, EPC work), and each contract is a project with a budget. Money leaves through the same few doors everywhere: steel plate, pipes, consumables and spares bought from many suppliers (some abroad, paid in dollars); store issues to job sites and the fabrication yard; vessels and fuel; hired equipment and vehicles; a large casual and contract workforce paid daily or monthly; subcontractors; and a long list of fixed assets (cranes, welding machines, vehicles, vessels). Where an insider steals: inflated or split purchases, favoured suppliers with a hidden link, materials issued to a job that never receive them, fuel and spares that vanish, ghost and leaver workers, assets bought and then 'lost', and projects charged for things they never used.
+
+**What already fits (built and live):** budgets and projects with charges; the full procure-to-pay chain with three-way match; supplier bank-account change control; stock with counts, issues tagged to projects and weighted-average cost charged to the project; assets from invoices and a finding for assets with none; fuel and trips; payroll with leaver and shared-account checks; cases with separation of duties; the owner's release hold with a passkey and a second person.
+
+**Build list for this client, in order of impact (each slice: migration, deliberate-breakage test, screen, roadmap line):**
+1. P1. A day-at-the-yard demo: one fictional company seeded through the real functions, and a script that follows a contract from award to final payment (docs/DEMO_SCRIPT.md Part 3).
+2. P2. Dollar and other-currency purchases: invoices and payments in USD with the rate recorded, the naira value fixed at posting, a finding when the rate is far from the day's rate. Foreign suppliers are normal in this trade.
+3. P3. Material traceability for steel and pipe: heat or batch number and mill certificate on a delivery, carried to the stock issue and the job; a finding when the same certificate backs more material than it covered.
+4. P4. Cost codes and phases inside a project (engineering, procurement, fabrication, installation), so the budget can be watched by phase, as the project managers already do.
+5. P5. A project-manager seat: proposes and tracks his own project, sees only his projects, cannot approve his own spend.
+6. P6. Casual and daily-paid labour: a gang or crew sheet, day counts approved by the site and a second person, paid once.
+7. P7. Hired equipment and subcontractors against the project, with a rate and a days check.
+8. P8. The owner's one-screen morning view for this kind of company: money out today, holds waiting, findings, projects over budget (already partly the Home screen; tune with the founder's phone screenshots, C21).
+
+**Decisions the founder owns for this pitch:** whether trips carry stock (item and quantity) or stay as they are; whether to pitch a free pilot on one project (recommended: one live project, read-only first month, no release rights, so no risk to them); the strict device check (C22) must be switched on before any real customer data.
+
 ## Progress log
 
 - 2026-11-17: key rotation (previous keys) and per-company key format shipped to the legacy store; demo keys rotated; skip bug found and fixed (superseded by the founder's stricter fix).
@@ -161,3 +182,4 @@ Done in practice: the app talks to Postgres as the restricted role and every pro
 - 2026-11-21: Stock now says which project it is for. Migration 022 (applied to production): `stock_issues.project_id`, `tag_issue_project` (only the requester, only while the request waits so the approver sees it, only an ACTIVE project, set once). Test 26 with four deliberate breakages, all caught. /stock shows the project and lets the requester name it. No money value: stock has no cost yet, so nothing is charged to a budget; this records where materials went. Still open: stock valuation (needs a unit cost on receipts), trips to stock.
 - 2026-11-21: Seventh finding in `insider_flags` (migration 023, applied to production): an asset of NGN 1,000,000 or more, not disposed, registered with no invoice behind it. Test 24 extended; three deliberate breakages, all caught. The roadmap's old 'Next milestone (M2)' section is out of date: the app already runs on the restricted database login (D1 done in practice).
 - 2026-11-21: Stock has a cost and flows into project costs (migration 024, applied to production; test 27, eleven deliberate breakages, all caught). Choice made for a fabrication, EPCIC and marine-logistics company that bills by project: the weighted average cost of valued receipts (IAS 2 allows weighted average or first-in-first-out; the latest price is not allowed). `value_receipt`: once a naira invoice for the order has matched, someone other than the storekeeper who posted the goods and the invoice submitter puts the unit cost (matched invoice total over invoiced quantity) on the delivery, once, append only. `charge_issue`: an ISSUED request is charged to the project it names at quantity times average cost, within the budget, once, by someone who neither asked for it nor handed it out. No double counting: a payment whose goods went on the shelf record can no longer be charged to a project directly (`goods_in_stock`), and the 'unclaimed' project flag ignores such payments; direct-to-job purchases are still charged by payment. Simplification, said plainly: the average covers all valued receipts to date and is not reduced by issues. /stock shows the cost and 'Goods waiting for a cost'; /projects offers 'Charge this stock to the project'. Still open: trips moving stock.
+- 2026-11-22: Pitch track added to the plan (first client is a fabrication, engineering and marine company; shortcut T15 for demo data). The build list P1 to P8 above is the order of work from here.

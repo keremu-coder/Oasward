@@ -24,6 +24,7 @@ const WORDS: Record<string, string> = {
   hold_not_released: "The owner has not released this payment yet.",
   hold_rejected: "The owner rejected this payment.",
   hold_open: "The owner must decide the hold first.",
+  no_exchange_rate: "This is in a foreign currency and there is no confirmed exchange rate from the last 14 days. Finance records one on the Exchange rates screen and another person confirms it.",
   senior_approval_required: "Payments of this size need the owner or a director.",
   payment_not_open: "This payment was already decided.",
   payment_out_of_order: "That step comes at a different point. Check where the payment is.",

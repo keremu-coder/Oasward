@@ -76,3 +76,26 @@ Seen by the owner and the auditors (Ibrahim, Fatima, the witness).
 
 ## Things to say to the CEO
 Every screen answers one question: could one person do this alone? The system says no, in plain words, at the database, so even a bug or a stolen password in the app cannot get around it.
+
+---
+
+# Part 3: a contract at the yard (the pitch story)
+
+Fictional company: a Port Harcourt fabrication, engineering and marine yard (use a made-up name; never the real client's name or figures). One contract, followed from award to last payment, told as the project manager and the chief executive each see it. Steps marked (soon) need a slice from the pitch track in the roadmap (P2 to P7) and are shown only once built.
+
+**The story in one line for the chief executive:** "You win a contract. Money leaves through a dozen doors. Oasward makes sure every door needs two honest people, and tells you the moment two doors do not agree."
+
+1. The owner proposes a project: "Flowline spool fabrication", budget NGN 120,000,000 (Projects). A second person approves it; the owner cannot approve alone.
+2. Procurement buys steel plate and welding consumables: request, three quotations, order, delivery at the gate, count by a third person, invoice matched (Part 1). Show the refusal when the same person tries two steps.
+3. Stock: the plate goes on the shelf record; the project manager requests 40 plates and names the project; finance approves, the store hands out, a different person puts the cost and charges it to the project. The project budget moves by exactly that amount, once.
+4. The trap: someone buys the same steel again directly against the project. The system refuses to count it twice.
+5. Fuel and trips: a delivery to the jetty with a fuel fill. The odometer and litres do not add up; the owner sees it.
+6. People: a crew is added, one worker shares a bank account with a supplier. Investigations shows it as a question, with names, and opens a case. Closing it needs two notes from others and a different closer.
+7. Assets: a welding machine bought for NGN 3,500,000 and registered with no invoice. Investigations flags it.
+8. The big payment: a supplier changes bank account, then asks for a large payment. It is held, the owner releases it on the phone with passkey and six numbers. Show the same payment refused to a new account until it is verified.
+9. (soon, P2) A dollar invoice from a foreign supplier, with the rate recorded and the naira value fixed.
+10. (soon, P3) A mill certificate number on the steel, carried to the job. The same certificate used for more material than it covered is flagged.
+11. (soon, P4/P5) The project manager sees only his project, by phase; he cannot approve his own spend.
+12. Finish on the owner's morning screen: what is held, what stands out, which project is over budget.
+
+Say plainly in the room: nothing here moves money by itself, the owner's release is the last door, and the record cannot be edited, only added to.

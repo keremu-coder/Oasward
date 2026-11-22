@@ -14,6 +14,7 @@ const RULE: Record<string, string> = {
   count_came_up_short: "Stock count came up short",
   asset_without_invoice: "Large asset registered with no invoice",
   heat_number_reused: "Same heat number on certificates from different suppliers",
+  stock_short_on_delivery: "Stock arrived short on a trip",
 };
 const OUTCOME: Record<string, string> = { confirmed: "Confirmed", explained: "Explained", no_action: "No action needed" };
 

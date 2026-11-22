@@ -15,6 +15,7 @@ const steps = [
   ["/payroll", "11. Workers and payroll", "Add workers, confirm them in person, change pay, prepare and approve the monthly payroll. No money moves."],
   ["/projects", "12. Projects", "Propose a project with a budget, get it approved independently, charge confirmed payments and payroll shares, never beyond the budget."],
   ["/investigations", "13. Investigations", "Findings that join records across screens (worker paid into a supplier account, pay after leaving, and more), and cases that someone other than the investigator closes."],
+  ["/rates", "14. Exchange rates", "Record the day's dollar or other foreign rate and have a second person confirm it. Foreign orders and payments are judged against the company limits in naira using it."],
 ] as const;
 
 export default function Procurement() {

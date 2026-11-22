@@ -18,6 +18,7 @@ const steps = [
   ["/rates", "14. Exchange rates", "Record the day's dollar or other foreign rate and have a second person confirm it. Foreign orders and payments are judged against the company limits in naira using it."],
   ["/certificates", "15. Material certificates", "For steel and pipe: record the mill certificate and heat number against the delivery, attach it to the stock handed out, and see where every certificate went. One certificate can never cover more than it was issued for."],
   ["/phases", "16. Project phases", "Split a project into phases with their own budgets, approved by someone independent, and tag each charged cost to a phase. A project manager sees the projects he manages."],
+  ["/crews", "17. Casual labour", "Daily-paid welders, riggers and labourers: confirm each in person, submit the day's crew sheet, and have someone else approve it before it is charged to the project."],
 ] as const;
 
 export default function Procurement() {

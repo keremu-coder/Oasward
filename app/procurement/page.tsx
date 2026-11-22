@@ -17,6 +17,7 @@ const steps = [
   ["/investigations", "13. Investigations", "Findings that join records across screens (worker paid into a supplier account, pay after leaving, and more), and cases that someone other than the investigator closes."],
   ["/rates", "14. Exchange rates", "Record the day's dollar or other foreign rate and have a second person confirm it. Foreign orders and payments are judged against the company limits in naira using it."],
   ["/certificates", "15. Material certificates", "For steel and pipe: record the mill certificate and heat number against the delivery, attach it to the stock handed out, and see where every certificate went. One certificate can never cover more than it was issued for."],
+  ["/phases", "16. Project phases", "Split a project into phases with their own budgets, approved by someone independent, and tag each charged cost to a phase. A project manager sees the projects he manages."],
 ] as const;
 
 export default function Procurement() {

@@ -26,6 +26,7 @@ const WORDS: Record<string, string> = {
   reason_required: "Say why. Approvals need at least 5 characters, count adjustments at least 10.",
   issue_not_found: "That request was not found.",
   issue_out_of_order: "That request is at a different step now.",
+  certificate_required: "This item needs mill certificates covering the full quantity before it is handed out. Attach them on the Material certificates screen.",
   insufficient_stock: "There is not enough in stock for that.",
   count_evidence_required: "Upload physical evidence of the count for this item first, and have it accepted.",
   count_not_found: "That count was not found.",

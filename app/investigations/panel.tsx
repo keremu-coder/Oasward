@@ -13,6 +13,7 @@ const RULE: Record<string, string> = {
   paid_to_new_account: "Large payment to a newly verified account",
   count_came_up_short: "Stock count came up short",
   asset_without_invoice: "Large asset registered with no invoice",
+  heat_number_reused: "Same heat number on certificates from different suppliers",
 };
 const OUTCOME: Record<string, string> = { confirmed: "Confirmed", explained: "Explained", no_action: "No action needed" };
 

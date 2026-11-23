@@ -132,7 +132,7 @@ export function Home({
           Freeze every payment
         </button>
       ) : null}
-      <p className="home-co">{company}</p>
+      {company ? <p className="home-co">{company}</p> : null}
     </section>
   );
 }
@@ -163,6 +163,21 @@ export function MoreView({
               <span><strong>{row.title}</strong><small>{row.line}</small></span>
               <em aria-hidden="true">›</em>
             </button>
+          </li>
+        ))}
+      </ul>
+      <h2 className="home-h">Site and yard work</h2>
+      <ul>
+        {[
+          ["/morning", "Morning", "What is out today, what is waiting, what is nearest its budget."],
+          ["/crews", "Casual labour", "Crew sheets for daily-paid workers."],
+          ["/hires", "Hired equipment", "Cranes, trucks and generators on hire."],
+        ].map(([href, title, line]) => (
+          <li key={href}>
+            <a className="more-link" href={href}>
+              <span><strong>{title}</strong><small>{line}</small></span>
+              <em aria-hidden="true">›</em>
+            </a>
           </li>
         ))}
       </ul>

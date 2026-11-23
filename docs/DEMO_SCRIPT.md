@@ -81,7 +81,7 @@ Every screen answers one question: could one person do this alone? The system sa
 
 # Part 3: a contract at the yard (the pitch story)
 
-Fictional company: a Port Harcourt fabrication, engineering and marine yard (use a made-up name; never the real client's name or figures). One contract, followed from award to last payment, told as the project manager and the chief executive each see it. Steps marked (soon) need a slice from the pitch track in the roadmap (P2 to P7) and are shown only once built.
+Fictional company: a Port Harcourt fabrication, engineering and marine yard (use a made-up name; never the real client's name or figures). One contract, followed from award to last payment, told as the project manager and the chief executive each see it. Steps 9 to 12 are now built. The demo company is filled by db/demo/yard_seed.sql (see the roadmap, 2026-11-23): projects, phases, suppliers, a dollar rate, casual crews, a crane hire, two traps (a store hand paid into a supplier's account, a welding machine with no invoice) and a held payment are already in place when you open it, so you can start at the owner's morning screen (/morning) and open each item from there.
 
 **The story in one line for the chief executive:** "You win a contract. Money leaves through a dozen doors. Oasward makes sure every door needs two honest people, and tells you the moment two doors do not agree."
 

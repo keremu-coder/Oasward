@@ -10,6 +10,10 @@ import {
   flagsFor,
   hasRealCount,
   INDUSTRIES,
+  LINES,
+  LINES_BY_SIZE,
+  sectorNote,
+  companyLedger,
   initialLedger,
   invoiceFlag,
   goodsLine,
@@ -299,4 +303,20 @@ test("a freeze stops every payment, and an officer cannot set it", () => {
 test("procurement cannot release", () => {
   const ledger = { ...initialLedger(), role: "procurement" as const };
   assert.match(releaseBlock(paymentById("PW-0901"), ledger) ?? "", /cannot release/);
+});
+
+test("sector notes and small owner lines fit Nigerian SMEs", () => {
+  assert.deepEqual(LINES_BY_SIZE, [...LINES_BY_SIZE].sort((a, b) => a - b));
+  assert.equal(LINES_BY_SIZE[0], 1_000_000);
+  assert.equal(LINES[1], 50_000_000);
+  for (const item of INDUSTRIES) {
+    const note = sectorNote(item.id);
+    assert.ok(note.pain.length > 20, item.id);
+    assert.ok((LINES as readonly number[]).includes(note.line), item.id);
+  }
+  assert.ok(INDUSTRIES.some((item) => item.id === "market"));
+  assert.equal(sectorNote("market").line, 1_000_000);
+  const shop = companyLedger("Aba Test Stores", 1_000_000, "market");
+  assert.equal(shop.line, 1_000_000);
+  assert.equal(shop.industry, "market");
 });

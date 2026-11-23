@@ -144,7 +144,9 @@ export function doorsLeftOpen(ledger: Ledger): string | null {
   return `${open.map((way) => WAY_NAME[way]).join(", ")} can still pay without this file.`;
 }
 
-export const LINES = [20_000_000, 50_000_000, 100_000_000] as const;
+// New small lines were added at the end so LINES[1] stays NGN 50m; show them with LINES_BY_SIZE.
+export const LINES = [20_000_000, 50_000_000, 100_000_000, 1_000_000, 5_000_000, 10_000_000] as const;
+export const LINES_BY_SIZE: number[] = [...LINES].sort((a, b) => a - b);
 export const SAMPLE_GONE = 10_400_000_000;
 export const STORE_KEY = "mavren.ledger.v3";
 
@@ -773,6 +775,8 @@ export const INDUSTRIES: { id: string; name: string; start: string; trades: stri
   { id: "timber", name: "Timber and furniture", start: "The timber yard", trades: "Fitters, carpenters" },
   { id: "transport", name: "Transport and logistics", start: "The yard", trades: "Fitters, mechanics, drivers" },
   { id: "trade", name: "Trade and distribution", start: "The warehouse", trades: "Storekeepers" },
+  { id: "market", name: "Market trading (shops and stalls)", start: "The shop store", trades: "Shop managers, storekeepers, apprentices" },
+  { id: "retail", name: "Retail and supermarkets", start: "The stockroom", trades: "Storekeepers, cashiers, stock counters" },
   { id: "telecoms", name: "Telecoms", start: "The warehouse", trades: "Riggers, electricians" },
   { id: "healthcare", name: "Healthcare", start: "The hospital store", trades: "Storekeepers, plant fitters" },
   { id: "hospitality", name: "Hospitality", start: "The hotel store", trades: "Storekeepers" },
@@ -783,6 +787,28 @@ export const INDUSTRIES: { id: string; name: string; start: string; trades: stri
   { id: "professional", name: "Professional services", start: "The office", trades: "A service bill still waits for the owner." },
   { id: "public", name: "Public works", start: "The site store", trades: "Fitters and welders, masons, plant operators" },
 ];
+
+/**
+ * How insider loss shows up in each kind of business, and the owner line that fits it.
+ * Pain lines come from Nigerian reporting (CPPE 2026, ThisDay 2026, BusinessDay); see docs/MARKET_FIT.md.
+ * Oasward watches money going OUT. Takings at a till are not covered, and the lines say so.
+ */
+export const SECTOR_NOTES: Record<string, { pain: string; line: number }> = {
+  oil: { pain: "Split bills across look-alike vendors, inflated site costs, fuel and materials that never arrived, casual crew padded.", line: 50_000_000 },
+  maritime: { pain: "Split bills across look-alike vendors, inflated costs, hired equipment paid above what was certified, casual crew padded.", line: 50_000_000 },
+  manufacturing: { pain: "Inflated purchases, materials taken from the store, casual workers on the sheet who were never there.", line: 20_000_000 },
+  construction: { pain: "Inflated costs and kickbacks, site materials taken, casual crews and hired plant paid twice.", line: 20_000_000 },
+  hospitality: { pain: "Kitchen and housekeeping purchases inflated or taken, staff paid through a friendly vendor, repair bills for jobs not done.", line: 5_000_000 },
+  market: { pain: "A shop boy or relative paid as a supplier, stock bought at a higher price than agreed, restock money that never reached the supplier.", line: 1_000_000 },
+  retail: { pain: "Restock bills padded, a buyer favouring one vendor, stock written off that was taken. Takings at the till are not covered.", line: 5_000_000 },
+  trade: { pain: "Orders to a vendor the buyer is tied to, prices that creep, goods short at the warehouse gate.", line: 10_000_000 },
+  transport: { pain: "Fuel and repair bills for work not done, drivers pressed into false maintenance requests, a vendor tied to the fleet manager.", line: 10_000_000 },
+  healthcare: { pain: "Drug and consumable purchases inflated, a vendor tied to the store, goods short at the store gate.", line: 10_000_000 },
+  education: { pain: "Supplier bills padded, repairs paid and not done, bursary store goods short.", line: 5_000_000 },
+};
+export function sectorNote(id: string): { pain: string; line: number } {
+  return SECTOR_NOTES[id] ?? { pain: "Bills to a vendor tied to the buyer, prices that creep, goods short at the gate, one person starting and finishing a payment.", line: 20_000_000 };
+}
 
 export const ROLLOUT: { week: string; open: Department[]; line: string }[] = [
   {

@@ -10,7 +10,8 @@ import {
   HISTORY,
   INDUSTRIES,
   LAWS,
-  LINES,
+  LINES_BY_SIZE,
+  sectorNote,
   OFFICERS,
   ROLLOUT,
   SAMPLE_GONE,
@@ -155,7 +156,7 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
   const [ownBills, setOwnBills] = useState(0);
   const [live, setLive] = useState(false);
   const [tour, setTour] = useState(false);
-  const [trade, setTrade] = useState("trade");
+  const [trade, setTrade] = useState("oil");
   const [startLine, setStartLine] = useState(50_000_000);
   const [watchOn, setWatchOn] = useState(true);
   const [booksTick, setBooksTick] = useState(0);
@@ -1618,14 +1619,15 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
           </label>
           <label className="field">
             <span>What it does</span>
-            <select value={trade} onChange={(event) => setTrade(event.target.value)} aria-label="Industry">
+            <select value={trade} onChange={(event) => { setTrade(event.target.value); setStartLine(sectorNote(event.target.value).line); }} aria-label="Industry">
               {INDUSTRIES.map((item) => (
                 <option key={item.id} value={item.id}>{item.name}</option>
               ))}
             </select>
           </label>
+          <p className="fine-print">{sectorNote(trade).pain}</p>
           <div className="chips" aria-label="Owner line">
-            {LINES.map((line) => (
+            {LINES_BY_SIZE.map((line) => (
               <button key={line} type="button" aria-pressed={startLine === line} onClick={() => setStartLine(line)}>
                 {naira(line)}
               </button>
@@ -2005,7 +2007,7 @@ export function OwnerLocks({
         <p>{nairaFull(ledger.line)}</p>
       </div>
       <div className="line-row">
-        {LINES.map((line) => (
+        {LINES_BY_SIZE.map((line) => (
           <button key={line} type="button" aria-pressed={ledger.line === line} onClick={() => onLine(line)}>
             {naira(line)}
           </button>
@@ -2225,7 +2227,7 @@ export function DeskView({
           </div>
           <div className="line-row">
             {ledger.role === "chairman" ? (
-              LINES.map((line) => (
+              LINES_BY_SIZE.map((line) => (
                 <button key={line} type="button" aria-pressed={ledger.line === line} onClick={() => onLine(line)}>
                   {naira(line)}
                 </button>

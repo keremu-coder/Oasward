@@ -1711,7 +1711,7 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
       {notice && view !== "decide" ? <p className="notice">{notice}</p> : null}
 
       {view === "home" && ledger.role === "chairman" ? (
-        <Home ledger={ledger} company={companyName || "Your company"} onDecide={() => setView("decide")} onFreeze={(on) => freeze(on)} />
+        <Home ledger={ledger} company={companyName} onDecide={() => setView("decide")} onFreeze={(on) => freeze(on)} />
       ) : null}
       {view === "decide" && ledger.role === "chairman" ? (
         <Decide ledger={ledger} message={notice} onRelease={(id, why) => release(id, why)} onRefuse={(id, why) => refuse(id, why)} onDone={() => setView("home")} />

@@ -42,7 +42,7 @@ export default function Panel() {
         <b>Waiting for a decision</b>
         {total === 0 ? <div>Nothing is waiting on anyone.</div> : data.waiting.map((w) => (
           <a key={w.kind} href={w.href} style={link}>
-            <b>{w.count}</b> {w.label}{w.oldestDays >= 2 ? `, the oldest ${w.oldestDays} days` : ""}
+            {w.label}: <b>{w.count}</b>{w.oldestDays >= 2 ? `, the oldest ${w.oldestDays} days` : ""}
           </a>
         ))}
       </div>

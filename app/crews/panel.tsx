@@ -11,6 +11,8 @@ const SHEET: Record<string, string> = { SUBMITTED: "Waiting for approval", APPRO
 const DOC: Record<string, string> = { SUBMITTED: "waiting to be checked", VALIDATED: "being checked", INDEPENDENTLY_VERIFIED: "checked", ACCEPTED: "accepted", REJECTED: "rejected" };
 const naira = (minor: number) => `₦${(minor / 100).toLocaleString("en-NG", { minimumFractionDigits: 2 })}`;
 const today = () => new Date().toISOString().slice(0, 10);
+/** Offer a fresh confirmation in the last 15 days of the 90 a confirmation lasts. */
+const stale = (day: string | null) => !day || Date.now() - new Date(day).getTime() > 75 * 86400000;
 
 export default function Panel() {
   const [workers, setWorkers] = useState<Worker[] | null>(null);
@@ -157,8 +159,8 @@ export default function Panel() {
                     <input style={field} type="file" accept="application/pdf,image/jpeg,image/png" disabled={sending} onChange={(event) => { upload(w.id, event.target.files?.[0]); event.target.value = ""; }} />
                   </label>
                 ) : null}
-                {can.includes("worker.verify") && !w.mineProposed && accepted ? (
-                  <button style={button} type="button" disabled={sending} onClick={() => void run(() => post({ action: "verify", worker: w.id }), "Confirmed in person. This worker can be on crew sheets for 90 days.")}>I met this worker in person</button>
+                {can.includes("worker.verify") && !w.mineProposed && accepted && (w.state === "PROPOSED" || stale(w.verifiedAt)) ? (
+                  <button style={button} type="button" disabled={sending} onClick={() => void run(() => post({ action: "verify", worker: w.id }), "Confirmed in person. This worker can be on crew sheets for 90 days.")}>{w.state === "VERIFIED" ? "Confirm again, I met this worker" : "I met this worker in person"}</button>
                 ) : null}
               </div>
             ) : null}

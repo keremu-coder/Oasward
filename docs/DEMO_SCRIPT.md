@@ -81,7 +81,7 @@ Every screen answers one question: could one person do this alone? The system sa
 
 # Part 3: a contract at the yard (the pitch story)
 
-Fictional company: a Port Harcourt fabrication, engineering and marine yard (use a made-up name; never the real client's name or figures). One contract, followed from award to last payment, told as the project manager and the chief executive each see it. Steps 9 to 12 are now built. The demo company is filled by db/demo/yard_seed.sql (see the roadmap, 2026-11-23): projects, phases, suppliers, a dollar rate, casual crews, a crane hire, two traps (a store hand paid into a supplier's account, a welding machine with no invoice) and a held payment are already in place when you open it, so you can start at the owner's morning screen (/morning) and open each item from there.
+Fictional company: a Port Harcourt fabrication, engineering and marine yard (use a made-up name; never the real client's name or figures). One contract, followed from award to last payment, told as the project manager and the chief executive each see it. Every step is now built. The demo company is filled by db/demo/yard_seed.sql (see the roadmap, 2026-11-23): projects, phases, suppliers, a dollar rate, casual crews, a crane hire, two traps (a store hand paid into a supplier's account, a welding machine with no invoice) and a held payment are already in place when you open it, so you can start at the owner's morning screen (/morning) and open each item from there.
 
 **The story in one line for the chief executive:** "You win a contract. Money leaves through a dozen doors. Oasward makes sure every door needs two honest people, and tells you the moment two doors do not agree."
 
@@ -93,9 +93,11 @@ Fictional company: a Port Harcourt fabrication, engineering and marine yard (use
 6. People: a crew is added, one worker shares a bank account with a supplier. Investigations shows it as a question, with names, and opens a case. Closing it needs two notes from others and a different closer.
 7. Assets: a welding machine bought for NGN 3,500,000 and registered with no invoice. Investigations flags it.
 8. The big payment: a supplier changes bank account, then asks for a large payment. It is held, the owner releases it on the phone with passkey and six numbers. Show the same payment refused to a new account until it is verified.
-9. (soon, P2) A dollar invoice from a foreign supplier, with the rate recorded and the naira value fixed.
-10. (soon, P3) A mill certificate number on the steel, carried to the job. The same certificate used for more material than it covered is flagged.
-11. (soon, P4/P5) The project manager sees only his project, by phase; he cannot approve his own spend.
-12. Finish on the owner's morning screen: what is held, what stands out, which project is over budget.
+9. Foreign currency (Exchange rates, /rates): finance records the dollar rate, a different person confirms it. A dollar invoice is then valued in naira at the confirmed rate, so a dollar amount can never be judged as if it were naira. Already in the demo: a confirmed USD rate.
+10. Steel traceability (Certificates, /certificates): a mill certificate and heat number is recorded against a delivery with an accepted document, and carried to the issue and the job. One certificate can never back more steel than it covered, and a certificate-required item cannot leave the store without cover. (Needs a delivery, so show it live after step 2.)
+11. The project manager's view (Phases, /phases): the budget is split into phases (engineering, procurement, fabrication, testing) and costs are tagged to a phase. The manager sees his project by phase and cannot approve his own spend. Already in the demo: four approved phases on the flowline job.
+12. Casual labour (/crews): six welders, riggers and labourers, each met in person and confirmed by a different person. Show today's crew sheet waiting, and try to put a worker on a second sheet for the same day (refused). Approving charges the project once. Already in the demo.
+13. Hired equipment (/hires): a 50 tonne crane hired at an agreed daily rate for 14 days. The site logs each day, a different person confirms it, the supplier is claimed only for confirmed days at the agreed rate, and a third person certifies. Show the claim for more days than were confirmed being refused. Already in the demo: three certified days, one waiting, and a truck hire waiting for approval.
+14. Finish on the owner's morning screen (/morning): money out today, what waits for him and for how many days, the findings, and the projects nearest their budget. Already in the demo.
 
 Say plainly in the room: nothing here moves money by itself, the owner's release is the last door, and the record cannot be edited, only added to.

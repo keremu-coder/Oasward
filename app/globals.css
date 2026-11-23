@@ -663,7 +663,7 @@ button.scan strong, article.scan strong {
 @keyframes splash-pulse { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .splash-line { animation: none; } }
 
-.shell.has-dock { padding-bottom: calc(120px + env(safe-area-inset-bottom)); }
+.shell.has-dock { padding-bottom: calc(160px + env(safe-area-inset-bottom)); }
 .dock {
   position: fixed;
   left: 12px;
@@ -754,7 +754,8 @@ button.scan strong, article.scan strong {
 .home-stats b.alert { color: var(--alert); }
 .home-h { margin: 8px 2px 0; color: var(--soft); font-size: 12px; font-weight: 650; letter-spacing: 0.1em; text-transform: uppercase; }
 .found, .more ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.found button, .more button {
+.more-link { text-decoration: none; color: inherit; }
+.found button, .more button, .more-link {
   display: flex;
   align-items: center;
   gap: 12px;

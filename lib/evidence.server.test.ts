@@ -9,12 +9,12 @@ const ME = "22222222-2222-4222-8222-222222222222";
 const EV = "33333333-3333-4333-8333-333333333333";
 const company = { tenant: T, owner: ME };
 
-function fake(log: string[], opts: { state?: string; failWith?: string; accepted?: boolean } = {}): Pool {
+function fake(log: string[], opts: { state?: string; failWith?: string; accepted?: boolean; sha?: Buffer } = {}): Pool {
   const client = {
     async query(text: string, values?: unknown[]) {
       log.push(text.trim().split(/[\s(]/)[1] + ":" + JSON.stringify(values ?? []));
       if (opts.failWith && /record_evidence_access|advance_evidence|verify_bank_account/.test(text)) throw new Error(opts.failWith);
-      if (text.includes("from core.evidence_objects where id")) return { rows: [{ state: opts.state ?? "SUBMITTED", storage_ref: "sealed:44444444-4444-4444-8444-444444444444" }] };
+      if (text.includes("from core.evidence_objects where id")) return { rows: [{ state: opts.state ?? "SUBMITTED", storage_ref: "sealed:44444444-4444-4444-8444-444444444444", sha256: opts.sha ?? createHash("sha256").update("hello").digest() }] };
       if (text.includes("evidence_type = 'bank_confirmation'")) return { rows: opts.accepted === false ? [] : [{ id: EV }] };
       if (text.includes("submit_evidence")) return { rows: [{ id: EV }] };
       return { rows: [{}] };
@@ -80,6 +80,13 @@ test("opening a document is recorded first, and a refused seat gets no file", as
   useCorePool(fake([], { failWith: "permission_denied: audit.read" }));
   const refused = await openDocument(company, "home", ME, EV, vault([]));
   assert.ok("error" in refused && /cannot do this step/.test(refused.error));
+});
+
+test("a file that no longer matches its fingerprint is not opened", async () => {
+  useCorePool(fake([], { sha: createHash("sha256").update("something else").digest() }));
+  const out = await openDocument(company, "home", ME, EV, vault([]));
+  assert.ok("error" in out && /fingerprint/.test(out.error));
+  useCorePool(fake([], { sha: undefined }));
 });
 
 test("an account is verified only with accepted bank proof", async () => {

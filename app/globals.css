@@ -34,61 +34,65 @@
   --brass-soft: var(--warn-soft);
   --hold: var(--warn);
   --serif: var(--sans);
+  --display: ui-serif, "New York", "Iowan Old Style", Georgia, "Times New Roman", serif;
+  --on-accent: #fffaf0;
   color-scheme: light;
 }
 
 /* Night. Followed automatically at night on the phone, or chosen with the switch. */
 :root[data-theme="dark"] {
-  --bg: #05080f;
-  --card: #0c121f;
-  --field: #080d17;
-  --ink: #efe8d6;
-  --soft: #a3aabd;
-  --faint: #6c7488;
-  --line: #1a2336;
-  --tray: #0a0f19;
-  --tab: #18213a;
-  --accent: #dcb56a;
-  --accent-soft: #2a2312;
-  --alert: #ff7b6b;
+  --bg: #0a0d14;
+  --card: #121722;
+  --field: #0d121c;
+  --ink: #f4efe6;
+  --soft: #a9afbc;
+  --faint: #8a92a4;
+  --line: #212839;
+  --tray: #0e131d;
+  --tab: #1a2030;
+  --accent: #d9b26a;
+  --accent-soft: #2b2414;
+  --alert: #f2917f;
   --alert-soft: #2b1411;
   --on-alert: #1c0a07;
   --warn: #e3a64c;
   --warn-soft: #2a1e0b;
-  --ok: #63d093;
+  --ok: #7fd3b0;
   --ok-soft: #0e2a1b;
   --glow-a: #3b2f12;
   --glow-b: #13204a;
   --glow-c: #0f1a36;
   --ring: rgba(220, 181, 106, 0.55);
   --shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 22px 44px -22px rgba(0, 0, 0, 0.9);
+  --on-accent: #1a1306;
   color-scheme: dark;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #05080f;
-    --card: #0c121f;
-    --field: #080d17;
-    --ink: #efe8d6;
-    --soft: #a3aabd;
-    --faint: #6c7488;
-    --line: #1a2336;
-    --tray: #0a0f19;
-    --tab: #18213a;
-    --accent: #dcb56a;
-    --accent-soft: #2a2312;
-    --alert: #ff7b6b;
+    --bg: #0a0d14;
+    --card: #121722;
+    --field: #0d121c;
+    --ink: #f4efe6;
+    --soft: #a9afbc;
+    --faint: #8a92a4;
+    --line: #212839;
+    --tray: #0e131d;
+    --tab: #1a2030;
+    --accent: #d9b26a;
+    --accent-soft: #2b2414;
+    --alert: #f2917f;
     --alert-soft: #2b1411;
     --on-alert: #1c0a07;
     --warn: #e3a64c;
     --warn-soft: #2a1e0b;
-    --ok: #63d093;
+    --ok: #7fd3b0;
     --ok-soft: #0e2a1b;
     --glow-a: #3b2f12;
     --glow-b: #13204a;
     --glow-c: #0f1a36;
     --ring: rgba(220, 181, 106, 0.55);
     --shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 22px 44px -22px rgba(0, 0, 0, 0.9);
+    --on-accent: #1a1306;
     color-scheme: dark;
   }
 }
@@ -832,3 +836,89 @@ html { background: var(--bg); overscroll-behavior-y: none; }
 .notice button { border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 999px; padding: 8px 14px; font-weight: 600; }
 .notice + .home, .notice + .decide { margin-top: 14px; }
 .today-return { position: static; width: auto; min-height: 44px; margin: 0 0 8px; padding: 6px 4px; border: 0; background: transparent; color: var(--accent); font-weight: 650; text-align: left; }
+
+
+/* ===== Owner experience, refined (2026-11). Private-bank calm: serif money, one gold action per screen, hairlines. ===== */
+.home-hero {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--card) 94%, var(--ink)) 0%, var(--card) 100%);
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--line));
+  border-radius: 26px;
+  padding: 20px 20px 20px;
+  gap: 6px;
+}
+.home-hero.high, .home-hero.frozen { border-left: 1px solid color-mix(in srgb, var(--alert) 55%, var(--line)); border-color: color-mix(in srgb, var(--alert) 55%, var(--line)); }
+.home-hero.watch, .home-hero.quiet { border-left: 1px solid color-mix(in srgb, var(--accent) 40%, var(--line)); }
+.home-label, .home-h { letter-spacing: 0.16em; font-weight: 600; }
+.home-big { font-family: var(--display); font-weight: 400; letter-spacing: -0.03em; font-size: 72px; }
+.home-big.small { font-size: 34px; letter-spacing: -0.015em; }
+.home-line { font-size: 16px; }
+.go, .decide-go, .decide-row .decide-yes {
+  background: var(--accent);
+  color: var(--on-accent);
+  border: 0;
+  font-weight: 650;
+  letter-spacing: 0.005em;
+}
+.go { border-radius: 16px; min-height: 54px; }
+.home-stats div { background: transparent; border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; }
+.home-stats span { letter-spacing: 0.1em; text-transform: uppercase; font-size: 11px; font-weight: 600; }
+.home-stats b { font-family: var(--display); font-weight: 400; font-size: 21px; letter-spacing: -0.01em; }
+.found button, .more button, .more-link { border-radius: 16px; background: var(--card); transition: border-color 0.15s ease, background 0.15s ease; }
+.found button:hover, .more button:hover, .more-link:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.found strong, .more strong { font-weight: 600; }
+.more .home-h { margin-top: 18px; }
+
+/* Bottom bar: frosted, quiet, gold only on the place you are */
+.dock {
+  background: color-mix(in srgb, var(--card) 86%, transparent);
+  -webkit-backdrop-filter: blur(20px) saturate(1.3);
+  backdrop-filter: blur(20px) saturate(1.3);
+  border-radius: 26px;
+}
+.dock button { font-weight: 550; letter-spacing: 0.01em; }
+.dock button[aria-current="page"] { background: var(--accent-soft); color: var(--accent); }
+.dock .badge { background: var(--accent); color: var(--on-accent); font-weight: 700; }
+
+/* Decide: the money is the largest thing on the screen */
+.decide-card { border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line)); border-left: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line)); border-radius: 26px; padding: 20px; }
+.decide-card.hard { border-color: color-mix(in srgb, var(--alert) 55%, var(--line)); }
+.decide-card.ok { border-color: color-mix(in srgb, var(--ok) 45%, var(--line)); }
+.decide-card h2 { font-family: var(--display); font-weight: 400; font-size: 44px; letter-spacing: -0.03em; margin: 6px 0 4px; }
+.decide-advice span { letter-spacing: 0.1em; text-transform: uppercase; font-size: 11px; font-weight: 600; }
+.decide-advice strong { font-family: var(--display); font-weight: 500; font-size: 22px; }
+.decide-chain li { border-radius: 16px; }
+.decide-row .decide-no { background: transparent; color: var(--alert); border: 1px solid color-mix(in srgb, var(--alert) 60%, var(--line)); }
+.decide-row button { border-radius: 16px; }
+.decide-count { letter-spacing: 0.1em; text-transform: uppercase; font-size: 11px; font-weight: 600; }
+
+/* ===== iPad and wide screens ===== */
+@media (min-width: 768px) {
+  .shell { width: min(1180px, 100%); padding: 32px 36px 72px; }
+  .shell.has-dock { padding-bottom: 72px; }
+  .home { grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr); column-gap: 28px; row-gap: 14px; align-content: start; align-items: start; }
+  .home-hero { grid-column: 1; grid-row: 1 / span 2; padding: 28px; }
+  .home-stats { grid-column: 1; grid-row: 3; }
+  .home-h { grid-column: 2; grid-row: 1; align-self: end; margin-top: 0; }
+  .found { grid-column: 2; grid-row: 2 / span 2; }
+  .home > .quiet, .home > .home-co { grid-column: 1 / -1; }
+  .home-big { font-size: 96px; }
+  .decide, .more { max-width: 680px; margin-left: auto; margin-right: auto; }
+  .decide-actions, .decide-ask { bottom: 24px; }
+}
+/* iPad landscape and desktop: the bottom bar becomes a quiet rail on the left, in thumb reach */
+@media (min-width: 1000px) {
+  .shell.has-dock { padding-left: 132px; }
+  .dock {
+    left: max(20px, env(safe-area-inset-left));
+    right: auto;
+    top: 50%;
+    bottom: auto;
+    transform: translateY(-50%);
+    width: 84px;
+    margin: 0;
+    grid-template-columns: 1fr;
+    gap: 6px;
+    padding: 8px;
+  }
+}
+@media (hover: none) and (pointer: coarse) { .found button:hover, .more button:hover, .more-link:hover { border-color: var(--line); } }

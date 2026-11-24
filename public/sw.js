@@ -1,4 +1,4 @@
-const SHELL = "mavren-shell-v5";
+const SHELL = "mavren-shell-v6";
 
 function listed(html) {
   const urls = new Set(["/", "/manifest.webmanifest", "/sw.js"]);

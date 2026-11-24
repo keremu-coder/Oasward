@@ -10,7 +10,9 @@ export const metadata: Metadata = {
   title: BRAND,
   description: "Payment control. One person cannot raise a vendor and pay that vendor.",
   manifest: "/manifest.webmanifest",
-  appleWebApp: { capable: true, title: BRAND },
+  appleWebApp: { capable: true, title: BRAND, statusBarStyle: "black-translucent" },
+  icons: { icon: [{ url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" }, { url: "/icons/icon-512.png", sizes: "512x512", type: "image/png" }], apple: [{ url: "/apple-touch-icon.png", sizes: "180x180" }] },
+  formatDetection: { telephone: false, email: false, address: false },
 };
 
 export const viewport: Viewport = {
@@ -22,11 +24,11 @@ export const viewport: Viewport = {
   viewportFit: "cover",
   themeColor: [
     { media: "(prefers-color-scheme: light)", color: "#f1e9da" },
-    { media: "(prefers-color-scheme: dark)", color: "#05080f" },
+    { media: "(prefers-color-scheme: dark)", color: "#0a0d14" },
   ],
 };
 
-const THEME_SCRIPT = `try{var t=localStorage.getItem("oasward-theme");if(t==="dark"||t==="light"){document.documentElement.setAttribute("data-theme",t);var c=t==="dark"?"#05080f":"#f1e9da";document.querySelectorAll('meta[name=theme-color]').forEach(function(m){m.setAttribute("content",c)})}}catch(e){}`;
+const THEME_SCRIPT = `try{var t=localStorage.getItem("oasward-theme");if(t==="dark"||t==="light"){document.documentElement.setAttribute("data-theme",t);var c=t==="dark"?"#0a0d14":"#f1e9da";document.querySelectorAll('meta[name=theme-color]').forEach(function(m){m.setAttribute("content",c)})}}catch(e){}`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

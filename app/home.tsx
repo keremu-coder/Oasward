@@ -166,6 +166,23 @@ export function MoreView({
           </li>
         ))}
       </ul>
+      <h2 className="home-h">Buying, paying and control</h2>
+      <ul>
+        {[
+          ["/procurement", "Buying and paying", "Orders, delivery, invoices, payments, stock, documents and every control step in order."],
+          ["/projects", "Projects", "Budgets, what each project has spent, and who approved it."],
+          ["/investigations", "Investigations", "Findings across records and the cases opened on them."],
+          ["/payroll", "Workers and payroll", "Verified workers and monthly pay runs."],
+          ["/held-payments", "Payments held for you", "Payments waiting for a decision."],
+        ].map(([href, title, line]) => (
+          <li key={href}>
+            <a className="more-link" href={href}>
+              <span><strong>{title}</strong><small>{line}</small></span>
+              <em aria-hidden="true">›</em>
+            </a>
+          </li>
+        ))}
+      </ul>
       <h2 className="home-h">Site and yard work</h2>
       <ul>
         {[

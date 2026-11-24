@@ -1243,6 +1243,8 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
 
   async function leave() {
     await fetch("/api/enter", { method: "DELETE" }).catch(() => undefined);
+    // Saved copies of company pages must not stay on a shared phone after sign-out.
+    if ("serviceWorker" in navigator) navigator.serviceWorker.controller?.postMessage("clear-pages");
     // Changes made without signal that have not reached the server stay on the device, sealed. Nothing else is kept.
     if (await hasUnsent()) lockYard();
     else await clearYard();

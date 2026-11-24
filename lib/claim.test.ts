@@ -8,6 +8,7 @@ import { test } from "node:test";
 process.chdir(mkdtempSync(path.join(tmpdir(), "mavren-claim-")));
 const env = process.env as Record<string, string | undefined>;
 env.MAVREN_SESSION_SECRET = "c".repeat(40);
+env.MAVREN_STORE = "file"; // production must name its store; these tests use local files
 const KEY = "k".repeat(40);
 
 test("in production nobody can claim the owner seat when the server has no setup key", async () => {

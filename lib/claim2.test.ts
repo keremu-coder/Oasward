@@ -7,6 +7,7 @@ import { test } from "node:test";
 process.chdir(mkdtempSync(path.join(tmpdir(), "mavren-claim2-")));
 const env = process.env as Record<string, string | undefined>;
 env.MAVREN_SESSION_SECRET = "c".repeat(40);
+env.MAVREN_STORE = "file";
 env.NODE_ENV = "production";
 const KEY = "k".repeat(40);
 env.MAVREN_SETUP_TOKEN = KEY;

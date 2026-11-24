@@ -663,7 +663,8 @@ button.scan strong, article.scan strong {
 @keyframes splash-pulse { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .splash-line { animation: none; } }
 
-.shell.has-dock { padding-bottom: calc(160px + env(safe-area-inset-bottom)); }
+.shell.has-dock { padding-bottom: calc(104px + env(safe-area-inset-bottom)); }
+html { background: var(--bg); overscroll-behavior-y: none; }
 .dock {
   position: fixed;
   left: 12px;

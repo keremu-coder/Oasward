@@ -29,13 +29,19 @@ export function useCorePool(next: Pool | null, login: Login = "app"): void {
   else delete pools[login];
 }
 
+/** With OASWARD_CORE_CA (the provider's PEM certificate) the server certificate is verified. Without it the link is encrypted but the server is not verified. */
+function sslFor() {
+  const ca = process.env.OASWARD_CORE_CA;
+  return ca ? { ca: ca.replace(/\\n/g, "\n"), rejectUnauthorized: true } : { rejectUnauthorized: false };
+}
+
 async function database(login: Login): Promise<Pool> {
   const have = pools[login];
   if (have) return have;
   const url = process.env[ENV[login]];
   if (!url) throw new Error(`${ENV[login]} is not set. The core database is switched off.`);
   const { default: pg } = await import("pg");
-  const made = new pg.Pool({ connectionString: url, max: 5, ssl: { rejectUnauthorized: false } }) as unknown as Pool;
+  const made = new pg.Pool({ connectionString: url, max: 5, ssl: sslFor() }) as unknown as Pool;
   pools[login] = made;
   return made;
 }

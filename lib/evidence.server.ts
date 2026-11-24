@@ -93,13 +93,16 @@ export async function openDocument(company: Owner, key: string, me: string, id: 
   try {
     const ref = await withTenant(company.tenant, async (db) => {
       await db.query("select core.record_evidence_access($1::uuid,$2::uuid,$3::uuid,$4,$5)", [company.tenant, id, me, "reviewing the document", "documents-screen"]);
-      const out = await db.query("select storage_ref from core.evidence_objects where id = $1::uuid", [id]);
-      return String(out.rows[0]?.storage_ref ?? "");
+      const out = await db.query("select storage_ref, sha256 from core.evidence_objects where id = $1::uuid", [id]);
+      return { ref: String(out.rows[0]?.storage_ref ?? ""), sha: out.rows[0]?.sha256 as Buffer | undefined };
     });
-    if (!ref.startsWith("sealed:")) return { error: "This document is not stored here." };
-    const doc = await (vault ?? (await door())).read(key, ref.slice(7));
+    if (!ref.ref.startsWith("sealed:")) return { error: "This document is not stored here." };
+    const doc = await (vault ?? (await door())).read(key, ref.ref.slice(7));
     if (!doc) return { error: "The file could not be found." };
-    return { doc: { name: doc.name, mime: doc.mime, bytes: Buffer.from(doc.data, "base64") } };
+    const bytes = Buffer.from(doc.data, "base64");
+    // Fail closed: the file must match the fingerprint taken at upload.
+    if (!ref.sha || !createHash("sha256").update(bytes).digest().equals(Buffer.from(ref.sha))) return { error: "This file does not match the fingerprint taken when it was uploaded, so it was not opened." };
+    return { doc: { name: doc.name, mime: doc.mime, bytes } };
   } catch (error) {
     return { error: sayWhy(error) };
   }

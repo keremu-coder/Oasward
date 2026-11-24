@@ -27,7 +27,7 @@ end $$;
 
 do $$
 declare a jsonb := t.company('Golf'); tn uuid; own uuid; proc uuid; fin uuid; dir uuid; aud uuid; emp uuid; sto uuid; sysid uuid;
-  b uuid; s uuid; acct uuid; ev uuid; inv1 uuid; inv2 uuid; inv3 uuid; inv4 uuid; r jsonb; p1 uuid; p2 uuid; p3 uuid; p4 uuid; h uuid; evp uuid; su uuid; res text;
+  b uuid; s uuid; acct uuid; ev uuid; inv1 uuid; inv2 uuid; inv3 uuid; inv4 uuid; r jsonb; p1 uuid; p2 uuid; p3 uuid; p4 uuid; h uuid; evp uuid; su uuid; res text; aud2 uuid;
 begin
   tn := (a->>'tenant')::uuid; own := (a->>'owner')::uuid; proc := (a->>'procurement')::uuid; fin := (a->>'finance')::uuid; dir := (a->>'director')::uuid;
   aud := (a->>'auditor')::uuid; emp := (a->>'employee')::uuid; sto := (a->>'storekeeper')::uuid; sysid := (a->>'system')::uuid;
@@ -91,7 +91,9 @@ begin
   perform t.expect_error(format('select core.confirm_payment(%L,%L,%L,580000000,''1012345678'',null)', tn, fin, p1), 'permission_denied');
   perform t.eq(core.confirm_payment(tn, aud, p1, 580000000, '1012345678', 'c'), 'CONFIRMED', 'bank confirmed');
   perform t.expect_error(format('select core.reconcile_payment(%L,%L,%L,null)', tn, fin, p1), 'separation_of_duties');
-  perform core.reconcile_payment(tn, aud, p1, 'c');
+  perform t.expect_error(format('select core.reconcile_payment(%L,%L,%L,null)', tn, aud, p1), 'separation_of_duties');
+  aud2 := core.add_member(tn, own, 'Golf second auditor', 'auditor', 'fixture');
+  perform core.reconcile_payment(tn, aud2, p1, 'c');
   perform t.eq((select state from core.purchase_orders where id = (select order_id from core.payments where id = p1)), 'CLOSED', 'order closed');
   perform t.expect_error(format('update core.payments set state = ''APPROVED'' where id = %L', p1), 'payment_out_of_order');
   perform t.expect_error(format('delete from core.payments where id = %L', p1), 'append_only');

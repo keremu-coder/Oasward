@@ -1,7 +1,7 @@
 begin;
 do $$
 declare a jsonb := t.company('Oscar'); tn uuid; own uuid; fin uuid; proc uuid; sto uuid; aud uuid; emp uuid; dir uuid; sysid uuid;
-  w1 uuid; w2 uuid; w3 uuid; w4 uuid; w5 uuid; w6 uuid; ev uuid; ev2 uuid; ev3 uuid; run1 uuid; run2 uuid; run3 uuid; ch uuid; n int; i int;
+  w1 uuid; w2 uuid; w3 uuid; w4 uuid; w5 uuid; w6 uuid; ev uuid; ev2 uuid; ev3 uuid; run1 uuid; run2 uuid; run3 uuid; run9 uuid; ch uuid; n int; i int;
 begin
   tn := (a->>'tenant')::uuid; own := (a->>'owner')::uuid; fin := (a->>'finance')::uuid; proc := (a->>'procurement')::uuid; sto := (a->>'storekeeper')::uuid;
   aud := (a->>'auditor')::uuid; emp := (a->>'employee')::uuid; dir := (a->>'director')::uuid; sysid := (a->>'system')::uuid;
@@ -71,6 +71,12 @@ begin
   perform core.end_worker(tn, fin, w3, 'c');
   perform t.expect_error(format('select core.decide_payroll(%L,%L,%L,''approve'',''growth and a pay rise'',null)', tn, dir, run2), 'worker_left');
   perform core.decide_payroll(tn, dir, run2, 'reject', 'prepare again without the leaver', 'c');
+  -- a worker whose verification runs out between preparing and approving blocks approval
+  run9 := core.prepare_payroll(tn, fin, '2027-01', 'c');
+  update core.workers set verified_at = now() - interval '400 days' where id = w1;
+  perform t.expect_error(format('select core.decide_payroll(%L,%L,%L,''approve'',''growth and a pay rise'',null)', tn, dir, run9), 'worker_not_verified');
+  update core.workers set verified_at = now() where id = w1;
+  perform core.decide_payroll(tn, dir, run9, 'reject', 'testing the expiry check', 'c');
   perform t.expect_error(format('select core.verify_worker(%L,%L,%L,%L,null)', tn, dir, w3, ev), 'worker_left');
   -- the account of a worker who left is free again, but the new person starts unconfirmed
   w4 := core.propose_worker(tn, fin, 'Chi Again', 'Guard', 3000000, 'UBA', '0333333333', 'c');

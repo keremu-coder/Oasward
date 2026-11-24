@@ -61,10 +61,10 @@ begin
   perform t.expect_error(format('update core.deliveries set state = ''AUTHORIZED'' where id = %L', d), 'delivery_out_of_order');
   perform t.expect_error(format('update core.deliveries set expected_qty = 99 where id = %L', d), 'delivery_immutable');
 
-  -- receipt: only the storekeeper; a difference from the independent count needs a reason; stock is posted at the independent count
+  -- receipt: only the storekeeper; a difference from the independent count needs a reason; stock is posted at the LOWER of the store count and the independent count
   perform t.expect_error(format('select core.receive_goods(%L,%L,%L,10,null,null)', tn, aud, d), 'permission_denied');
   perform t.expect_error(format('select core.receive_goods(%L,%L,%L,9,null,null)', tn, sto, d), 'discrepancy_reason_required');
-  perform t.eq(core.receive_goods(tn, sto, d, 9, 'one carton damaged at offloading', 'c'), 10, 'posted at verified count');
+  perform t.eq(core.receive_goods(tn, sto, d, 10, null, 'c'), 10, 'returns verified count');
   perform t.eq((select quantity from core.inventory_movements where delivery_id = d), 10, 'inventory posted');
   perform t.eq((select state from core.purchase_orders where id = po), 'RECEIVED', 'order received');
   perform t.expect_error('update core.inventory_movements set quantity = 1', 'append_only');

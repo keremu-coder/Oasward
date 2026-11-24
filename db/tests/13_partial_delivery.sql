@@ -1,6 +1,6 @@
 begin;
 -- Helper: one full delivery step chain for a delivery id (gate, accepted count, verify, receive).
-create function t.deliver(a jsonb, d uuid, qty int, tag text) returns void language plpgsql as $$
+create function t.deliver_store(a jsonb, d uuid, qty int, store_qty int, tag text) returns void language plpgsql as $$
 declare tn uuid := (a->>'tenant')::uuid; ev uuid;
 begin
   perform core.record_gate_entry(tn, (a->>'employee')::uuid, d, 'Truck PHC-' || tag || ' waybill', 'c');
@@ -9,8 +9,10 @@ begin
   perform core.advance_evidence(tn, ev, (a->>'auditor')::uuid, 'INDEPENDENTLY_VERIFIED', 'recounted', null);
   perform core.advance_evidence(tn, ev, (a->>'auditor')::uuid, 'ACCEPTED', null, null);
   perform core.verify_quantity(tn, (a->>'auditor')::uuid, d, qty, ev, 'c');
-  perform core.receive_goods(tn, (a->>'storekeeper')::uuid, d, qty, null, 'c');
+  perform core.receive_goods(tn, (a->>'storekeeper')::uuid, d, store_qty, case when store_qty <> qty then 'carton damaged at offloading' else null end, 'c');
 end $$;
+create function t.deliver(a jsonb, d uuid, qty int, tag text) returns void language plpgsql as $$
+begin perform t.deliver_store(a, d, qty, qty, tag); end $$;
 
 do $$
 declare a jsonb := t.company('Golf'); tn uuid; own uuid; proc uuid; fin uuid; dir uuid; aud uuid; emp uuid; sto uuid; sysid uuid;
@@ -59,10 +61,15 @@ begin
   -- second load: cannot exceed what is outstanding (6), and the order completes only when stock reaches 10
   perform t.expect_error(format('select core.authorize_delivery(%L,%L,%L,7,10,current_date+6,'''',null)', tn, dir, po), 'delivery_exceeds_order');
   d2 := core.authorize_delivery(tn, dir, po, 6, 10, current_date + 6, 'Haulage', 'c');
-  perform t.deliver(a, d2, 6, 'P2');
+  -- the store counts 5 where the independent count is 6: stock takes the LOWER number, so the order is not complete yet
+  perform t.deliver_store(a, d2, 6, 5, 'P2');
+  perform t.eq((select quantity from core.inventory_movements where delivery_id = d2), 5, 'stock posted at the lower count');
+  perform t.eq((select state from core.purchase_orders where id = po), 'APPROVED', 'order still open while one unit is missing');
+  d3 := core.authorize_delivery(tn, dir, po, 1, 10, current_date + 7, 'Haulage', 'c');
+  perform t.deliver(a, d3, 1, 'P3');
   perform t.eq((select state from core.purchase_orders where id = po), 'RECEIVED', 'order received when stock reaches the ordered quantity');
   perform t.expect_error(format('select core.authorize_delivery(%L,%L,%L,1,10,current_date+7,'''',null)', tn, dir, po), 'order_not_approved');
-  perform t.eq((select sum(quantity) from core.inventory_movements where order_id = po)::int, 10, 'stock posted in two loads');
+  perform t.eq((select sum(quantity) from core.inventory_movements where order_id = po)::int, 10, 'stock posted in three loads');
 
   -- second invoice, 6 units, matches; paying only the first does not close the order, paying both does
   i3 := core.submit_invoice(tn, fin, po, 'INV-P3', 6, 348000000, 'NGN', '1012345678',

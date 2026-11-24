@@ -14,6 +14,7 @@ const WORDS: Record<string, string> = {
   account_shared: "Another worker who has not left already uses this bank account.",
   worker_not_found: "That worker was not found.",
   worker_left: "That worker has left.",
+  worker_not_verified: "A worker in this run is no longer verified or the check is out of date. Prepare the run again.",
   worker_evidence_required: "Upload evidence that you met this worker in person first, and have it accepted by a different person.",
   worker_evidence_old: "This evidence is not newer than the last confirmation. Upload a new photo or sheet.",
   amount_invalid: "Write the pay in naira.",

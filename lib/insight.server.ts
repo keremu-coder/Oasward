@@ -43,7 +43,8 @@ export async function overview(company: Owner, me: string, canRead: boolean): Pr
     }
     return {
       findings,
-      cases: c.rows.map((x) => ({
+      // Allegations and notes: audit seats see every case; any other seat sees only the cases it opened itself.
+      cases: c.rows.filter((x) => canRead || String(x.opened_by) === me).map((x) => ({
         id: String(x.id), rule: String(x.rule), title: String(x.title), state: String(x.state), outcome: x.outcome ? String(x.outcome) : null, closeReason: x.close_reason ? String(x.close_reason) : null,
         openedBy: String(x.opener), mineOpened: String(x.opened_by) === me,
         notes: n.rows.filter((z) => String(z.case_id) === String(x.id)).map((z) => ({ author: String(z.display_name), body: String(z.body), at: new Date(String(z.created_at)).toISOString() })),

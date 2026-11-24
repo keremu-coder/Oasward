@@ -1,4 +1,12 @@
-const SHELL = "mavren-shell-v6";
+const SHELL = "mavren-shell-v7";
+const PAGES = "mavren-pages-v7";
+const ROUTES = ["/", "/procurement", "/projects", "/investigations", "/payroll", "/held-payments", "/payables", "/orders", "/stock", "/morning", "/crews", "/hires", "/privacy", "/terms", "/security", "/support"];
+const keep = new Set([SHELL, PAGES]);
+
+// Pages hold company figures. They are kept for offline reading and wiped on sign-out.
+function isPage(request, url) {
+  return request.mode === "navigate" || request.headers.get("RSC") === "1" || url.searchParams.has("_rsc");
+}
 
 function listed(html) {
   const urls = new Set(["/", "/manifest.webmanifest", "/sw.js"]);
@@ -12,6 +20,17 @@ function listed(html) {
 async function warm(cache) {
   const res = await fetch("/");
   if (res.ok) await cache.put("/", res.clone());
+  await Promise.all(
+    ROUTES.filter((r) => r !== "/").map(async (route) => {
+      try {
+        const page = await fetch(route, { credentials: "same-origin" });
+        // Only a real page is kept. A sign-in redirect or an error is not.
+        if (page.ok && !page.redirected) await (await caches.open(PAGES)).put(route, page);
+      } catch {
+        /* a route that is not reachable now is fetched when it is first opened */
+      }
+    }),
+  );
   const html = await res.text();
   await Promise.all(
     listed(html).map(async (url) => {
@@ -32,8 +51,13 @@ self.addEventListener("install", (event) => {
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    caches.keys().then((keys) => Promise.all(keys.filter((key) => key !== SHELL).map((key) => caches.delete(key)))).then(() => self.clients.claim()),
+    caches.keys().then((keys) => Promise.all(keys.filter((key) => !keep.has(key)).map((key) => caches.delete(key)))).then(() => self.clients.claim()),
   );
+});
+
+self.addEventListener("message", (event) => {
+  if (event.data === "clear-pages") event.waitUntil(caches.delete(PAGES));
+  if (event.data === "skip-waiting") self.skipWaiting();
 });
 
 self.addEventListener("push", (event) => {
@@ -55,16 +79,18 @@ self.addEventListener("notificationclick", (event) => {
 });
 
 self.addEventListener("fetch", (event) => {
-  const url = new URL(event.request.url);
-  if (url.origin !== self.location.origin || event.request.method !== "GET") return;
+  const request = event.request;
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin || request.method !== "GET") return;
   if (url.pathname.startsWith("/api/")) return;
+  const page = isPage(request, url);
   event.respondWith(
     (async () => {
-      const cache = await caches.open(SHELL);
-      const hit = await cache.match(event.request);
-      const fresh = fetch(event.request)
+      const cache = await caches.open(page ? PAGES : SHELL);
+      const hit = (await cache.match(request)) || (page ? await cache.match(url.pathname) : undefined);
+      const fresh = fetch(request)
         .then((res) => {
-          if (res.ok) cache.put(event.request, res.clone()).catch(() => undefined);
+          if (res.ok && !res.redirected) cache.put(request, res.clone()).catch(() => undefined);
           return res;
         })
         .catch(() => null);
@@ -74,11 +100,11 @@ self.addEventListener("fetch", (event) => {
       }
       const res = await fresh;
       if (res) return res;
-      if (event.request.mode === "navigate") {
-        const home = await cache.match("/");
+      if (request.mode === "navigate") {
+        const home = await (await caches.open(SHELL)).match("/");
         if (home) return home;
       }
-      return new Response("Offline", { status: 503, headers: { "content-type": "text/plain" } });
+      return new Response("This screen is not saved on the device yet. Open it once with signal.", { status: 503, headers: { "content-type": "text/plain" } });
     })(),
   );
 });

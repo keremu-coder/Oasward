@@ -61,6 +61,12 @@ test("the overview links findings to their open case; findings only for audit se
   assert.equal(log.some((x) => x.includes("insider_flags")), false);
 });
 
+test("a seat that is not an audit seat sees only the cases it opened", async () => {
+  useCorePool(fake([]));
+  assert.equal((await overview(company, "99999999-9999-4999-8999-999999999999", false)).cases.length, 0);
+  assert.equal((await overview(company, ME, false)).cases.length, 1);
+});
+
 test("refusals are plain sentences with no database text", async () => {
   useCorePool(fake([], { failWith: "separation_of_duties: the person who opened a case cannot close it" }));
   const out = await closeCase(company, ME, C, "explained", "a long enough reason");

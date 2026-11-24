@@ -72,8 +72,10 @@ export async function overview(company: Owner, me: string, canWatch: boolean): P
       const f = await db.query("select kind, project_id, detail from core.project_flags($1::uuid,$2::uuid)", [company.tenant, me]);
       flags = f.rows.map((x) => ({ kind: String(x.kind), project: x.project_id ? String(p.rows.find((z) => String(z.id) === String(x.project_id))?.code ?? "") || null : null, detail: String(x.detail) }));
     }
+    // Budgets, spend, unallocated payments, payroll and stock charges are money information. Seats without the watch permission see only the projects they proposed or manage.
+    const rows = canWatch ? p.rows : p.rows.filter((x) => String(x.manager) === me || String(x.proposed_by) === me);
     return {
-      projects: p.rows.map((x) => {
+      projects: rows.map((x) => {
         const change = c.rows.find((z) => String(z.project_id) === String(x.id));
         return {
           id: String(x.id), code: String(x.code), name: String(x.name), budgetMinor: Number(x.budget_minor), spentMinor: Number(x.spent), manager: String(x.manager_name), state: String(x.state),
@@ -81,11 +83,11 @@ export async function overview(company: Owner, me: string, canWatch: boolean): P
           change: change ? { id: String(change.id), to: Number(change.new_budget_minor), reason: String(change.reason), mine: String(change.requested_by) === me } : null,
         };
       }),
-      payments: y.rows.map((x) => ({ id: String(x.id), amountMinor: Number(x.amount_minor), supplier: String(x.name), state: String(x.state), by: String(x.display_name), mine: String(x.requested_by) === me })),
-      runs: r.rows.filter((x) => Number(x.left_minor) > 0).map((x) => ({ id: String(x.id), month: String(x.month), leftMinor: Number(x.left_minor), mine: String(x.prepared_by) === me })),
+      payments: (canWatch ? y.rows : []).map((x) => ({ id: String(x.id), amountMinor: Number(x.amount_minor), supplier: String(x.name), state: String(x.state), by: String(x.display_name), mine: String(x.requested_by) === me })),
+      runs: (canWatch ? r.rows : []).filter((x) => Number(x.left_minor) > 0).map((x) => ({ id: String(x.id), month: String(x.month), leftMinor: Number(x.left_minor), mine: String(x.prepared_by) === me })),
       people: m.rows.map((x) => ({ id: String(x.id), name: String(x.display_name), role: String(x.role) })),
       flags,
-      stock: st.rows.map((x) => ({ issue: String(x.id), project: String(x.project_id), item: String(x.name), quantity: Number(x.quantity), unitCostMinor: x.unit === null ? null : Number(x.unit), mine: [String(x.requested_by), String(x.issued_by ?? "")].includes(me) })),
+      stock: (canWatch ? st.rows : []).map((x) => ({ issue: String(x.id), project: String(x.project_id), item: String(x.name), quantity: Number(x.quantity), unitCostMinor: x.unit === null ? null : Number(x.unit), mine: [String(x.requested_by), String(x.issued_by ?? "")].includes(me) })),
     };
   });
 }

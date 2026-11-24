@@ -143,7 +143,13 @@ export class SupabaseStore implements Store {
 }
 
 function chosen(): Store {
-  if (process.env.MAVREN_STORE !== "supabase") return new FileStore();
+  if (process.env.MAVREN_STORE !== "supabase") {
+    // On a live server a quiet fall back to local files would lose data on the next deploy. It must be asked for by name.
+    if (process.env.NODE_ENV === "production" && process.env.MAVREN_STORE !== "file" && process.env.NEXT_PHASE !== "phase-production-build") {
+      throw new Error("MAVREN_STORE is not set. On a live server set it to supabase (shared) or file (one server only). Nothing was opened.");
+    }
+    return new FileStore();
+  }
   const url = process.env.MAVREN_DB_URL;
   const key = process.env.MAVREN_DB_KEY;
   if (!url || !key) throw new Error("MAVREN_STORE is supabase but MAVREN_DB_URL or MAVREN_DB_KEY is missing. Nothing was opened.");

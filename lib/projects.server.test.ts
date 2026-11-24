@@ -60,6 +60,18 @@ test("good input goes to the matching function with the person's own identity", 
   assert.ok(log.find((x) => x.startsWith("core.charge_payroll"))!.includes("5000000"));
 });
 
+test("a seat without the watch permission sees no money it has no part in", async () => {
+  useCorePool(fake([]));
+  const other = await overview(company, "99999999-9999-4999-8999-999999999999", false);
+  assert.equal(other.projects.length, 0);
+  assert.equal(other.payments.length, 0);
+  assert.equal(other.runs.length, 0);
+  assert.equal(other.stock.length, 0);
+  const proposer = await overview(company, ME, false);
+  assert.equal(proposer.projects.length, 1);
+  assert.equal(proposer.payments.length, 0);
+});
+
 test("the overview shows budgets, chargeable payments and payroll with something left; flags only for watchers", async () => {
   useCorePool(fake([]));
   const o = await overview(company, ME, true);

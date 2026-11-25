@@ -39,3 +39,5 @@ jobs:
       - uses: actions/checkout@v4
       - name: Database foundation tests
         run: bash db/test.sh
+      - name: Restore drill (dump, restore into an empty database, compare, verify audit chains)
+        run: bash db/restore_drill.sh

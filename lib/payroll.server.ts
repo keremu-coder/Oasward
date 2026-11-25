@@ -1,6 +1,7 @@
 // Workforce and payroll in `core`: workers who are paid only after someone else met them in person, pay changes and payroll runs decided by someone who did not prepare them.
 // The database enforces every rule and every difference of person. This module checks the input, uses the restricted login, and says why in plain words.
 import { withTenant } from "./core.server";
+import { last4, sealAccount } from "./accounts.server";
 import { parseNaira } from "./purchasing.server";
 import { plainCause } from "./shadow.server";
 import type { Owner } from "./support.server";
@@ -59,7 +60,7 @@ export async function overview(company: Owner, me: string, canWatch: boolean): P
       workers: w.rows.map((x) => {
         const change = c.rows.find((y) => String(y.worker_id) === String(x.id));
         return {
-          id: String(x.id), name: String(x.name), title: String(x.job_title), payMinor: Number(x.monthly_pay_minor), bank: String(x.bank_name), last4: String(x.account_number).slice(-4),
+          id: String(x.id), name: String(x.name), title: String(x.job_title), payMinor: Number(x.monthly_pay_minor), bank: String(x.bank_name), last4: last4(String(x.account_number)),
           state: String(x.state), proposer: String(x.display_name), mineProposed: String(x.proposed_by) === me, verifiedAt: x.verified_at ? new Date(String(x.verified_at)).toISOString().slice(0, 10) : null,
           pendingChange: change ? { id: String(change.id), to: Number(change.new_pay_minor), reason: String(change.reason), mine: String(change.requested_by) === me } : null,
           docs: e.rows.filter((y) => String(y.subject_ref) === String(x.id)).map((y) => ({ id: String(y.id), state: String(y.state), by: String(y.display_name), mine: String(y.submitted_by) === me })),
@@ -95,7 +96,7 @@ export async function proposeWorker(company: Owner, me: string, input: { name: u
   if (!/^[0-9]{10}$/.test(account)) return { error: "The bank account number must be exactly 10 digits." };
   const pay = parseNaira(input.naira);
   if (pay === null || pay < 1) return { error: WORDS.amount_invalid };
-  return call(company, "select core.propose_worker($1::uuid,$2::uuid,$3,$4,$5::bigint,$6,$7,$8)", [company.tenant, me, name, title, pay, bank, account, "payroll-screen"]);
+  return call(company, "select core.propose_worker($1::uuid,$2::uuid,$3,$4,$5::bigint,$6,$7,$8)", [company.tenant, me, name, title, pay, bank, sealAccount(company.tenant, account), "payroll-screen"]);
 }
 
 /** Uses the newest accepted in-person evidence for this worker that someone else supplied. */

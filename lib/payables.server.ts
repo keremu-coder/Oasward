@@ -3,6 +3,7 @@
 // statement, and reconcile. No money moves from here: the bank reference and the bank confirmation are typed from the bank, until a bank connector exists.
 // The database enforces every rule and every difference of person. This module checks the input, uses the restricted login, and says why in plain words.
 import { withTenant } from "./core.server";
+import { sealAccount } from "./accounts.server";
 import { uploadDocument, type Vault } from "./evidence.server";
 import { parseNaira } from "./purchasing.server";
 import { plainCause } from "./shadow.server";
@@ -95,7 +96,7 @@ export async function submitInvoice(company: Owner, key: string, me: string, inp
   const uploaded = await uploadDocument(company, key, me, { type: "external_document", subjectType: "invoice", subjectRef: invoiceNo, name: input.name, mime: input.mime, bytes: input.bytes }, vault);
   if ("error" in uploaded) return uploaded;
   return call(company, "select core.submit_invoice($1::uuid,$2::uuid,$3::uuid,$4,$5::int,$6::bigint,$7,$8,$9::uuid,$10) as id",
-    [company.tenant, me, String(input.order), invoiceNo, quantity, minor, "NGN", accountNo, uploaded.id, "payables-screen"]);
+    [company.tenant, me, String(input.order), invoiceNo, quantity, minor, "NGN", sealAccount(company.tenant, accountNo), uploaded.id, "payables-screen"]);
 }
 
 const needInvoice = (id: unknown) => (UUID.test(String(id)) ? null : { error: WORDS.invoice_not_found });
@@ -154,7 +155,7 @@ export async function confirmPayment(company: Owner, me: string, id: unknown, in
   if (minor === null) return { error: "Write the amount the bank statement shows, in naira." };
   if (!/^[0-9]{10}$/.test(accountNo)) return { error: "Write the account number the bank statement shows (10 digits)." };
   try {
-    const state = await withTenant(company.tenant, async (db) => String((await db.query("select core.confirm_payment($1::uuid,$2::uuid,$3::uuid,$4::bigint,$5,$6) as id", [company.tenant, me, String(id), minor, accountNo, "payables-screen"])).rows[0]?.id));
+    const state = await withTenant(company.tenant, async (db) => String((await db.query("select core.confirm_payment($1::uuid,$2::uuid,$3::uuid,$4::bigint,$5,$6) as id", [company.tenant, me, String(id), minor, sealAccount(company.tenant, accountNo), "payables-screen"])).rows[0]?.id));
     return { ok: true, state };
   } catch (error) {
     return { error: sayWhy(error) };

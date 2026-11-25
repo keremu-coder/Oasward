@@ -19,3 +19,20 @@ Checked against the code, the migrations and the production environment on 2026-
 
 ## What blocks a first pilot
 Items 1, 6, 8 and a real restore (7). Items 2 and 3 can stay if the pilot customer is told plainly that Oasward records and checks, and the bank pays.
+
+## Item 8: account number encryption (built, not yet switched on)
+What exists: migration 034, `lib/accounts.server.ts`, `db/seal_accounts.ts`, SQL test 36 and unit tests.
+- New numbers are sealed with AES-256-GCM under a key held in `OASWARD_ACCOUNT_KEY` (Vercel), separately for each company. The same number in one company always gives the same sealed value, so duplicate and shared-account checks still work. The database and its backups hold only the sealed value plus the last four digits.
+- Screens already showed only the last four digits; no screen needs the full number, so nothing decrypts it in normal use.
+- Until the key is set, numbers are stored as before. The support report shows `accountSealing: on/off`.
+- Verified here: SQL tests (37 files pass), the sealing unit tests, and a backfill run on a local database filled with the demo yard (12 values sealed, run twice, flags such as "worker paid into a supplier account" still found, showing "ending 9014" and never the number).
+- Not verified: production. The backfill must run with the database owner login and triggers off, because payment records are write-protected.
+
+Rollout (needs your yes at each step):
+1. Merge, then apply migration 034 to production (safe, changes no rows).
+2. Take a Supabase backup.
+3. Create a 32-byte key (`openssl rand -hex 32`), store it in two places outside Vercel as well (password manager and a sealed paper copy). If the key is lost, sealed numbers cannot be read and must be re-entered.
+4. Set `OASWARD_ACCOUNT_KEY` in Vercel production and redeploy.
+5. Immediately run `db/seal_accounts.ts` dry run, then `--apply`, then run it again to see zero left.
+Between steps 4 and 5 a number typed fresh will not match an older plain one, so a duplicate could slip past for a few minutes. Do steps 4 and 5 together.
+Key change later: run the script with `OASWARD_ACCOUNT_KEY_OLD` set.

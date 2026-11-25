@@ -2,6 +2,7 @@
 // Every field is a count, a yes/no, or a fixed word. No names, amounts, bill numbers, notes, phone numbers or codes.
 // A guard checks this before the report leaves the server, so a future change cannot slip content in by accident.
 import { coreEnabled, coreHealth } from "./core.server";
+import { accountSealing } from "./accounts.server";
 import { doorPeople, readCompany, readGroup, readLedger, recordStatus, RECORD_FILES } from "./door.server";
 import { mirrorOn } from "./shadow.server";
 
@@ -50,6 +51,8 @@ export async function supportReport(person: { id: string }): Promise<Report> {
     store: process.env.MAVREN_STORE === "supabase" ? "supabase" : "file",
     faceCheck: process.env.MAVREN_DEVICE_CHECK === "relaxed" ? "relaxed" : "strict",
     companyKeys: process.env.MAVREN_COMPANY_KEYS === "on" ? "on" : "off",
+    // "on" when new bank account numbers are sealed before they reach the database.
+    accountSealing: accountSealing(),
     // True only when an old key that could still open records is set. A retired placeholder does not count.
     oldKeyStillSet: (process.env.MAVREN_DATA_KEY_PREVIOUS ?? "").split(",").some((text) => Buffer.from(text.trim(), "base64url").length === 32),
     records,

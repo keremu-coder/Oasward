@@ -2,6 +2,7 @@
 // The database enforces who may do what and that a different person verifies. This module checks the input, talks to the database
 // with the restricted login, and says why in plain words.
 import { withTenant } from "./core.server";
+import { sealAccount } from "./accounts.server";
 import { plainCause } from "./shadow.server";
 import type { Owner } from "./support.server";
 
@@ -34,7 +35,7 @@ export async function listSuppliers(company: Owner, me: string): Promise<Supplie
       `select s.id, s.name, s.registration_no, s.status, s.proposed_by, i.display_name as proposer,
               (select relationship from core.interest_declarations d where d.supplier_id = s.id and d.tenant_id = s.tenant_id and d.identity_id = $1::uuid order by d.id desc limit 1) as mine
          from core.suppliers s join core.identities i on i.id = s.proposed_by order by s.created_at desc`, [me]);
-    const accounts = await db.query("select id, supplier_id, bank_name, right(account_no, 4) as last4, account_name, status, proposed_by from core.supplier_bank_accounts where status <> 'superseded' order by created_at", []);
+    const accounts = await db.query("select id, supplier_id, bank_name, core.acct_last4(account_no) as last4, account_name, status, proposed_by from core.supplier_bank_accounts where status <> 'superseded' order by created_at", []);
     const docs = await db.query(
       `select e.id, e.subject_ref, e.state, e.submitted_by, i.display_name from core.evidence_objects e join core.identities i on i.id = e.submitted_by
         where e.subject_type = 'supplier_bank_account' and e.evidence_type = 'bank_confirmation' order by e.event_at`, []);
@@ -75,7 +76,7 @@ export async function proposeAccount(company: Owner, me: string, input: { suppli
   if (!/^[0-9]{10}$/.test(accountNo)) return { error: WORDS["23514"] };
   const bank = text(input.bank, 80), accountName = text(input.accountName, 120);
   if (bank.length < 2 || accountName.length < 2) return { error: WORDS["23514"] };
-  return call(company, "select core.propose_bank_account($1::uuid,$2::uuid,$3::uuid,$4,$5,$6,$7) as id", [company.tenant, me, String(input.supplier), bank, accountNo, accountName, "suppliers-screen"]);
+  return call(company, "select core.propose_bank_account($1::uuid,$2::uuid,$3::uuid,$4,$5,$6,$7) as id", [company.tenant, me, String(input.supplier), bank, sealAccount(company.tenant, accountNo), accountName, "suppliers-screen"]);
 }
 
 export async function declareInterest(company: Owner, me: string, input: { supplier: unknown; relationship: unknown; note: unknown }): Promise<Done> {

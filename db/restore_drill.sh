@@ -19,7 +19,8 @@ begin perform core.use_tenant(tn); perform pg_temp.seed_yard(tn); end \$\$;
 SQL
 pg_dump -Fc -d "$src" -f "$dump"
 createdb "$dst"
-pg_restore --exit-on-error --no-owner -d "$dst" "$dump"
+# A newer pg_dump than the server writes settings an older server rejects (transaction_timeout). Drop only that line.
+pg_restore --no-owner -f - "$dump" | grep -v "transaction_timeout" | psql -v ON_ERROR_STOP=1 -q -d "$dst" >/dev/null
 count() { psql -At -d "$1" -c "select string_agg(relname || '=' || (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from core.%I', relname), false, true, '')))[1]::text, ',' order by relname) from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'core' and c.relkind = 'r'"; }
 a="$(count "$src")"; b="$(count "$dst")"
 [ -n "$a" ] && [ "$a" = "$b" ] || { echo "FAIL row counts differ"; echo "$a"; echo "$b"; exit 1; }

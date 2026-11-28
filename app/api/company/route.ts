@@ -122,6 +122,7 @@ export async function POST(request: Request) {
     }
   }
   if (typeof body.newCompany === "string") {
+    if (person.role !== "chairman") return Response.json({ error: "Only the owner can add a company." }, { status: 403 });
     const added = await addCompany(clean(body.newCompany, 80));
     if ("error" in added) return Response.json({ error: added.error }, { status: 400 });
     return Response.json({ company: hideInvoiceNumbers(await readCompany(person.id, scope), person.role), ledger: await readLedger(scope), group: publicGroup(await readGroup(), true) });

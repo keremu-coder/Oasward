@@ -30,7 +30,7 @@ async function signInOwner(): Promise<string> {
   const { beginSignIn, faceCheck, finishSignIn } = await import("./door.server");
   const begun = await beginSignIn("owner", CODE, "house");
   assert.ok(!("error" in begun) && (begun.step === "setup" || begun.step === "factor"), "the owner code opens the first step");
-  if ("error" in begun || begun.step === "in") throw new Error("unexpected sign-in step");
+  if ("error" in begun) throw new Error("unexpected sign-in step");
   if (begun.secret) ownerSecret = begun.secret;
   const waitToken = decodeURIComponent(cookieOf(begun.cookie).slice("mavren-wait=".length));
   const finished = await finishSignIn(waitToken, totp(ownerSecret, Date.now() + (begun.step === "factor" ? 30_000 : 0)));
@@ -39,7 +39,7 @@ async function signInOwner(): Promise<string> {
   const request = new Request("http://127.0.0.1/api/enter/face", { headers: { cookie: cookieOf(finished.cookies[0]) } });
   const inside = await faceCheck(request, {} as never, false, true);
   assert.ok(!("error" in inside), "older-phone mode lets the face step be skipped here");
-  if ("error" in inside) throw new Error(inside.error);
+  if ("error" in inside) throw new Error("the face step was refused");
   return cookieOf(inside.cookies[0]);
 }
 

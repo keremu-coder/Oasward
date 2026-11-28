@@ -102,9 +102,13 @@ async function sendText(to: string, text: string, request: typeof fetch): Promis
 
 /** One note, with no amount in it. A dead phone is dropped. Mail and text leave only when their doors are connected. */
 export async function tellOwner(company: string, request: typeof fetch = fetch): Promise<void> {
+  await tellOwnerText(company, "A red bill needs you. Open Oasward. The amount is not in this message.", request);
+}
+
+/** The same phones, mail and text as a red bill, with a different sentence. Used when the owner's own seat is touched. */
+export async function tellOwnerText(company: string, text: string, request: typeof fetch = fetch): Promise<void> {
   const door = await readAlertDoor(company);
   const key = await alertKey();
-  const text = "A red bill needs you. Open Oasward. The amount is not in this message.";
   const phones: PhoneAlert[] = [];
   for (const phone of door.phones) {
     const result = await sendPush(phone.endpoint, key.pem, key.raw, request).catch(() => "fail" as const);

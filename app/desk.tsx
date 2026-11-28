@@ -5,6 +5,7 @@ import { BRAND } from "@/lib/brand";
 import { within } from "@/lib/within";
 import { LegalLinks } from "./legal";
 import { BankPanel, Centre } from "./centre";
+import { RecoveryPanel } from "./recovery-panel";
 import {
   DEPARTMENTS,
   HISTORY,
@@ -129,6 +130,7 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
   const [house, setHouse] = useState(true);
   const [spare, setSpare] = useState("");
   const [nextCode, setNextCode] = useState("");
+  const [recKey, setRecKey] = useState("");
   const [ready, setReady] = useState(startReady);
   const [pinReady, setPinReady] = useState(false);
   const [locked, setLocked] = useState(false);
@@ -1036,6 +1038,28 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
     }
   }
 
+  async function recoveryStep(action: "start" | "complete") {
+    const res = await fetch("/api/enter/recovery", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action, key: recKey, nextCode }),
+    }).catch(() => null);
+    const data = res ? await res.json().catch(() => ({})) : {};
+    if (!res || !res.ok) {
+      setNotice(data.error ?? "The server could not be reached.");
+      return;
+    }
+    if (action === "start") {
+      setNotice(`The recovery has started. The seat can be taken after ${new Date(data.readyAt).toLocaleString()}. The owner has been told and can cancel it.`);
+      return;
+    }
+    setSetup({ secret: data.secret, backups: data.backups });
+    setStep("setup");
+    setRecKey("");
+    setNextCode("");
+    setNotice("Every old phone and device was removed. Type the new key into a new phone, then the six numbers.");
+  }
+
   async function addAway() {
     const { startRegistration } = await import("@simplewebauthn/browser");
     const opt = await fetch("/api/enter/away");
@@ -1551,6 +1575,14 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
               <PasswordInput className="counter"  value={nextCode} onChange={(event) => setNextCode(event.target.value)} placeholder="New code" aria-label="New code" />
               <button type="button" className="primary" onClick={() => void recover()}>
                 Open the seat from the house
+              </button>
+              <p>Lost every device and every spare code? Use the recovery key you wrote down. It starts a wait of at least 72 hours, and the owner is told. After the wait, use it again with a new code.</p>
+              <input className="counter" value={recKey} onChange={(event) => setRecKey(event.target.value)} placeholder="Recovery key" aria-label="Recovery key" autoComplete="off" />
+              <button type="button" onClick={() => void recoveryStep("start")}>
+                Start recovery with the key
+              </button>
+              <button type="button" onClick={() => void recoveryStep("complete")}>
+                Finish recovery after the wait
               </button>
               <button type="button" onClick={() => setStep("code")}>
                 Back
@@ -2658,6 +2690,7 @@ export function RecordView({
           </button>
         ) : null}
       </div>
+      {canRead ? <RecoveryPanel /> : null}
       {canRead ? (
         <div className="actions">
           <p>Add the next person to the company that is open. They take finance, procurement, site, the gate, or witness. They are not a second owner. {seatsUsed} of {seatsIncluded} chairs are in use here. This code does not open another company.</p>

@@ -1,0 +1,175 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { totp } from "./totp";
+
+process.chdir(mkdtempSync(path.join(tmpdir(), "oasward-recovery-")));
+process.env.MAVREN_SESSION_SECRET = "r".repeat(40);
+process.env.MAVREN_DEVICE_CHECK = "relaxed";
+delete process.env.MAVREN_STORE;
+delete process.env.MAVREN_SETUP_TOKEN;
+delete process.env.MAVREN_RECOVERY_WAIT_HOURS;
+
+const CODE = "yard-gate-19";
+const HOUR = 60 * 60 * 1000;
+let ownerSecret = "";
+let ownerCookie = "";
+let key = "";
+
+function cookieOf(setCookie: string): string {
+  return setCookie.split(";")[0];
+}
+
+function asOwner(): Request {
+  return new Request("http://127.0.0.1/api/enter/recovery", { headers: { cookie: ownerCookie } });
+}
+
+async function signInOwner(): Promise<string> {
+  const { beginSignIn, faceCheck, finishSignIn } = await import("./door.server");
+  const begun = await beginSignIn("owner", CODE, "house");
+  assert.ok(!("error" in begun) && (begun.step === "setup" || begun.step === "factor"), "the owner code opens the first step");
+  if ("error" in begun || begun.step === "in") throw new Error("unexpected sign-in step");
+  if (begun.secret) ownerSecret = begun.secret;
+  const waitToken = decodeURIComponent(cookieOf(begun.cookie).slice("mavren-wait=".length));
+  const finished = await finishSignIn(waitToken, totp(ownerSecret, Date.now() + (begun.step === "factor" ? 30_000 : 0)));
+  assert.ok(!("error" in finished) && "step" in finished, "the six numbers lead on");
+  if ("error" in finished || !("step" in finished)) throw new Error("six numbers refused");
+  const request = new Request("http://127.0.0.1/api/enter/face", { headers: { cookie: cookieOf(finished.cookies[0]) } });
+  const inside = await faceCheck(request, {} as never, false, true);
+  assert.ok(!("error" in inside), "older-phone mode lets the face step be skipped here");
+  if ("error" in inside) throw new Error(inside.error);
+  return cookieOf(inside.cookies[0]);
+}
+
+test("only the owner, typing the code again, can make the recovery key, and it is shown once", async () => {
+  const { claimOwner, makeRecoveryKey, recoveryView } = await import("./door.server");
+  const claimed = await claimOwner(CODE, "");
+  assert.ok(!("error" in claimed) && claimed.secret);
+  if ("error" in claimed || !claimed.secret) return;
+  ownerSecret = claimed.secret;
+  ownerCookie = await signInOwner();
+
+  const nobody = await makeRecoveryKey(new Request("http://127.0.0.1/x"), CODE);
+  assert.ok("error" in nobody, "no sign-in, no key");
+
+  assert.deepEqual(await recoveryView(asOwner()), { hasKey: false, madeAt: null, waiting: null });
+  const wrong = await makeRecoveryKey(asOwner(), "not-the-code-1");
+  assert.ok("error" in wrong, "a borrowed open phone does not know the code");
+
+  const made = await makeRecoveryKey(asOwner(), CODE);
+  assert.ok("key" in made);
+  if (!("key" in made)) return;
+  key = made.key;
+  assert.match(key, /^[A-HJ-NP-Z2-9]{5}(-[A-HJ-NP-Z2-9]{5}){4}$/);
+
+  const view = await recoveryView(asOwner());
+  assert.ok(!("error" in view) && view.hasKey && view.waiting === null);
+  assert.ok(!JSON.stringify(view).includes(key.replace(/-/g, "")), "the key is never read back");
+  const onDisk = readFileSync(path.join(process.cwd(), "data", "recovery.json"), "utf8");
+  assert.ok(!onDisk.includes(key.replace(/-/g, "")) && !onDisk.includes(key), "only a hash is stored, and the file is sealed");
+});
+
+test("a wrong key does nothing, is answered the same way as no key, and five wrong tries lock only that address", async () => {
+  const { startRecovery } = await import("./door.server");
+  const wrong = await startRecovery("AAAAA-BBBBB-CCCCC-DDDDD-EEEEE", "stranger");
+  const garbage = await startRecovery("hello", "stranger");
+  assert.ok("error" in wrong && "error" in garbage);
+  assert.equal((wrong as { error: string }).error, (garbage as { error: string }).error);
+  for (let i = 0; i < 3; i++) await startRecovery("AAAAA-BBBBB-CCCCC-DDDDD-EEEEE", "stranger");
+  const locked = await startRecovery(key, "stranger");
+  assert.ok("error" in locked && locked.locked, "five wrong tries lock that address, even for the right key");
+  const owner = await startRecovery(key, "elsewhere", Date.now());
+  assert.ok(!("error" in owner), "a stranger's guessing does not lock the owner out from another address");
+  // Starting that recovery is undone below by the owner cancelling it.
+});
+
+test("the wait is 72 hours, starting again does not move it, and the owner can cancel", async () => {
+  const { cancelRecovery, completeRecovery, recoveryView, startRecovery } = await import("./door.server");
+  const view = await recoveryView(asOwner());
+  assert.ok(!("error" in view) && view.waiting, "the owner is shown that a recovery is waiting");
+  if ("error" in view || !view.waiting) return;
+  const started = Date.parse(view.waiting.startedAt);
+  assert.equal(Date.parse(view.waiting.readyAt) - started, 72 * HOUR);
+
+  const again = await startRecovery(key, "elsewhere", started + 10 * HOUR);
+  assert.ok(!("error" in again) && again.readyAt === view.waiting.readyAt, "a second start keeps the first date");
+
+  const stranger = await cancelRecovery(new Request("http://127.0.0.1/x"));
+  assert.ok("error" in stranger, "only the signed-in owner can cancel");
+  const cancelled = await cancelRecovery(asOwner());
+  assert.ok("ok" in cancelled);
+  const after = await recoveryView(asOwner());
+  assert.ok(!("error" in after) && after.waiting === null && after.hasKey);
+
+  const early = await completeRecovery(key, "a-brand-new-code-7", "elsewhere", started + 100 * HOUR);
+  assert.ok("error" in early && /Start the recovery first/.test(early.error), "a cancelled recovery cannot be finished");
+});
+
+test("the seat cannot be taken early, with a wrong key, or with a weak code", async () => {
+  const { completeRecovery, startRecovery } = await import("./door.server");
+  const t0 = Date.now();
+  const begun = await startRecovery(key, "elsewhere", t0);
+  assert.ok(!("error" in begun));
+  const early = await completeRecovery(key, "a-brand-new-code-7", "elsewhere", t0 + 71 * HOUR);
+  assert.ok("error" in early && /waiting time is not over/.test(early.error));
+  const wrong = await completeRecovery("AAAAA-BBBBB-CCCCC-DDDDD-EEEEE", "a-brand-new-code-7", "third", t0 + 80 * HOUR);
+  assert.ok("error" in wrong);
+  const weak = await completeRecovery(key, "aaaaaaaa", "elsewhere", t0 + 80 * HOUR);
+  assert.ok("error" in weak, "a weak new code is refused and the key is kept");
+});
+
+test("after the wait the key takes the seat: old code, old phone, old devices and open sign-ins stop; the key is used up", async () => {
+  const { beginSignIn, completeRecovery, recoveryView, startRecovery } = await import("./door.server");
+  const view = await recoveryView(asOwner());
+  assert.ok(!("error" in view) && view.waiting);
+  if ("error" in view || !view.waiting) return;
+  const ready = Date.parse(view.waiting.readyAt);
+
+  const done = await completeRecovery(key, "a-brand-new-code-7", "elsewhere", ready + 1000);
+  assert.ok(!("error" in done) && done.step === "setup" && done.secret && done.backups.length === 8, "the owner is sent to set up a new phone");
+  if ("error" in done) return;
+  assert.notEqual(done.secret, ownerSecret);
+
+  const stale = await recoveryView(asOwner());
+  assert.ok("error" in stale, "the sign-in that was already open no longer works");
+
+  const old = await beginSignIn("owner", CODE, "thief");
+  assert.ok("error" in old, "the old code no longer works");
+  const next = await beginSignIn("owner", "a-brand-new-code-7", "house");
+  assert.ok(!("error" in next) && next.step === "setup", "the old six-numbers factor is gone, so the new phone is set up from scratch");
+
+  const reused = await startRecovery(key, "elsewhere", ready + 5000);
+  assert.ok("error" in reused, "the key is used up");
+});
+
+test("the wait cannot be set shorter than 24 hours", async () => {
+  process.env.MAVREN_RECOVERY_WAIT_HOURS = "1";
+  const { claimOwner, makeRecoveryKey, startRecovery, recoveryView } = await import("./door.server");
+  void claimOwner;
+  ownerCookie = await signInOwnerAgain();
+  const made = await makeRecoveryKey(asOwner(), "a-brand-new-code-7");
+  assert.ok("key" in made);
+  if (!("key" in made)) return;
+  const t0 = Date.now();
+  const started = await startRecovery(made.key, "elsewhere", t0);
+  assert.ok(!("error" in started));
+  if ("error" in started) return;
+  assert.equal(Date.parse(started.readyAt) - t0, 24 * HOUR);
+  void recoveryView;
+  delete process.env.MAVREN_RECOVERY_WAIT_HOURS;
+});
+
+async function signInOwnerAgain(): Promise<string> {
+  const { beginSignIn, faceCheck, finishSignIn } = await import("./door.server");
+  const begun = await beginSignIn("owner", "a-brand-new-code-7", "house");
+  if ("error" in begun || begun.step !== "setup" || !begun.secret) throw new Error("expected the setup step");
+  const waitToken = decodeURIComponent(cookieOf(begun.cookie).slice("mavren-wait=".length));
+  const finished = await finishSignIn(waitToken, totp(begun.secret));
+  if ("error" in finished || !("step" in finished)) throw new Error("six numbers refused");
+  const request = new Request("http://127.0.0.1/api/enter/face", { headers: { cookie: cookieOf(finished.cookies[0]) } });
+  const inside = await faceCheck(request, {} as never, false, true);
+  if ("error" in inside) throw new Error(inside.error);
+  return cookieOf(inside.cookies[0]);
+}

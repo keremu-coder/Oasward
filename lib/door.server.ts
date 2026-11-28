@@ -39,6 +39,7 @@ const ALERTS = path.join(process.cwd(), "data", "alerts.json");
 const LINKS = path.join(process.cwd(), "data", "bank-link.json");
 const VAPID = path.join(process.cwd(), "data", "vapid.json");
 const GROUP = path.join(process.cwd(), "data", "group.json");
+const RECOVERY = path.join(process.cwd(), "data", "recovery.json");
 const DATA_KEY = process.env.MAVREN_DATA_KEY_FILE || path.join(process.cwd(), ".mavren-key");
 const SESSION_FILE = path.join(process.cwd(), ".mavren-session");
 
@@ -1514,4 +1515,171 @@ export async function recordStatus(file: string): Promise<"missing" | "not seale
   } catch {
     return "cannot open";
   }
+}
+
+
+// ---- Owner recovery key -------------------------------------------------------------------------------------------
+// For the owner who has lost every device and every spare code. The owner makes one long key while signed in and keeps it
+// on paper, away from the house. Only its hash is stored. The key never opens the seat at once: it starts a wait (72 hours
+// unless the server sets more). During the wait the owner is told, and any sign-in the owner still has can cancel it.
+// After the wait, the same key plus a new code takes the seat: the old six-numbers factor, every registered device and every
+// open sign-in are removed, the key is used up, and the owner sets up a new phone and a new device as on the first day.
+
+type RecoveryBook = {
+  key?: { hash: string; madeAt: string };
+  waiting?: { startedAt: string; readyAt: string };
+};
+
+const KEY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const KEY_LENGTH = 25;
+const RECOVERY_MIN_HOURS = 24;
+const RECOVERY_DEFAULT_HOURS = 72;
+
+function recoveryWaitMs(): number {
+  const asked = Number(process.env.MAVREN_RECOVERY_WAIT_HOURS);
+  const hours = Number.isFinite(asked) && asked > 0 ? Math.max(RECOVERY_MIN_HOURS, asked) : RECOVERY_DEFAULT_HOURS;
+  return hours * 60 * 60 * 1000;
+}
+
+function cleanRecoveryKey(text: string): string | null {
+  const plain = String(text ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  return plain.length === KEY_LENGTH && [...plain].every((ch) => KEY_ALPHABET.includes(ch)) ? plain : null;
+}
+
+function newRecoveryKey(): string {
+  const bytes = randomBytes(KEY_LENGTH);
+  const plain = Array.from(bytes, (byte: number) => KEY_ALPHABET[byte & 31]).join("");
+  return plain.match(/.{5}/g)!.join("-");
+}
+
+async function readRecovery(): Promise<RecoveryBook> {
+  return readSealed<RecoveryBook>(RECOVERY, {});
+}
+
+async function writeRecovery(book: RecoveryBook): Promise<void> {
+  await writeSealed(RECOVERY, book);
+}
+
+function keyMatches(book: RecoveryBook, plain: string): boolean {
+  return Boolean(book.key) && codeMatches(book.key!.hash, plain);
+}
+
+export type RecoveryView = { hasKey: boolean; madeAt: string | null; waiting: { startedAt: string; readyAt: string } | null };
+
+/** What the signed-in owner is shown: whether a key exists, and whether someone has started a recovery. Never the key. */
+export async function recoveryView(request: Request): Promise<{ error: string } | RecoveryView> {
+  const person = await liveSeat(readCookie(request));
+  if (!person || person.role !== "chairman") return { error: "Only the owner can see this." };
+  const book = await readRecovery();
+  return { hasKey: Boolean(book.key), madeAt: book.key?.madeAt ?? null, waiting: book.waiting ?? null };
+}
+
+/**
+ * Makes or replaces the recovery key. Needs the owner signed in AND the owner's code typed again, so a borrowed open phone
+ * cannot plant a key it knows. The key is returned once and cannot be read back. A new key cancels any recovery that was waiting.
+ */
+export function makeRecoveryKey(request: Request, code: string): Promise<{ error: string; locked?: boolean } | { key: string }> {
+  return exclusive("attempt:recovery-key", async () => {
+    const person = await liveSeat(readCookie(request));
+    if (!person || person.role !== "chairman") return { error: "Only the owner can make the recovery key." };
+    const source = clientSource(request);
+    const left = await lockedFor("recoverykey", "owner", source);
+    if (left > 0) return { error: tooMany(left), locked: true };
+    const codes = await readCodes();
+    if (!codes.owner || !codeOk(codes.owner, code)) {
+      await missed("recoverykey", "owner", source);
+      return { error: "Type the owner code again. That one does not match." };
+    }
+    await forgiven("recoverykey", "owner", source);
+    const key = newRecoveryKey();
+    const book = await readRecovery();
+    const replaced = Boolean(book.key);
+    await writeRecovery({ key: { hash: hashCode(key.replace(/-/g, "")), madeAt: new Date().toISOString() } });
+    await recordInAudit(replaced ? "The owner made a new recovery key. The old one stopped working." : "The owner made the recovery key.");
+    return { key };
+  });
+}
+
+/**
+ * Starts the wait. Needs no sign-in, only the key. A wrong key is counted against the address it came from and answered the
+ * same way whether or not a key exists. Starting twice does not move the date.
+ */
+export function startRecovery(keyText: string, source: string, now = Date.now()): Promise<{ error: string; locked?: boolean } | { readyAt: string; startedAt: string }> {
+  return exclusive("attempt:recovery", async () => {
+    const left = await lockedFor("recovery", "owner", source);
+    if (left > 0) return { error: tooMany(left), locked: true };
+    const plain = cleanRecoveryKey(keyText);
+    const book = await readRecovery();
+    if (!plain || !keyMatches(book, plain)) {
+      await missed("recovery", "owner", source);
+      return { error: "That recovery key does not open anything." };
+    }
+    await forgiven("recovery", "owner", source);
+    if (!book.waiting) {
+      book.waiting = { startedAt: new Date(now).toISOString(), readyAt: new Date(now + recoveryWaitMs()).toISOString() };
+      await writeRecovery(book);
+      await recordInAudit(`Someone used the recovery key. The owner seat can be taken after ${book.waiting.readyAt.replace("T", " ").slice(0, 16)} UTC unless the owner cancels it.`);
+    }
+    return { startedAt: book.waiting.startedAt, readyAt: book.waiting.readyAt };
+  });
+}
+
+/** Any owner sign-in that still works can stop a waiting recovery. The key stays valid; make a new one if it may have leaked. */
+export function cancelRecovery(request: Request): Promise<{ error: string } | { ok: true }> {
+  return exclusive("attempt:recovery", async () => {
+    const person = await liveSeat(readCookie(request));
+    if (!person || person.role !== "chairman") return { error: "Only the owner can cancel a recovery." };
+    const book = await readRecovery();
+    if (!book.waiting) return { error: "No recovery is waiting." };
+    delete book.waiting;
+    await writeRecovery(book);
+    await recordInAudit("The owner cancelled a recovery that was waiting. If the key may have been seen, make a new one.");
+    return { ok: true };
+  });
+}
+
+/**
+ * After the wait, with the same key and a new code. The seat is taken over: the old six-numbers factor, every registered
+ * device and every sign-in already open are removed, the code is replaced, and the key is used up. The result is the same
+ * "set up a new phone" step as after the spare-code reset.
+ */
+export function completeRecovery(
+  keyText: string,
+  nextCode: string,
+  source: string,
+  now = Date.now(),
+): Promise<{ error: string; locked?: boolean } | { step: "setup"; secret: string; backups: string[]; cookie: string }> {
+  return exclusive("attempt:recovery", async () => {
+    const left = await lockedFor("recovery", "owner", source);
+    if (left > 0) return { error: tooMany(left), locked: true };
+    const plain = cleanRecoveryKey(keyText);
+    const book = await readRecovery();
+    if (!plain || !keyMatches(book, plain)) {
+      await missed("recovery", "owner", source);
+      return { error: "That recovery key does not open anything." };
+    }
+    if (!book.waiting) return { error: "Start the recovery first. It opens after the waiting time." };
+    const readyAt = Date.parse(book.waiting.readyAt);
+    if (now < readyAt) {
+      return { error: `The waiting time is not over. It ends after ${book.waiting.readyAt.replace("T", " ").slice(0, 16)} UTC.` };
+    }
+    const weak = codeProblem("owner", nextCode.trim());
+    if (weak) return { error: weak };
+    await forgiven("recovery", "owner", source);
+    await exclusive("factors", async () => {
+      const factors = await readFactors();
+      delete factors.owner;
+      await writeFactors(factors);
+    });
+    await writeKeys((await readKeys()).filter((key) => key.person !== "owner"));
+    await saveCode("owner", nextCode.trim());
+    await bumpGen("owner");
+    await forgetSources("owner", "home");
+    await writeRecovery({});
+    await recordInAudit("The owner seat was taken back with the recovery key. Every old device and sign-in was removed.");
+    const secret = randomSecret();
+    const backups = Array.from({ length: 8 }, () => spareCode());
+    const cookie = waitCookie(sealBody("wait", { id: "owner", kind: "setup", secret, backup: backups.map(hashCode) }, 10 * 60 * 1000));
+    return { step: "setup" as const, secret, backups, cookie };
+  });
 }

@@ -1,4 +1,4 @@
-import { decideRegistration, makeInvite, refuseCrossSite, registryView, startRegisteredCompany } from "@/lib/door.server";
+import { decideRegistration, makeInvite, refuseCrossSite, registryView, resetCeoCode, startRegisteredCompany } from "@/lib/door.server";
 import { tellOwnerText } from "@/lib/alert.server";
 import { serial } from "@/lib/store";
 
@@ -26,6 +26,7 @@ export const POST = serial(async (request: Request) => {
     contact?: string;
     code?: string;
     note?: string;
+    temporary?: string;
   } | null;
 
   if (body?.action === "invite") {
@@ -43,6 +44,12 @@ export const POST = serial(async (request: Request) => {
     const started = await startRegisteredCompany(request, String(body.id ?? ""));
     if ("error" in started) return Response.json({ error: started.error }, { status: 403 });
     return Response.json({ ok: true, companyId: started.companyId, signIn: started.signIn });
+  }
+  if (body?.action === "reset-ceo") {
+    const done = await resetCeoCode(request, String(body.id ?? ""), String(body.code ?? ""), String(body.temporary ?? ""));
+    if ("error" in done) return Response.json({ error: done.error }, { status: done.locked ? 429 : 403 });
+    tell("A temporary sign-in code was set for a company's chief executive. If this was not you, change your owner code.");
+    return Response.json({ ok: true });
   }
   return Response.json({ error: "Nothing to do." }, { status: 400 });
 });

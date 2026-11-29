@@ -29,6 +29,9 @@ A company does not join because someone found the website. This is how a company
 - The company's sign-in link is `/?company=<id>`. The owner sends it to the chief executive. It opens that company's door and no other.
 - The chief executive has the chairman's powers **inside their own company**: decide bills, add and remove their own people, give their people codes. They cannot reach the owner's install: no registrations, no adding companies, no owner code, no bank link, no alerts, no certificate, no diagnostics.
 - A chief executive cannot reach the owner's face or passkey step, so a company code can never become an owner seat.
-- The owner can still reset a chief executive's code. That is written in the company's own record.
+- A chief executive changes their own code from the desk (current code needed, wrong tries are counted, every device is signed out).
+- A chief executive who lost their code asks the owner. The owner sets a temporary code with the owner code typed again, gives it to them in person or on a call, and the chief executive changes it at once. Both the company's record and the owner's record say so.
 
-Not included yet: a face or passkey step for chief executives, recovery of a forgotten chief-executive code without the owner, and practice mode while a registration waits.
+Not included yet: a face or passkey step for chief executives, and recovery of a forgotten code without the owner.
+
+While a registration waits, the chief executive can try the public /practice page. It has made-up bills only and saves nothing.

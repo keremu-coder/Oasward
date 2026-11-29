@@ -37,6 +37,8 @@ export function RegistryPanel() {
   const [contact, setContact] = useState("");
   const [code, setCode] = useState("");
   const [note, setNote] = useState("");
+  const [temp, setTemp] = useState("");
+  const [resetFor, setResetFor] = useState<string | null>(null);
   const [shown, setShown] = useState<{ company: string; key: string; expiresAt: string } | null>(null);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
@@ -95,6 +97,15 @@ export function RegistryPanel() {
         : "Done.",
     );
     await load();
+  }
+
+  async function resetCeo(id: string) {
+    const done = await post({ action: "reset-ceo", id, code, temporary: temp });
+    if (!done) return;
+    setCode("");
+    setTemp("");
+    setResetFor(null);
+    setMessage("A temporary code was set. Tell the chief executive in person or on a call. They must change it as soon as they sign in.");
   }
 
   if (!allowed) return null;
@@ -175,6 +186,25 @@ export function RegistryPanel() {
             <button type="button" disabled={busy} onClick={() => void decide(row.id, "revoke")}>
               Cancel this invitation
             </button>
+          ) : null}
+          {row.status === "live" ? (
+            resetFor === row.id ? (
+              <>
+                <div className="reg-field">
+                  <label htmlFor="inv-temp">Temporary code for the chief executive</label>
+                  <input id="inv-temp" type="password" autoComplete="off" value={temp} onChange={(event) => setTemp(event.target.value)} />
+                  <small>At least 8 characters. Your owner code above is needed. Give it to them yourself. They change it after signing in.</small>
+                </div>
+                <button type="button" className="primary" disabled={busy || !code || temp.length < 8} onClick={() => void resetCeo(row.id)}>
+                  Set temporary code
+                </button>{" "}
+                <button type="button" onClick={() => { setResetFor(null); setTemp(""); }}>Cancel</button>
+              </>
+            ) : (
+              <button type="button" disabled={busy} onClick={() => setResetFor(row.id)}>
+                Chief executive lost their code
+              </button>
+            )
           ) : null}
           {row.status === "approved" ? (
             <>

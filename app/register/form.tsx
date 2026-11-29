@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState, type FormEvent } from "react";
 
 /** The chief executive uses the invitation they were given. It opens nothing: it puts the company in front of the owner to check. */
@@ -39,6 +40,7 @@ export function RegisterForm() {
         <p className="reg-done-title">Registration received</p>
         <p>{message}</p>
         <p className="reg-hint">The owner will check your company. Keep your sign-in code safe. It cannot be read back.</p>
+        <p className="reg-hint">While you wait, <Link href="/practice">try the book on sample bills</Link>. Nothing there is saved.</p>
       </section>
     );
 

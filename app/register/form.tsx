@@ -33,21 +33,49 @@ export function RegisterForm() {
     }
   }
 
-  if (done) return <p className="notice">{message}</p>;
+  if (done)
+    return (
+      <section className="reg-done" role="status">
+        <p className="reg-done-title">Registration received</p>
+        <p>{message}</p>
+        <p className="reg-hint">The owner will check your company. Keep your sign-in code safe. It cannot be read back.</p>
+      </section>
+    );
+
+  const ready = values.code && values.company && values.ceoName && values.contact && values.rc && values.ceoCode.length >= 8;
+
+  function field(key: keyof typeof values, label: string, hint: string, extra: { type?: string; autoComplete?: string; inputMode?: "text" | "tel" | "email"; placeholder?: string } = {}) {
+    const id = `reg-${key}`;
+    return (
+      <div className="reg-field">
+        <label htmlFor={id}>{label}</label>
+        <input id={id} value={values[key]} onChange={(event) => set(key, event.target.value)} type={extra.type ?? "text"} autoComplete={extra.autoComplete ?? "off"} inputMode={extra.inputMode} placeholder={extra.placeholder} autoCapitalize="off" spellCheck={false} />
+        <small>{hint}</small>
+      </div>
+    );
+  }
 
   return (
-    <form className="card" onSubmit={(event) => void submit(event)}>
-      <input className="counter" value={values.code} onChange={(event) => set("code", event.target.value)} placeholder="Invitation key" aria-label="Invitation key" autoComplete="off" />
-      <input className="counter" value={values.company} onChange={(event) => set("company", event.target.value)} placeholder="Company name, as it was given to you" aria-label="Company name" />
-      <input className="counter" value={values.ceoName} onChange={(event) => set("ceoName", event.target.value)} placeholder="Your full name" aria-label="Your full name" />
-      <input className="counter" value={values.contact} onChange={(event) => set("contact", event.target.value)} placeholder="The email or phone the invitation was made for" aria-label="Your email or phone" />
-      <input className="counter" value={values.rc} onChange={(event) => set("rc", event.target.value)} placeholder="Company registration number, for example RC 1234567" aria-label="Company registration number" />
-      <input className="counter" type="password" autoComplete="new-password" value={values.ceoCode} onChange={(event) => set("ceoCode", event.target.value)} placeholder="Choose your own sign-in code (at least 8 characters)" aria-label="Your sign-in code" />
-      <p className="fine">You choose this code. Nobody at Oasward and nobody who invited you will ever see it. Write it down somewhere safe: it cannot be read back.</p>
-      <button type="submit" className="primary" disabled={busy || !values.code || !values.company || !values.ceoName || !values.contact || !values.rc || values.ceoCode.length < 8}>
-        Send my registration
+    <form className="reg-card" onSubmit={(event) => void submit(event)} noValidate>
+      <fieldset>
+        <legend>Your invitation</legend>
+        {field("code", "Invitation key", "The 15-character key you were sent, for example ABCDE-FGHJK-MNPQR.", { placeholder: "XXXXX-XXXXX-XXXXX" })}
+        {field("contact", "Email or phone", "The one the invitation was sent to.", { inputMode: "text", autoComplete: "email" })}
+      </fieldset>
+      <fieldset>
+        <legend>Your company</legend>
+        {field("company", "Company name", "Exactly as it appears on your invitation.", { autoComplete: "organization" })}
+        {field("rc", "CAC registration number", "For example RC 1234567.", { placeholder: "RC 1234567" })}
+        {field("ceoName", "Your full name", "The chief executive named on the invitation.", { autoComplete: "name" })}
+      </fieldset>
+      <fieldset>
+        <legend>Your sign-in code</legend>
+        {field("ceoCode", "Choose a sign-in code", "At least 8 characters. Only you will know it. Nobody at Oasward, and nobody who invited you, can see it or read it back.", { type: "password", autoComplete: "new-password" })}
+      </fieldset>
+      <button type="submit" className="primary" disabled={busy || !ready}>
+        {busy ? "Sending…" : "Send my registration"}
       </button>
-      {message ? <p className="block-note">{message}</p> : null}
+      {message ? <p className="reg-error" role="alert">{message}</p> : null}
     </form>
   );
 }

@@ -1,5 +1,5 @@
 import { randomBytes } from "crypto";
-import { addCompany, alertCompany, doorPeople, groupBrief, liveSeat, openCompany, publicGroup, readCompany, readCookie, readGroup, refuseCrossSite, trialView, writeCompany, writeLedger, type CompanyBook } from "@/lib/door.server";
+import { addCompany, alertCompany, doorPeople, groupBrief, liveSeat, openCompany, publicGroup, readCompany, readCookie, readGroup, refuseCrossSite, registryRequired, trialView, writeCompany, writeLedger, type CompanyBook } from "@/lib/door.server";
 import { tellIfNew } from "@/lib/alert.server";
 import { ceoAlerts } from "@/lib/centre";
 import { exclusive } from "@/lib/exclusive";
@@ -123,6 +123,7 @@ export async function POST(request: Request) {
   }
   if (typeof body.newCompany === "string") {
     if (person.role !== "chairman") return Response.json({ error: "Only the owner can add a company." }, { status: 403 });
+    if (registryRequired()) return Response.json({ error: "A company is added from an approved registration. Invite the company first, then start it from the registrations list." }, { status: 403 });
     const added = await addCompany(clean(body.newCompany, 80));
     if ("error" in added) return Response.json({ error: added.error }, { status: 400 });
     return Response.json({ company: hideInvoiceNumbers(await readCompany(person.id, scope), person.role), ledger: await readLedger(scope), group: publicGroup(await readGroup(), true) });

@@ -28,7 +28,6 @@ const NOBODY = () => new Request("http://127.0.0.1/api/registry");
 async function invite(company: string, contact = PHONE, now = Date.now()): Promise<{ id: string; code: string }> {
   const { makeInvite } = await import("./door.server");
   const made = await makeInvite(await as("owner"), { company, ceoName: "Ngozi Eze", contact }, now);
-  assert.ok(!("error" in made), "error" in made ? made.error : "");
   if ("error" in made) throw new Error(made.error);
   return made;
 }
@@ -40,7 +39,6 @@ function form(code: string, company: string, extra: Record<string, unknown> = {}
 async function rowOf(id: string) {
   const { registryView } = await import("./door.server");
   const view = await registryView(await as("owner"));
-  assert.ok(!("error" in view));
   if ("error" in view) throw new Error(view.error);
   const row = view.items.find((item) => item.id === id);
   assert.ok(row, "the registration is on the list");

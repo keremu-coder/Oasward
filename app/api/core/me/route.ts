@@ -1,4 +1,4 @@
-import { liveSeat, readCompany, readCookie, refuseCrossSite } from "@/lib/door.server";
+import { liveSeat, readCompany, readCookie, refuseCrossSite, scopeOf } from "@/lib/door.server";
 import { coreEnabled } from "@/lib/core.server";
 import { whoAmI } from "@/lib/people.server";
 import { coreOwner } from "@/lib/support.server";
@@ -11,7 +11,7 @@ export async function GET(request: Request) {
   if (!person) return Response.json({ error: "Sign in as yourself." }, { status: 401 });
   if (!coreEnabled()) return Response.json({ error: "This is not switched on yet." }, { status: 503 });
   try {
-    const book = await readCompany(person.id);
+    const book = await readCompany(person.id, scopeOf(person));
     const company = await coreOwner(person.company, book.name);
     const me = await whoAmI(company, { id: person.id, name: person.name, role: person.role });
     if ("error" in me) return Response.json({ error: me.error }, { status: 403 });

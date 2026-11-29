@@ -65,7 +65,7 @@ export function RegistryPanel() {
         setMessage(data.error ?? "That did not work.");
         return null;
       }
-      return data as { code?: string; expiresAt?: string; ok?: boolean };
+      return data as { code?: string; expiresAt?: string; ok?: boolean; signIn?: string };
     } catch {
       setMessage("The server could not be reached.");
       return null;
@@ -89,7 +89,11 @@ export function RegistryPanel() {
     if (!done) return;
     setCode("");
     setNote("");
-    setMessage(action === "start" ? "The company was started. Open it from the company list." : "Done.");
+    setMessage(
+      action === "start"
+        ? `The company was started. Send its chief executive this link: ${typeof window === "undefined" ? "" : window.location.origin}${typeof done.signIn === "string" ? done.signIn : ""} They sign in with the code they chose themselves.`
+        : "Done.",
+    );
     await load();
   }
 

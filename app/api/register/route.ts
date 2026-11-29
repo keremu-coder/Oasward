@@ -8,10 +8,10 @@ import { serial } from "@/lib/store";
 export const POST = serial(async (request: Request) => {
   const foreign = refuseCrossSite(request);
   if (foreign) return foreign;
-  const body = (await request.json().catch(() => null)) as { code?: string; company?: string; ceoName?: string; contact?: string; rc?: string } | null;
+  const body = (await request.json().catch(() => null)) as { code?: string; company?: string; ceoName?: string; contact?: string; rc?: string; ceoCode?: string } | null;
   if (!body) return Response.json({ error: "Nothing was sent." }, { status: 400 });
   const done = await redeemInvite(
-    { code: body.code, company: body.company, ceoName: body.ceoName, contact: body.contact, rc: body.rc },
+    { code: body.code, company: body.company, ceoName: body.ceoName, contact: body.contact, rc: body.rc, ceoCode: body.ceoCode },
     clientSource(request),
   );
   if ("error" in done) return Response.json({ error: done.error }, { status: done.locked ? 429 : 400 });

@@ -42,7 +42,7 @@ export const POST = serial(async (request: Request) => {
   if (body?.action === "start") {
     const started = await startRegisteredCompany(request, String(body.id ?? ""));
     if ("error" in started) return Response.json({ error: started.error }, { status: 403 });
-    return Response.json({ ok: true, companyId: started.companyId });
+    return Response.json({ ok: true, companyId: started.companyId, signIn: started.signIn });
   }
   return Response.json({ error: "Nothing to do." }, { status: 400 });
 });

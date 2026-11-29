@@ -21,3 +21,14 @@ A company does not join because someone found the website. This is how a company
 - The system does not verify the registration number itself. The owner does, by hand.
 - The system does not send the invitation, so the owner is the only person who sees it. An owner who wants to register a company that is not theirs can still give themselves the contact details. The record keeps who was invited, what the chief executive wrote, when, and what the owner noted, all in the sealed audit trail, so it can be questioned afterwards. A check that does not depend on the owner needs the chief executive to confirm by their own channel, and is the next step.
 - Each company does not yet have its own chief executive sign-in. The one owner seat of the install still opens every company. A separate sign-in per company is a larger change to the sign-in and is designed separately.
+
+## The company's own chief executive (Part B)
+
+- At /register the chief executive **chooses their own sign-in code** (at least 8 characters). Only a hash is kept, and it is never shown in the owner's list.
+- When the owner starts the approved company, that hash becomes the code of the seat `ceo` **in that company only**. The registration then forgets it.
+- The company's sign-in link is `/?company=<id>`. The owner sends it to the chief executive. It opens that company's door and no other.
+- The chief executive has the chairman's powers **inside their own company**: decide bills, add and remove their own people, give their people codes. They cannot reach the owner's install: no registrations, no adding companies, no owner code, no bank link, no alerts, no certificate, no diagnostics.
+- A chief executive cannot reach the owner's face or passkey step, so a company code can never become an owner seat.
+- The owner can still reset a chief executive's code. That is written in the company's own record.
+
+Not included yet: a face or passkey step for chief executives, recovery of a forgotten chief-executive code without the owner, and practice mode while a registration waits.

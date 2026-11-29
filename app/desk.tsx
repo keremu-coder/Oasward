@@ -356,7 +356,9 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
   async function openDesk() {
     try {
       if (typeof navigator !== "undefined" && !navigator.onLine) throw new Error("offline");
-      const doorResPromise = fetch("/api/enter", { signal: within(20000) });
+      // A company's own sign-in link carries its id, so its chief executive lands on that company's door.
+      const linked = typeof window === "undefined" ? "" : (new URLSearchParams(window.location.search).get("company") ?? "");
+      const doorResPromise = fetch(linked ? `/api/enter?company=${encodeURIComponent(linked)}` : "/api/enter", { signal: within(20000) });
       const bookResPromise = fetch("/api/ledger", { signal: within(20000) }).catch(() => null);
       const doorRes = await doorResPromise;
       if (!doorRes.ok) throw new Error("door");

@@ -76,10 +76,13 @@ test("a gate seat is not given a bank account, and finance cannot open the compa
   const token = await issueSeat("amaka");
   const response = await POST(new Request("http://localhost/api/company", {
     method: "POST",
-    headers: { cookie: `mavren-seat=${encodeURIComponent(token)}`, "content-type": "application/json", origin: "http://localhost" },
+    headers: { cookie: `mavren-seat=${encodeURIComponent(token)}`, "content-type": "application/json" },
     body: JSON.stringify({ live: true, line: 9_000_000_000, bill: { vendorName: "Creek Diesel" } }),
   }));
+  // No origin header: an origin that does not match the server's own is refused as cross-site, which would pass this test for the wrong reason.
   assert.equal(response.status, 403);
+  const refusal = (await response.json()) as { error?: string };
+  assert.match(refusal.error ?? "", /Only the owner can change the company/);
 });
 
 test("a signed-in gate does not learn the other companies, and a bank code without the ticket is refused", async () => {

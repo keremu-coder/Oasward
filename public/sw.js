@@ -1,7 +1,20 @@
-const SHELL = "mavren-shell-v7";
-const PAGES = "mavren-pages-v7";
-const ROUTES = ["/", "/procurement", "/projects", "/investigations", "/payroll", "/held-payments", "/payables", "/orders", "/stock", "/morning", "/crews", "/hires", "/privacy", "/terms", "/security", "/support"];
-const keep = new Set([SHELL, PAGES]);
+const SHELL = "mavren-shell-v8";
+const PAGES = "mavren-pages-v8";
+const DATA = "mavren-data-v8";
+const ROUTES = [
+  "/", "/assets", "/certificates", "/core-check", "/crews", "/delete-account", "/fuel", "/held-payments", "/hires", "/investigations", "/morning", "/orders",
+  "/payables", "/payroll", "/phases", "/practice", "/privacy", "/procurement", "/projects", "/purchasing", "/rates", "/register", "/security", "/stock",
+  "/supplier-watch", "/suppliers", "/support", "/support-access", "/terms", "/trips",
+];
+const keep = new Set([SHELL, PAGES, DATA]);
+
+// Company figures read through the core screens are kept for offline reading, the same way the pages are, and wiped when anyone signs in or out.
+function isCoreRead(request, url) {
+  return request.method === "GET" && url.pathname.startsWith("/api/core/");
+}
+async function wipe() {
+  await Promise.all([caches.delete(PAGES), caches.delete(DATA)]);
+}
 
 // Pages hold company figures. They are kept for offline reading and wiped on sign-out.
 function isPage(request, url) {
@@ -56,7 +69,7 @@ self.addEventListener("activate", (event) => {
 });
 
 self.addEventListener("message", (event) => {
-  if (event.data === "clear-pages") event.waitUntil(caches.delete(PAGES));
+  if (event.data === "clear-pages") event.waitUntil(wipe());
   if (event.data === "skip-waiting") self.skipWaiting();
 });
 
@@ -81,7 +94,30 @@ self.addEventListener("notificationclick", (event) => {
 self.addEventListener("fetch", (event) => {
   const request = event.request;
   const url = new URL(request.url);
-  if (url.origin !== self.location.origin || request.method !== "GET") return;
+  if (url.origin !== self.location.origin) return;
+  // Signing in or out changes whose figures are saved here. The saved copies of the last person are wiped.
+  if (request.method !== "GET" && url.pathname.startsWith("/api/enter")) {
+    event.respondWith(fetch(request).then(async (res) => { if (res.ok) await wipe(); return res; }));
+    return;
+  }
+  if (isCoreRead(request, url)) {
+    event.respondWith(
+      (async () => {
+        const cache = await caches.open(DATA);
+        try {
+          const res = await fetch(request);
+          if (res.ok) cache.put(request, res.clone()).catch(() => undefined);
+          return res;
+        } catch {
+          const saved = await cache.match(request);
+          if (saved) return saved;
+          return new Response(JSON.stringify({ error: "No signal, and this screen is not saved on the device yet. Open it once with signal." }), { status: 503, headers: { "content-type": "application/json" } });
+        }
+      })(),
+    );
+    return;
+  }
+  if (request.method !== "GET") return;
   if (url.pathname.startsWith("/api/")) return;
   const page = isPage(request, url);
   event.respondWith(

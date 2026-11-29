@@ -517,7 +517,7 @@ textarea { min-height: 96px; resize: vertical; margin: 8px 0; }
   font-weight: 650;
 }
 .today {
-  min-height: 62vh;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -662,7 +662,7 @@ button.scan strong, article.scan strong {
 .notice { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
 .notice button { width: auto; }
 .nav { background: var(--tray); }
-.splash { display: grid; place-content: center; justify-items: center; min-height: 70vh; gap: 10px; }
+.splash { display: grid; place-content: center; justify-items: center; min-height: 40vh; gap: 10px; }
 .splash-line { margin: 0; color: var(--soft); font-size: 14px; letter-spacing: 0.12em; text-transform: uppercase; animation: splash-pulse 1.4s ease-in-out infinite; }
 @keyframes splash-pulse { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .splash-line { animation: none; } }
@@ -1006,3 +1006,11 @@ button.scan span, article.scan span { overflow: visible; text-overflow: clip; ov
 .prac-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .prac-actions button { min-height: 46px; }
 .prac-result { margin: 0; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); font-size: 14px; line-height: 1.5; }
+
+/* One way back, and pages that end where their content ends */
+.backbar { position: sticky; top: 0; z-index: 40; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: max(8px, env(safe-area-inset-top)) 16px 8px; background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+.backbar button, .backbar a { min-height: 44px; display: inline-flex; align-items: center; padding: 0 6px; border: 0; background: transparent; color: var(--accent); font: inherit; font-weight: 650; font-size: 16px; text-decoration: none; }
+.backbar a { color: var(--soft); font-weight: 600; margin-right: 56px; }
+.shell .viewback { display: inline-flex; align-items: center; min-height: 44px; margin: 0 0 4px -6px; padding: 0 6px; border: 0; background: transparent; color: var(--accent); font: inherit; font-weight: 650; font-size: 16px; width: auto; }
+.today { min-height: 0; justify-content: flex-start; }
+.splash { min-height: 40vh; }

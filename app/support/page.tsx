@@ -10,8 +10,10 @@ export const metadata = {
 export default function Support() {
   return (
     <main className="paper-page">
-      <p className="mark">{BRAND}</p>
-      <Link href="/" className="back">Back to the book</Link>
+      <header className="reg-top">
+        <p className="mark">{BRAND}</p>
+        <Link href="/" className="reg-back">Back</Link>
+      </header>
       <h1>Support</h1>
       <p>Email <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>. We reply within 2 working days.</p>
       <p><strong>Open the book.</strong> The owner needs the setup key from whoever installed it, then a code, six numbers from his phone, and the device that stays at the house.</p>

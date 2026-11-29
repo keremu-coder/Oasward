@@ -10,8 +10,10 @@ export const metadata = {
 export default function Privacy() {
   return (
     <main className="paper-page">
-      <p className="mark">{BRAND}</p>
-      <Link href="/" className="back">Back to the book</Link>
+      <header className="reg-top">
+        <p className="mark">{BRAND}</p>
+        <Link href="/" className="reg-back">Back</Link>
+      </header>
       <h1>Privacy</h1>
       <p className="muted">Last updated: 16 November 2026. The operator is the same operator as AmaNaija.</p>
       <p><strong>What this is.</strong> {BRAND} is a payment-control book for a company. It does not hold money, it does not take a card, and it does not pay a vendor. The company's bank still pays.</p>

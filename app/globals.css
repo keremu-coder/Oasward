@@ -980,3 +980,14 @@ button.scan span, article.scan span { overflow: visible; text-overflow: clip; ov
 .reg-done p { margin: 0 0 10px; line-height: 1.5; }
 .reg-help { margin: 20px 0 0; color: var(--soft); font-size: 14px; text-align: center; }
 .reg-help a { color: var(--accent); }
+
+/* Document pages share the registration page's calm look */
+.paper-page { width: min(600px, 100%); padding: 20px 18px 64px; }
+.paper-page h1 { font-size: 30px; line-height: 1.15; letter-spacing: -0.02em; margin: 0 0 12px; }
+.paper-page p { line-height: 1.6; }
+.paper-page .reg-top { margin-bottom: 28px; }
+.reg-check { display: grid; grid-template-columns: 22px 1fr; gap: 10px; align-items: start; font-size: 14px; line-height: 1.45; }
+.reg-check input { width: 20px; height: 20px; margin: 1px 0 0; }
+.reg-card .danger { min-height: 50px; width: 100%; }
+.actions .reg-field { margin: 12px 0; }
+.paper-page .reg-back { color: var(--soft); }

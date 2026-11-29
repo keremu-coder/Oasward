@@ -117,16 +117,39 @@ export function RegistryPanel() {
         </div>
       ) : (
         <>
-          <input className="counter" value={company} onChange={(event) => setCompany(event.target.value)} placeholder="Company name, as registered" aria-label="Company name" />
-          <input className="counter" value={ceoName} onChange={(event) => setCeoName(event.target.value)} placeholder="Chief executive's full name" aria-label="Chief executive's name" />
-          <input className="counter" value={contact} onChange={(event) => setContact(event.target.value)} placeholder="Their own email or phone" aria-label="Chief executive's email or phone" />
+          <div className="reg-field">
+            <label htmlFor="inv-company">Company name</label>
+            <input id="inv-company" value={company} onChange={(event) => setCompany(event.target.value)} autoComplete="off" />
+            <small>As registered with the Corporate Affairs Commission.</small>
+          </div>
+          <div className="reg-field">
+            <label htmlFor="inv-ceo">Chief executive&apos;s full name</label>
+            <input id="inv-ceo" value={ceoName} onChange={(event) => setCeoName(event.target.value)} autoComplete="off" />
+          </div>
+          <div className="reg-field">
+            <label htmlFor="inv-contact">Their own email or phone</label>
+            <input id="inv-contact" value={contact} onChange={(event) => setContact(event.target.value)} autoComplete="off" />
+            <small>They must use this same one when they register.</small>
+          </div>
           <button type="button" className="primary" disabled={busy || !company || !ceoName || !contact} onClick={() => void invite()}>
             Make an invitation
           </button>
         </>
       )}
-      {rows && rows.length > 0 ? <input className="counter" type="password" autoComplete="off" value={code} onChange={(event) => setCode(event.target.value)} placeholder="Your owner code, to approve" aria-label="Owner code to approve" /> : null}
-      {rows && rows.length > 0 ? <input className="counter" value={note} onChange={(event) => setNote(event.target.value)} placeholder="What you checked (kept with the record)" aria-label="What you checked" /> : null}
+      {rows && rows.length > 0 ? (
+        <>
+          <div className="reg-field">
+            <label htmlFor="inv-code">Your owner code</label>
+            <input id="inv-code" type="password" autoComplete="off" value={code} onChange={(event) => setCode(event.target.value)} />
+            <small>Needed to approve a company.</small>
+          </div>
+          <div className="reg-field">
+            <label htmlFor="inv-note">What you checked</label>
+            <input id="inv-note" value={note} onChange={(event) => setNote(event.target.value)} />
+            <small>Kept with the record.</small>
+          </div>
+        </>
+      ) : null}
       {(rows ?? []).map((row) => (
         <div key={row.id} className="notice">
           <p>

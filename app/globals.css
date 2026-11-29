@@ -1014,3 +1014,5 @@ button.scan span, article.scan span { overflow: visible; text-overflow: clip; ov
 .shell .viewback { display: inline-flex; align-items: center; min-height: 44px; margin: 0 0 4px -6px; padding: 0 6px; border: 0; background: transparent; color: var(--accent); font: inherit; font-weight: 650; font-size: 16px; width: auto; }
 .today { min-height: 0; justify-content: flex-start; }
 .splash { min-height: 40vh; }
+
+.net-wait { top: calc(44px + env(safe-area-inset-top, 0px)); }

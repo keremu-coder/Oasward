@@ -1683,3 +1683,274 @@ export function completeRecovery(
     return { step: "setup" as const, secret, backups, cookie };
   });
 }
+
+// ---- Company registration -----------------------------------------------------------------------------------------
+// A company does not join because someone found the website. The owner of this install makes a single-use invitation for one
+// named company and one named contact. The invitation is a long key that is shown once and stored only as a hash. The person
+// it was meant for uses it, with the same contact and the company's name and registration number, and the company becomes
+// "pending". Nothing opens until the owner approves it, typing the owner code again. Only an approved registration can be
+// turned into a company on this install. Every step adds a line to the audit trail, and the owner is told.
+
+export type RegistrationStatus = "invited" | "pending" | "approved" | "rejected" | "revoked" | "live";
+
+type Registration = {
+  id: string;
+  company: string;
+  ceoName: string;
+  contact: string;
+  inviteHash: string;
+  madeAt: string;
+  expiresAt: string;
+  status: RegistrationStatus;
+  sent?: { ceoName: string; contact: string; rc: string; at: string };
+  decidedAt?: string;
+  note?: string;
+  companyId?: string;
+};
+
+type RegistryBook = { items: Registration[] };
+
+export type RegistrationRow = Omit<Registration, "inviteHash">;
+
+const REGISTRY = path.join(process.cwd(), "data", "registry.json");
+const INVITE_LENGTH = 15;
+const INVITE_DAYS = 14;
+const REGISTRY_CAP = 500;
+const LIVE_STATES: RegistrationStatus[] = ["invited", "pending", "approved", "live"];
+const STATUSES: RegistrationStatus[] = ["invited", "pending", "approved", "rejected", "revoked", "live"];
+
+/** Companies are added only from an approved registration, unless the server says OASWARD_REGISTRY=open (practice and tests). */
+export function registryRequired(): boolean {
+  return process.env.OASWARD_REGISTRY !== "open";
+}
+
+function nameKey(text: string): string {
+  return text.replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+function cleanCompanyName(text: unknown): string {
+  return typeof text === "string" ? text.replace(/[\r\n]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80) : "";
+}
+
+function cleanPersonName(text: unknown): string {
+  return typeof text === "string" ? text.replace(/[\r\n]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 60) : "";
+}
+
+/** An email in lower case, or a phone as digits with the Nigerian 0 swapped for 234. Anything else is not a contact. */
+export function normalContact(text: unknown): string | null {
+  const raw = typeof text === "string" ? text.trim() : "";
+  if (raw.includes("@")) {
+    const email = raw.toLowerCase();
+    return /^[^\s@]{1,64}@[^\s@]{1,120}\.[^\s@]{2,}$/.test(email) ? email : null;
+  }
+  let digits = raw.replace(/[^0-9]/g, "");
+  if (digits.length === 11 && digits.startsWith("0")) digits = `234${digits.slice(1)}`;
+  return digits.length >= 10 && digits.length <= 15 ? digits : null;
+}
+
+/** A Corporate Affairs Commission number such as RC 1234567, BN 123456 or IT 12345. The number is kept, not trusted. */
+export function normalRc(text: unknown): string | null {
+  const raw = typeof text === "string" ? text.toUpperCase().replace(/[\s-]+/g, "") : "";
+  return /^(RC|BN|IT)?\d{4,9}$/.test(raw) ? raw : null;
+}
+
+function cleanInviteCode(text: unknown): string | null {
+  const plain = String(text ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  return plain.length === INVITE_LENGTH && [...plain].every((ch) => KEY_ALPHABET.includes(ch)) ? plain : null;
+}
+
+function newInviteCode(): string {
+  const bytes = randomBytes(INVITE_LENGTH);
+  const plain = Array.from(bytes, (byte: number) => KEY_ALPHABET[byte & 31]).join("");
+  return plain.match(/.{5}/g)!.join("-");
+}
+
+async function readRegistry(): Promise<RegistryBook> {
+  const raw = await readSealed<Partial<RegistryBook> | null>(REGISTRY, null);
+  const items: Registration[] = [];
+  if (raw && Array.isArray(raw.items)) {
+    for (const item of raw.items) {
+      if (!item || typeof item !== "object") continue;
+      const row = item as Registration;
+      if (typeof row.id !== "string" || !/^rg-[a-f0-9]{8}$/.test(row.id)) continue;
+      if (!STATUSES.includes(row.status)) continue;
+      items.push(row);
+    }
+  }
+  return { items: items.slice(0, REGISTRY_CAP) };
+}
+
+async function writeRegistry(book: RegistryBook): Promise<void> {
+  await writeSealed(REGISTRY, book);
+}
+
+function publicRow(item: Registration): RegistrationRow {
+  const { inviteHash: _hidden, ...rest } = item;
+  void _hidden;
+  return rest;
+}
+
+async function registryOwner(request: Request): Promise<{ id: string } | null> {
+  const person = await liveSeat(readCookie(request));
+  return person && person.role === "chairman" && person.id === "owner" ? { id: person.id } : null;
+}
+
+/** Every registration, newest first, for the owner. The invitation key is never in it. */
+export async function registryView(request: Request): Promise<{ error: string } | { items: RegistrationRow[]; required: boolean }> {
+  if (!(await registryOwner(request))) return { error: "Only the owner of this install can see the registrations." };
+  const book = await readRegistry();
+  return { items: [...book.items].reverse().map(publicRow), required: registryRequired() };
+}
+
+/**
+ * Makes one single-use invitation for one company and one contact. The key is returned once and cannot be read back.
+ * The system does not send it. The owner gives it to the contact, who must use it with that same contact.
+ */
+export function makeInvite(
+  request: Request,
+  input: { company: unknown; ceoName: unknown; contact: unknown },
+  now = Date.now(),
+): Promise<{ error: string } | { id: string; code: string; expiresAt: string }> {
+  return exclusive("attempt:registry", async () => {
+    if (!(await registryOwner(request))) return { error: "Only the owner of this install can invite a company." };
+    const company = cleanCompanyName(input.company);
+    const ceoName = cleanPersonName(input.ceoName);
+    const contact = normalContact(input.contact);
+    if (company.length < 2) return { error: "Write the company's name." };
+    if (company === "Bonny Reach Energy") return { error: "That is the practice name. Write the real company." };
+    if (ceoName.length < 2) return { error: "Write the chief executive's name." };
+    if (!contact) return { error: "Write the chief executive's own email or phone number." };
+    const book = await readRegistry();
+    if (book.items.length >= REGISTRY_CAP) return { error: "The registry is full." };
+    const key = nameKey(company);
+    if (book.items.some((item) => LIVE_STATES.includes(item.status) && nameKey(item.company) === key)) {
+      return { error: "That company already has an invitation or a registration." };
+    }
+    const group = await readGroup();
+    if (group.companies.some((item) => nameKey(item.name) === key)) return { error: "That company is already on this install." };
+    const code = newInviteCode();
+    const row: Registration = {
+      id: `rg-${randomBytes(4).toString("hex")}`,
+      company,
+      ceoName,
+      contact,
+      inviteHash: hashCode(code.replace(/-/g, "")),
+      madeAt: new Date(now).toISOString(),
+      expiresAt: new Date(now + INVITE_DAYS * 24 * 60 * 60 * 1000).toISOString(),
+      status: "invited",
+    };
+    await writeRegistry({ items: [...book.items, row] });
+    await recordInAudit(`An invitation was made for ${company}. The system did not send it. It works once and ends in ${INVITE_DAYS} days.`);
+    return { id: row.id, code, expiresAt: row.expiresAt };
+  });
+}
+
+/**
+ * The person invited uses the key. No sign-in: they have none yet. The key, the contact and the company's name must all match,
+ * and a wrong key or contact is answered the same way as an unknown or used key and counted against the address it came from.
+ * The key works once. The company becomes pending and nothing else opens.
+ */
+export function redeemInvite(
+  input: { code: unknown; company: unknown; ceoName: unknown; contact: unknown; rc: unknown },
+  source: string,
+  now = Date.now(),
+): Promise<{ error: string; locked?: boolean } | { ok: true; id: string; company: string }> {
+  return exclusive("attempt:registry", async () => {
+    const left = await lockedFor("invite", "registry", source);
+    if (left > 0) return { error: tooMany(left), locked: true };
+    const refusal = { error: "That invitation does not open anything. Ask for a new one." };
+    const plain = cleanInviteCode(input.code);
+    const contact = normalContact(input.contact);
+    const book = await readRegistry();
+    const item = plain ? book.items.find((row) => row.status === "invited" && row.inviteHash && codeMatches(row.inviteHash, plain)) : undefined;
+    if (!item || !contact || Date.parse(item.expiresAt) < now || contact !== item.contact) {
+      await missed("invite", "registry", source);
+      return refusal;
+    }
+    if (nameKey(cleanCompanyName(input.company)) !== nameKey(item.company)) {
+      return { error: "The company name does not match the invitation. Write it as it was given to you." };
+    }
+    const ceoName = cleanPersonName(input.ceoName);
+    if (ceoName.length < 2) return { error: "Write your full name." };
+    const rc = normalRc(input.rc);
+    if (!rc) return { error: "Write the company's registration number from the Corporate Affairs Commission, for example RC 1234567." };
+    await forgiven("invite", "registry", source);
+    item.status = "pending";
+    item.inviteHash = "";
+    item.sent = { ceoName, contact, rc, at: new Date(now).toISOString() };
+    await writeRegistry(book);
+    await recordInAudit(`${item.company} used its invitation and is waiting for the owner. Registration number given: ${rc}. Nothing is open yet.`);
+    return { ok: true, id: item.id, company: item.company };
+  });
+}
+
+/**
+ * The owner decides. Approving needs the owner code typed again, so a borrowed open phone cannot approve a company.
+ * Rejecting and revoking need only the owner. An invitation that was never used can be revoked, so a lost key is dead.
+ */
+export function decideRegistration(
+  request: Request,
+  id: string,
+  decision: "approve" | "reject" | "revoke",
+  code: string,
+  note: string,
+  now = Date.now(),
+): Promise<{ error: string; locked?: boolean } | { ok: true; status: RegistrationStatus; company: string }> {
+  return exclusive("attempt:registry", async () => {
+    if (!(await registryOwner(request))) return { error: "Only the owner of this install can decide a registration." };
+    const book = await readRegistry();
+    const item = book.items.find((row) => row.id === id);
+    if (!item) return { error: "That registration is not on this install." };
+    const why = cleanPersonName(note);
+    if (decision === "approve") {
+      if (item.status !== "pending") return { error: "Only a registration that has been used and is waiting can be approved." };
+      const source = clientSource(request);
+      const left = await lockedFor("registrydecide", "owner", source);
+      if (left > 0) return { error: tooMany(left), locked: true };
+      const codes = await readCodes();
+      if (!codes.owner || !codeOk(codes.owner, code)) {
+        await missed("registrydecide", "owner", source);
+        return { error: "Type the owner code again. That one does not match." };
+      }
+      await forgiven("registrydecide", "owner", source);
+      item.status = "approved";
+    } else if (decision === "reject") {
+      if (item.status !== "pending" && item.status !== "invited") return { error: "Only an invitation or a waiting registration can be rejected." };
+      item.status = "rejected";
+      item.inviteHash = "";
+    } else {
+      if (item.status === "live") return { error: "That company is already running. Close it from its own book." };
+      if (item.status === "rejected" || item.status === "revoked") return { error: "That registration is already closed." };
+      item.status = "revoked";
+      item.inviteHash = "";
+    }
+    item.decidedAt = new Date(now).toISOString();
+    if (why) item.note = why;
+    await writeRegistry(book);
+    const word = decision === "approve" ? "approved" : decision === "reject" ? "rejected" : "revoked";
+    await recordInAudit(`The registration of ${item.company} was ${word} by the owner.`);
+    return { ok: true, status: item.status, company: item.company };
+  });
+}
+
+/** Turns an approved registration into a company on this install. Only the owner, only once, only from an approved registration. */
+export function startRegisteredCompany(request: Request, id: string): Promise<{ error: string } | { ok: true; companyId: string; company: string }> {
+  return exclusive("attempt:registry", async () => {
+    if (!(await registryOwner(request))) return { error: "Only the owner of this install can start a company." };
+    const book = await readRegistry();
+    const item = book.items.find((row) => row.id === id);
+    if (!item) return { error: "That registration is not on this install." };
+    if (item.status === "live" || item.companyId) return { error: "That company was already started." };
+    if (item.status !== "approved") return { error: "Only an approved registration can become a company." };
+    const added = await addCompany(item.company);
+    if ("error" in added) return added;
+    const group = await readGroup();
+    const made = group.companies[group.companies.length - 1];
+    if (!made || nameKey(made.name) !== nameKey(item.company)) return { error: "The company was added, but its number was not read back. Open the company list." };
+    item.status = "live";
+    item.companyId = made.id;
+    await writeRegistry(book);
+    await recordInAudit(`${item.company} was started from its approved registration.`);
+    return { ok: true, companyId: made.id, company: item.company };
+  });
+}

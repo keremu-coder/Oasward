@@ -10,8 +10,10 @@ export const metadata = {
 export default function Terms() {
   return (
     <main className="paper-page">
-      <p className="mark">{BRAND}</p>
-      <Link href="/" className="back">Back to the book</Link>
+      <header className="reg-top">
+        <p className="mark">{BRAND}</p>
+        <Link href="/" className="reg-back">Back</Link>
+      </header>
       <h1>Terms</h1>
       <p className="muted">Last updated: 15 November 2026. The operator is the same operator as AmaNaija.</p>
       <p><strong>1. Not a bank.</strong> {BRAND} holds a decision. It does not hold funds, move money, or connect to a bank. The company's bank still pays. Release in this book is not a transfer.</p>

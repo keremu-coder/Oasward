@@ -21,8 +21,10 @@ export default function Security() {
   }
   return (
     <main className="paper-page">
-      <p className="mark">{BRAND}</p>
-      <Link href="/" className="back">Back to the book</Link>
+      <header className="reg-top">
+        <p className="mark">{BRAND}</p>
+        <Link href="/" className="reg-back">Back</Link>
+      </header>
       <h1>Security certificate</h1>
       <p>Sign in as the owner, then issue the certificate on this page. It names the company, the time, and whether every line of the history matches the one before it. This server signs it.</p>
       <p>Match the public key on the certificate with the key below. Then check the signature. If either one fails, the paper was changed, or it was not signed here.</p>

@@ -1,5 +1,5 @@
 import { coreEnabled } from "@/lib/core.server";
-import { liveSeat, readCompany, readCookie, readGroup, readLedger, refuseCrossSite } from "@/lib/door.server";
+import { isOwner, liveSeat, readCompany, readCookie, readGroup, readLedger, refuseCrossSite } from "@/lib/door.server";
 import { listedPayments } from "@/lib/ledger";
 import { backfill, reconcile } from "@/lib/shadow.server";
 import { serial } from "@/lib/store";
@@ -10,7 +10,7 @@ export async function GET(request: Request) {
   if (foreign) return foreign;
   const person = await liveSeat(readCookie(request));
   if (!person) return Response.json({ error: "Sign in as yourself." }, { status: 401 });
-  if (person.role !== "chairman") return Response.json({ error: "Only the owner can run this check." }, { status: 403 });
+  if (!isOwner(person)) return Response.json({ error: "Only the owner can run this check." }, { status: 403 });
   if (!coreEnabled()) return Response.json({ core: "off" });
   try {
     const group = await readGroup();
@@ -28,7 +28,7 @@ export const POST = serial(async (request: Request) => {
   if (foreign) return foreign;
   const person = await liveSeat(readCookie(request));
   if (!person) return Response.json({ error: "Sign in as yourself." }, { status: 401 });
-  if (person.role !== "chairman") return Response.json({ error: "Only the owner can run this." }, { status: 403 });
+  if (!isOwner(person)) return Response.json({ error: "Only the owner can run this." }, { status: 403 });
   if (!coreEnabled()) return Response.json({ core: "off" });
   try {
     const group = await readGroup();

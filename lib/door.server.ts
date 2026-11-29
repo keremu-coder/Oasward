@@ -141,8 +141,23 @@ async function heldCompany(company: string): Promise<string | null> {
   return group.companies.some((item) => item.id === company) ? company : null;
 }
 
+/** The chief executive of one company. Not in DOOR: it exists only inside a company that was started from an approved registration, and only for that company. */
+export const CEO_ID = "ceo";
+const CEO_PERSON: DoorPerson = { id: CEO_ID, name: "The chief executive", role: "chairman" };
+
+/** The install owner is the only person who can act across companies. A company's chief executive has the owner's rights inside that one company and nowhere else. */
+export function isOwner(person: { id: string } | null | undefined): boolean {
+  return Boolean(person && person.id === "owner");
+}
+
+/** Which company a signed-in person's reads and writes belong to. The owner follows the company they have open. Everyone else, the chief executive included, is tied to their own. */
+export function scopeOf(person: { id: string; company: string }): string | undefined {
+  return person.id === "owner" ? undefined : person.company;
+}
+
 async function doorList(company = "home"): Promise<DoorPerson[]> {
-  return [...DOOR, ...(await readExtras(company))];
+  const base = company === "home" || !companyIdOk(company) ? DOOR : [CEO_PERSON, ...DOOR];
+  return [...base, ...(await readExtras(company))];
 }
 
 export async function doorPeople(company = "home"): Promise<DoorPerson[]> {
@@ -266,7 +281,7 @@ export async function liveSeat(token: string | null): Promise<{ id: string; name
   const company = await heldCompany(parsed.co || "home");
   if (!company || (parsed.co && parsed.co !== company)) return null;
   const person = await personById(parsed.id, company);
-  if (!person || person.role === "chairman") return null;
+  if (!person || (person.role === "chairman" && person.id !== CEO_ID)) return null;
   const gens = await readGens(company);
   if ((parsed.v ?? 0) !== (gens[parsed.id] ?? 0)) return null;
   const book = await readBook(company);
@@ -756,8 +771,9 @@ export async function doorState(signedIn = false, company = "home", revealNames 
   ]);
   const book = signedIn ? await readBook(scope) : null;
   const seen: Record<string, number> = {};
-  const people = [...DOOR, ...extras].map((person) => {
-    const added = !DOOR.some((item) => item.id === person.id);
+  const chairs = scope === "home" ? DOOR : [CEO_PERSON, ...DOOR];
+  const people = [...chairs, ...extras].map((person) => {
+    const added = !chairs.some((item) => item.id === person.id);
     return {
       id: person.id,
       name: signedIn ? book?.seats[person.id] || person.name : hiddenLabel(person, seen),
@@ -934,6 +950,10 @@ async function claimOwnerNow(code: string, setupKey: string): Promise<{ error: s
 export async function giveCode(request: Request, id: string, code: string): Promise<{ error: string } | { ok: true }> {
   const person = await liveSeat(readCookie(request));
   if (!person || person.role !== "chairman") return { error: "Only the owner can give a code." };
+  // A company's chief executive can give codes to the people of their own company. Nobody but the owner can touch the owner's code.
+  if (id === "owner" && !isOwner(person)) return { error: "Only the owner can change the owner's code." };
+  // The chief executive's own code is set by the chief executive at registration. The install owner may reset it, and the company's record says so.
+  if (id === CEO_ID && !isOwner(person)) return { error: "The chief executive's code is changed by the owner of the install." };
   const scope = id === "owner" ? "home" : person.company;
   const target = await personById(id, scope);
   if (!target) return { error: "That person is not on the door." };
@@ -1046,8 +1066,8 @@ export async function eraseAccount(
   const person = await liveSeat(readCookie(request));
   if (!person) return { error: "Sign in on this device, then delete the seat.", status: 401 };
   if (word.trim().toUpperCase() !== "DELETE") return { error: "Type DELETE to confirm.", status: 400 };
-  if (book && person.role !== "chairman") return { error: "Only the owner can erase the company copy.", status: 403 };
-  const scope = person.role === "chairman" ? "home" : person.company;
+  if (book && !isOwner(person)) return { error: "Only the owner can erase the company copy.", status: 403 };
+  const scope = isOwner(person) ? "home" : person.company;
   await exclusive(`erase:${scope}:${person.id}`, async () => {
     const codes = await readCodes(scope);
     if (codes[person.id]) {
@@ -1073,13 +1093,13 @@ export async function eraseAccount(
     if (changed) await writeSealed(STRIKES, strikes);
     await forgetSources(person.id, scope);
     await bumpGen(person.id, scope);
-    const company = await readBook(person.role === "chairman" ? person.company : scope);
-    if (book && person.role === "chairman") {
+    const company = await readBook(isOwner(person) ? person.company : scope);
+    if (book && isOwner(person)) {
       await writeCompany(emptyCompany(), person.company);
     } else if (company.seats[person.id]) {
       const seats = { ...company.seats };
       delete seats[person.id];
-      await writeCompany({ ...company, seats }, person.role === "chairman" ? person.company : scope);
+      await writeCompany({ ...company, seats }, isOwner(person) ? person.company : scope);
     }
   });
   try {
@@ -1167,7 +1187,7 @@ export async function finishSignIn(
     });
     if (refused) return refused;
   }
-  if (person.role === "chairman") {
+  if (person.id === "owner") {
     const keys = await readKeys();
     const step = keys.some((key) => key.person === person.id) ? "face" : "face-setup";
     const held = sealBody("wait", { id: person.id, kind: step, co: "home" }, 10 * 60 * 1000);
@@ -1401,7 +1421,7 @@ export async function recoverSeat(
 
 export async function awayOptions(request: Request): Promise<{ error: string } | { options: unknown; cookie: string }> {
   const person = await liveSeat(readCookie(request));
-  if (!person || person.role !== "chairman") return { error: "Only the owner can add the device kept away from the house." };
+  if (!isOwner(person)) return { error: "Only the owner can add the device kept away from the house." };
   const { rpID } = relyingParty(request);
   const existing = (await readKeys()).filter((key) => key.person === "owner");
   const options = await generateRegistrationOptions({
@@ -1420,7 +1440,7 @@ export async function awayOptions(request: Request): Promise<{ error: string } |
 
 export async function awaySave(request: Request, response: RegistrationResponseJSON): Promise<{ error: string } | { ok: true; cookie: string }> {
   const person = await liveSeat(readCookie(request));
-  if (!person || person.role !== "chairman") return { error: "Only the owner can add the device kept away from the house." };
+  if (!isOwner(person)) return { error: "Only the owner can add the device kept away from the house." };
   const held = openBody<{ id: string; challenge?: string }>("away", readCookie(request, AWAY));
   if (!held?.challenge || held.id !== "owner") return { error: "Start again on the device that is kept away from the house." };
   const { origin, rpID } = relyingParty(request);
@@ -1569,7 +1589,7 @@ export type RecoveryView = { hasKey: boolean; madeAt: string | null; waiting: { 
 /** What the signed-in owner is shown: whether a key exists, and whether someone has started a recovery. Never the key. */
 export async function recoveryView(request: Request): Promise<{ error: string } | RecoveryView> {
   const person = await liveSeat(readCookie(request));
-  if (!person || person.role !== "chairman") return { error: "Only the owner can see this." };
+  if (!isOwner(person)) return { error: "Only the owner can see this." };
   const book = await readRecovery();
   return { hasKey: Boolean(book.key), madeAt: book.key?.madeAt ?? null, waiting: book.waiting ?? null };
 }
@@ -1581,7 +1601,7 @@ export async function recoveryView(request: Request): Promise<{ error: string } 
 export function makeRecoveryKey(request: Request, code: string): Promise<{ error: string; locked?: boolean } | { key: string }> {
   return exclusive("attempt:recovery-key", async () => {
     const person = await liveSeat(readCookie(request));
-    if (!person || person.role !== "chairman") return { error: "Only the owner can make the recovery key." };
+    if (!isOwner(person)) return { error: "Only the owner can make the recovery key." };
     const source = clientSource(request);
     const left = await lockedFor("recoverykey", "owner", source);
     if (left > 0) return { error: tooMany(left), locked: true };
@@ -1628,7 +1648,7 @@ export function startRecovery(keyText: string, source: string, now = Date.now())
 export function cancelRecovery(request: Request): Promise<{ error: string } | { ok: true }> {
   return exclusive("attempt:recovery", async () => {
     const person = await liveSeat(readCookie(request));
-    if (!person || person.role !== "chairman") return { error: "Only the owner can cancel a recovery." };
+    if (!isOwner(person)) return { error: "Only the owner can cancel a recovery." };
     const book = await readRecovery();
     if (!book.waiting) return { error: "No recovery is waiting." };
     delete book.waiting;
@@ -1703,6 +1723,8 @@ type Registration = {
   expiresAt: string;
   status: RegistrationStatus;
   sent?: { ceoName: string; contact: string; rc: string; at: string };
+  /** The chief executive's own sign-in code, hashed. The owner of the install never sees it. It moves to the company when the company starts, and is cleared here. */
+  ceoCode?: string;
   decidedAt?: string;
   note?: string;
   companyId?: string;
@@ -1785,8 +1807,9 @@ async function writeRegistry(book: RegistryBook): Promise<void> {
 }
 
 function publicRow(item: Registration): RegistrationRow {
-  const { inviteHash: _hidden, ...rest } = item;
+  const { inviteHash: _hidden, ceoCode: _code, ...rest } = item;
   void _hidden;
+  void _code;
   return rest;
 }
 
@@ -1851,7 +1874,7 @@ export function makeInvite(
  * The key works once. The company becomes pending and nothing else opens.
  */
 export function redeemInvite(
-  input: { code: unknown; company: unknown; ceoName: unknown; contact: unknown; rc: unknown },
+  input: { code: unknown; company: unknown; ceoName: unknown; contact: unknown; rc: unknown; ceoCode?: unknown },
   source: string,
   now = Date.now(),
 ): Promise<{ error: string; locked?: boolean } | { ok: true; id: string; company: string }> {
@@ -1874,7 +1897,11 @@ export function redeemInvite(
     if (ceoName.length < 2) return { error: "Write your full name." };
     const rc = normalRc(input.rc);
     if (!rc) return { error: "Write the company's registration number from the Corporate Affairs Commission, for example RC 1234567." };
+    const ceoCode = typeof input.ceoCode === "string" ? input.ceoCode.trim() : "";
+    const weak = codeProblem("owner", ceoCode);
+    if (weak) return { error: `Choose your own sign-in code. ${weak}` };
     await forgiven("invite", "registry", source);
+    item.ceoCode = hashSecretCode(ceoCode);
     item.status = "pending";
     item.inviteHash = "";
     item.sent = { ceoName, contact, rc, at: new Date(now).toISOString() };
@@ -1934,7 +1961,7 @@ export function decideRegistration(
 }
 
 /** Turns an approved registration into a company on this install. Only the owner, only once, only from an approved registration. */
-export function startRegisteredCompany(request: Request, id: string): Promise<{ error: string } | { ok: true; companyId: string; company: string }> {
+export function startRegisteredCompany(request: Request, id: string): Promise<{ error: string } | { ok: true; companyId: string; company: string; signIn: string }> {
   return exclusive("attempt:registry", async () => {
     if (!(await registryOwner(request))) return { error: "Only the owner of this install can start a company." };
     const book = await readRegistry();
@@ -1942,15 +1969,24 @@ export function startRegisteredCompany(request: Request, id: string): Promise<{ 
     if (!item) return { error: "That registration is not on this install." };
     if (item.status === "live" || item.companyId) return { error: "That company was already started." };
     if (item.status !== "approved") return { error: "Only an approved registration can become a company." };
+    if (!item.ceoCode) return { error: "This registration has no sign-in code from the chief executive. Reject it and invite the company again." };
     const added = await addCompany(item.company);
     if ("error" in added) return added;
     const group = await readGroup();
     const made = group.companies[group.companies.length - 1];
     if (!made || nameKey(made.name) !== nameKey(item.company)) return { error: "The company was added, but its number was not read back. Open the company list." };
+    // The chief executive's seat is made with the code they chose themselves. It opens this company and no other.
+    await exclusive(`codes:${made.id}`, async () => {
+      const codes = await readCodes(made.id);
+      codes[CEO_ID] = item.ceoCode as string;
+      await writeCodes(codes, made.id);
+    });
+    item.ceoCode = "";
     item.status = "live";
     item.companyId = made.id;
     await writeRegistry(book);
+    await recordInAudit(`${item.company} was started from its approved registration. The chief executive chose their own sign-in code. The owner of the install did not.`, made.id);
     await recordInAudit(`${item.company} was started from its approved registration.`);
-    return { ok: true, companyId: made.id, company: item.company };
+    return { ok: true, companyId: made.id, company: item.company, signIn: `/?company=${made.id}` };
   });
 }

@@ -1,5 +1,5 @@
 // Shared by the procurement routes: checks the sign-in, finds the seat's company and identity in `core`. Returns a Response on any refusal.
-import { liveSeat, readCompany, readCookie, refuseCrossSite } from "./door.server";
+import { liveSeat, readCompany, readCookie, refuseCrossSite, scopeOf } from "./door.server";
 import { coreEnabled } from "./core.server";
 import { whoAmI } from "./people.server";
 import { coreOwner, type Owner } from "./support.server";
@@ -13,7 +13,7 @@ export async function seatCore(request: Request): Promise<{ ctx: SeatCore } | { 
   if (!person) return { response: Response.json({ error: "Sign in as yourself." }, { status: 401 }) };
   if (!coreEnabled()) return { response: Response.json({ error: "This is not switched on yet." }, { status: 503 }) };
   try {
-    const book = await readCompany(person.id);
+    const book = await readCompany(person.id, scopeOf(person));
     const company = await coreOwner(person.company, book.name);
     const me = await whoAmI(company, { id: person.id, name: person.name, role: person.role });
     if ("error" in me) return { response: Response.json({ error: me.error }, { status: 403 }) };

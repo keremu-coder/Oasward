@@ -33,7 +33,7 @@ async function invite(company: string, contact = PHONE, now = Date.now()): Promi
 }
 
 function form(code: string, company: string, extra: Record<string, unknown> = {}) {
-  return { code, company, ceoName: "Ngozi Eze", contact: PHONE, rc: "RC 1234567", ...extra };
+  return { code, company, ceoName: "Ngozi Eze", contact: PHONE, rc: "RC 1234567", ceoCode: "my-own-secret-77", ...extra };
 }
 
 async function rowOf(id: string) {

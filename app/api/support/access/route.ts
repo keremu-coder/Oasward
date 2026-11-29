@@ -1,4 +1,4 @@
-import { confirmOwnerPhone, liveSeat, readCompany, readCookie, readGroup, refuseCrossSite } from "@/lib/door.server";
+import { confirmOwnerPhone, isOwner, liveSeat, readCompany, readCookie, readGroup, refuseCrossSite } from "@/lib/door.server";
 import { coreEnabled } from "@/lib/core.server";
 import { allowSupport, cleanGrant, coreOwner, endSupport, listSupport, type Owner } from "@/lib/support.server";
 import { serial } from "@/lib/store";
@@ -9,7 +9,7 @@ async function owner(request: Request): Promise<{ who: Owner } | { response: Res
   if (foreign) return { response: foreign };
   const person = await liveSeat(readCookie(request));
   if (!person) return { response: Response.json({ error: "Sign in as yourself." }, { status: 401 }) };
-  if (person.role !== "chairman") return { response: Response.json({ error: "Only the owner can do this." }, { status: 403 }) };
+  if (!isOwner(person)) return { response: Response.json({ error: "Only the owner can do this." }, { status: 403 }) };
   if (!coreEnabled()) return { response: Response.json({ error: "This is not switched on yet." }, { status: 503 }) };
   try {
     const group = await readGroup();

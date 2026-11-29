@@ -1,13 +1,13 @@
 import { issueCertificate, readCertificate } from "@/lib/cert";
 import { recordState } from "@/lib/centre";
-import { liveSeat, readCompany, readCookie, readLedger, refuseCrossSite } from "@/lib/door.server";
+import { isOwner, liveSeat, readCompany, readCookie, readLedger, refuseCrossSite } from "@/lib/door.server";
 
 export async function GET(request: Request) {
   const foreign = refuseCrossSite(request);
   if (foreign) return foreign;
   const person = await liveSeat(readCookie(request));
   if (!person) return Response.json({ error: "Sign in as yourself." }, { status: 401 });
-  if (person.role !== "chairman") return Response.json({ error: "Only the owner can issue the certificate." }, { status: 403 });
+  if (!isOwner(person)) return Response.json({ error: "Only the owner can issue the certificate." }, { status: 403 });
   try {
     const [company, ledger] = await Promise.all([readCompany(person.id), readLedger()]);
     const history = recordState(ledger.audit);

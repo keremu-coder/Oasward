@@ -2,7 +2,7 @@ import { randomBytes } from "crypto";
 import { doorFile, issueReport, makeKeyPair, parseDoor, parseRoster, parseVendorFile, publicFromPrivate, type ReportFacts } from "./adopt";
 import { recordState } from "./centre";
 import { exclusive } from "./exclusive";
-import { addSeat, doorState, liveSeat, readCompany, readCookie, readLedger, writeCompany, writeLedger } from "./door.server";
+import { addSeat, doorState, liveSeat, readCompany, readCookie, readLedger, writeCompany, writeLedger, isOwner } from "./door.server";
 import { sealTrail } from "./chain";
 import { nowStamp, type Vendor } from "./ledger";
 
@@ -21,7 +21,7 @@ async function note(companyId: string, text: string): Promise<void> {
 
 export async function createCompanyKey(request: Request, current = ""): Promise<{ error: string } | { ok: true; privateKey: string; publicKey: string }> {
   const person = await owner(request);
-  if (!person || person.role !== "chairman") return { error: "Only the owner can make the company key." };
+  if (!person || !isOwner(person)) return { error: "Only the owner can make the company key." };
   const made = makeKeyPair();
   const saved = await exclusive("company", async () => {
     const book = await readCompany(person.id);
@@ -43,7 +43,7 @@ export async function createCompanyKey(request: Request, current = ""): Promise<
 
 export async function signCompanyReport(request: Request, privateKey: string): Promise<{ error: string } | { ok: true; text: string }> {
   const person = await owner(request);
-  if (!person || person.role !== "chairman") return { error: "Only the owner can sign the book report." };
+  if (!person || !isOwner(person)) return { error: "Only the owner can sign the book report." };
   const book = await readCompany(person.id);
   if (!book.key) return { error: "Make the company key first. This server will not sign the report as the company." };
   if (publicFromPrivate(privateKey) !== book.key) return { error: "That key is not this company's." };
@@ -73,7 +73,7 @@ export async function signCompanyReport(request: Request, privateKey: string): P
 
 export async function importRoster(request: Request, text: string): Promise<{ error: string } | { ok: true; added: number; stopped: string }> {
   const person = await owner(request);
-  if (!person || person.role !== "chairman") return { error: "Only the owner can bring in a user list." };
+  if (!person || !isOwner(person)) return { error: "Only the owner can bring in a user list." };
   const parsed = parseRoster(text);
   if ("error" in parsed) return parsed;
   let added = 0;
@@ -91,7 +91,7 @@ export async function importRoster(request: Request, text: string): Promise<{ er
 
 export async function importVendors(request: Request, text: string): Promise<{ error: string } | { ok: true; added: number }> {
   const person = await owner(request);
-  if (!person || person.role !== "chairman") return { error: "Only the owner can bring in a vendor list." };
+  if (!person || !isOwner(person)) return { error: "Only the owner can bring in a vendor list." };
   const parsed = parseVendorFile(text);
   if ("error" in parsed) return parsed;
   let added = 0;
@@ -134,7 +134,7 @@ export async function importVendors(request: Request, text: string): Promise<{ e
 
 export async function exportDoor(request: Request): Promise<{ error: string } | { ok: true; file: string; hasKey: boolean }> {
   const person = await owner(request);
-  if (!person || person.role !== "chairman") return { error: "Only the owner can take the book file." };
+  if (!person || !isOwner(person)) return { error: "Only the owner can take the book file." };
   const book = await readCompany(person.id);
   const ledger = await readLedger();
   const door = await doorState(true, person.company);

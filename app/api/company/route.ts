@@ -1,5 +1,5 @@
 import { randomBytes } from "crypto";
-import { addCompany, alertCompany, doorPeople, groupBrief, liveSeat, openCompany, publicGroup, readCompany, readCookie, readGroup, refuseCrossSite, registryRequired, trialView, writeCompany, writeLedger, type CompanyBook } from "@/lib/door.server";
+import { addCompany, alertCompany, doorPeople, groupBrief, isOwner, liveSeat, openCompany, publicGroup, readCompany, readCookie, readGroup, refuseCrossSite, registryRequired, scopeOf, trialView, writeCompany, writeLedger, type CompanyBook } from "@/lib/door.server";
 import { tellIfNew } from "@/lib/alert.server";
 import { ceoAlerts } from "@/lib/centre";
 import { exclusive } from "@/lib/exclusive";
@@ -20,13 +20,13 @@ export async function GET(request: Request) {
   if (foreign) return foreign;
   const person = await liveSeat(readCookie(request));
   if (!person) return Response.json({ error: "Sign in as yourself." }, { status: 401 });
-  const scope = person.role === "chairman" ? undefined : person.company;
+  const scope = scopeOf(person);
   const [company, brief, trial] = await Promise.all([
     readCompany(person.id, scope),
-    person.role === "chairman" ? groupBrief() : Promise.resolve([]),
-    person.role === "chairman" ? trialView().then((view) => view.sentence) : Promise.resolve(""),
+    isOwner(person) ? groupBrief() : Promise.resolve([]),
+    isOwner(person) ? trialView().then((view) => view.sentence) : Promise.resolve(""),
   ]);
-  return Response.json({ company: hideInvoiceNumbers(company, person.role), group: publicGroup(await readGroup(), person.role === "chairman"), brief, trial });
+  return Response.json({ company: hideInvoiceNumbers(company, person.role), group: publicGroup(await readGroup(), isOwner(person)), brief, trial });
 }
 
 export async function POST(request: Request) {
@@ -65,7 +65,7 @@ export async function POST(request: Request) {
     checkVendor?: string;
   } | null;
   if (!body) return Response.json({ error: "Nothing was sent." }, { status: 400 });
-  const scope = person.role === "chairman" ? undefined : person.company;
+  const scope = scopeOf(person);
   const hold = async <T>(job: () => Promise<T>): Promise<T> => {
     const shared = store();
     return shared.critical ? shared.critical(job) : job();
@@ -122,14 +122,14 @@ export async function POST(request: Request) {
     }
   }
   if (typeof body.newCompany === "string") {
-    if (person.role !== "chairman") return Response.json({ error: "Only the owner can add a company." }, { status: 403 });
+    if (!isOwner(person)) return Response.json({ error: "Only the owner can add a company." }, { status: 403 });
     if (registryRequired()) return Response.json({ error: "A company is added from an approved registration. Invite the company first, then start it from the registrations list." }, { status: 403 });
     const added = await addCompany(clean(body.newCompany, 80));
     if ("error" in added) return Response.json({ error: added.error }, { status: 400 });
     return Response.json({ company: hideInvoiceNumbers(await readCompany(person.id, scope), person.role), ledger: await readLedger(scope), group: publicGroup(await readGroup(), true) });
   }
   if (typeof body.open === "string") {
-    if (person.role !== "chairman") return Response.json({ error: "Only the owner moves between companies." }, { status: 403 });
+    if (!isOwner(person)) return Response.json({ error: "Only the owner moves between companies." }, { status: 403 });
     const switched = await openCompany(clean(body.open, 20), person.id);
     if ("error" in switched) return Response.json({ error: switched.error }, { status: 400 });
     return Response.json({ company: hideInvoiceNumbers(await readCompany(person.id, scope), person.role), ledger: await readLedger(scope), group: publicGroup(await readGroup(), true) });

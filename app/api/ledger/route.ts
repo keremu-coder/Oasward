@@ -1,5 +1,5 @@
 import { exclusive } from "@/lib/exclusive";
-import { acceptLedger, alertCompany, forPerson, liveSeat, readCompany, readCookie, readGroup, readLedger, refuseCrossSite, trialView, writeLedger } from "@/lib/door.server";
+import { acceptLedger, alertCompany, forPerson, liveSeat, readCompany, readCookie, readGroup, readLedger, refuseCrossSite, scopeOf, trialView, writeLedger } from "@/lib/door.server";
 import { tellIfNew } from "@/lib/alert.server";
 import { ceoAlerts } from "@/lib/centre";
 import { initialLedger, listedPayments, hideInvoiceNumbers, keepStoredNotes, redactNotes, todayStamp, type Ledger } from "@/lib/ledger";
@@ -17,7 +17,7 @@ export async function GET(request: Request) {
   if (foreign) return foreign;
   const person = await liveSeat(readCookie(request));
   if (!person) return Response.json({ error: "Sign in as yourself." }, { status: 401 });
-  const scope = person.role === "chairman" ? undefined : person.company;
+  const scope = scopeOf(person);
   try {
     const [company, storedLedger] = await Promise.all([readCompany(person.id, scope), readLedger(scope)]);
     const ledger = redactNotes(forPerson(storedLedger, person.role), person.role);
@@ -34,7 +34,7 @@ export const POST = serial(async (request: Request) => {
   if (!person) return Response.json({ error: "Sign in as yourself." }, { status: 401 });
   const next = (await request.json().catch(() => null)) as Ledger | null;
   if (!next) return Response.json({ error: "Nothing was sent." }, { status: 400 });
-  const scope = person.role === "chairman" ? undefined : person.company;
+  const scope = scopeOf(person);
   try {
     // One change at a time, so two seats saving together cannot overwrite each other.
     return await exclusive("ledger", async () => {
@@ -79,9 +79,9 @@ export const PUT = serial(async (request: Request) => {
   }
   try {
     return await exclusive("ledger", async () => {
-      const book = await readCompany(person.id);
+      const book = await readCompany(person.id, scopeOf(person));
       if (book.live) return Response.json({ error: "A live company does not take the practice bills back." }, { status: 403 });
-      const prev = await readLedger();
+      const prev = await readLedger(scopeOf(person));
       const seed = initialLedger();
       const extra = prev.reports.filter((report) => !seed.reports.some((item) => item.id === report.id));
       const ledger: Ledger = {
@@ -99,7 +99,7 @@ export const PUT = serial(async (request: Request) => {
           ...prev.audit,
         ],
       };
-      await writeLedger(ledger);
+      await writeLedger(ledger, scopeOf(person));
       return Response.json({ ledger: redactNotes(ledger, person.role), person });
     });
   } catch (error) {

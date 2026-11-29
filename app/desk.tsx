@@ -355,8 +355,8 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
   async function openDesk() {
     try {
       if (typeof navigator !== "undefined" && !navigator.onLine) throw new Error("offline");
-      const doorResPromise = fetch("/api/enter", { signal: within(8000) });
-      const bookResPromise = fetch("/api/ledger", { signal: within(8000) }).catch(() => null);
+      const doorResPromise = fetch("/api/enter", { signal: within(20000) });
+      const bookResPromise = fetch("/api/ledger", { signal: within(20000) }).catch(() => null);
       const doorRes = await doorResPromise;
       if (!doorRes.ok) throw new Error("door");
       const door = await doorRes.json();
@@ -1619,7 +1619,8 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
       <header className="top">
         <div className="brand">
           <h1 className="mark">{BRAND}</h1>
-          <p className="eyebrow">{offline ? `On this device · no signal · ${companyName || "this yard"}` : live ? companyName : tour ? "Practice company · not yours" : "Your company is not open yet"}</p>
+          <p className="eyebrow">{live || offline ? companyName || "This yard" : tour ? "Practice company · not yours" : "Your company is not open yet"}</p>
+          {offline ? <p className="offline-tag" role="status">Offline copy</p> : null}
         </div>
         <div className="seat">
           <p className="eyebrow">{person.name}</p>

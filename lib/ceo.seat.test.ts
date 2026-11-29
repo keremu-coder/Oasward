@@ -86,3 +86,24 @@ test("the CEO signs in with their own code on their own company's door, and the 
   const other = await door.liveSeat(await door.issueSeat("owner"));
   assert.equal(other?.id, "owner");
 });
+
+test("a chief executive changes their own code, and the owner can reset a lost one", async () => {
+  const { door, owner, made, started } = await startCompany("Reed Logistics Ltd");
+  const seat = async () => req(await door.issueSeat("ceo", started.companyId));
+
+  assert.ok("error" in (await door.changeOwnCode(await seat(), "wrong-code-123", "brand-new-code-9")), "the current code is needed");
+  assert.ok("error" in (await door.changeOwnCode(await seat(), CEO_CODE, "short")), "a weak new code is refused");
+  assert.ok("error" in (await door.changeOwnCode(await seat(), CEO_CODE, CEO_CODE)), "the same code is refused");
+  assert.ok("error" in (await door.changeOwnCode(owner, CEO_CODE, "brand-new-code-9")), "the owner's seat is not a chief executive's");
+  assert.ok(!("error" in (await door.changeOwnCode(await seat(), CEO_CODE, "brand-new-code-9"))));
+  assert.ok("error" in (await door.beginSignIn("ceo", CEO_CODE, "ceo-phone", started.companyId)), "the old code no longer opens");
+  assert.ok(!("error" in (await door.beginSignIn("ceo", "brand-new-code-9", "ceo-phone", started.companyId))));
+
+  const old = await door.issueSeat("ceo", started.companyId);
+  assert.ok(!("error" in (await door.resetCeoCode(owner, made.id, OWNER_CODE, "temp-code-4242"))));
+  assert.equal(await door.liveSeat(old), null, "a reset signs the chief executive's devices out");
+  assert.ok(!("error" in (await door.beginSignIn("ceo", "temp-code-4242", "ceo-phone", started.companyId))));
+  assert.ok("error" in (await door.resetCeoCode(owner, made.id, "not-the-code-1", "temp-code-5555")), "the owner code is typed again");
+  assert.ok("error" in (await door.resetCeoCode(req(await door.issueSeat("ceo", started.companyId)), made.id, OWNER_CODE, "temp-code-5555")), "a chief executive cannot reset a code");
+  assert.ok("error" in (await door.resetCeoCode(owner, "no-such-id", OWNER_CODE, "temp-code-5555")), "only a running company");
+});

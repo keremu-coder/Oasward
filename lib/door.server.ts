@@ -966,6 +966,58 @@ export async function giveCode(request: Request, id: string, code: string): Prom
   return { ok: true };
 }
 
+/** The chief executive changes their own code. It needs the current code, counts wrong tries, and signs every other device out. */
+export async function changeOwnCode(request: Request, current: string, next: string): Promise<{ error: string; locked?: boolean } | { ok: true }> {
+  const person = await liveSeat(readCookie(request));
+  if (!person || person.id !== CEO_ID) return { error: "Only the chief executive of a company changes this code here." };
+  const source = clientSource(request);
+  return exclusive(`codechange:${person.company}`, async () => {
+    const left = await lockedFor("codechange", CEO_ID, source, person.company);
+    if (left > 0) return { error: tooMany(left), locked: true };
+    const codes = await readCodes(person.company);
+    if (!codes[CEO_ID] || !codeOk(codes[CEO_ID], current)) {
+      await missed("codechange", CEO_ID, source, person.company);
+      return { error: "The current code does not match." };
+    }
+    const weak = codeProblem("owner", next);
+    if (weak) return { error: weak };
+    if (codeOk(codes[CEO_ID], next)) return { error: "Choose a code that is different from the current one." };
+    await forgiven("codechange", CEO_ID, source, person.company);
+    await saveCode(CEO_ID, next.trim(), person.company);
+    await forgetSources(CEO_ID, person.company);
+    await bumpGen(CEO_ID, person.company);
+    await recordInAudit("The chief executive changed their own sign-in code. Every device was signed out.", person.company);
+    return { ok: true };
+  });
+}
+
+/** The owner of the install sets a temporary code for a company's chief executive who has lost theirs. The owner code is typed again. The chief executive changes it at once. */
+export function resetCeoCode(request: Request, id: string, ownerCode: string, temporary: string): Promise<{ error: string; locked?: boolean } | { ok: true }> {
+  return exclusive("attempt:registry", async () => {
+    if (!(await registryOwner(request))) return { error: "Only the owner of this install can reset a chief executive's code." };
+    const book = await readRegistry();
+    const item = book.items.find((row) => row.id === id);
+    if (!item || item.status !== "live" || !item.companyId) return { error: "That company is not running." };
+    const source = clientSource(request);
+    const left = await lockedFor("registrydecide", "owner", source);
+    if (left > 0) return { error: tooMany(left), locked: true };
+    const codes = await readCodes();
+    if (!codes.owner || !codeOk(codes.owner, ownerCode)) {
+      await missed("registrydecide", "owner", source);
+      return { error: "Type the owner code again. That one does not match." };
+    }
+    await forgiven("registrydecide", "owner", source);
+    const weak = codeProblem("owner", temporary);
+    if (weak) return { error: weak };
+    await saveCode(CEO_ID, temporary.trim(), item.companyId);
+    await forgetSources(CEO_ID, item.companyId);
+    await bumpGen(CEO_ID, item.companyId);
+    await recordInAudit(`The owner of the install set a temporary sign-in code for the chief executive. The chief executive must change it after signing in.`, item.companyId);
+    await recordInAudit(`A temporary sign-in code was set for the chief executive of ${item.company}.`);
+    return { ok: true };
+  });
+}
+
 export async function addSeat(request: Request, name: string, role: string): Promise<{ error: string } | { ok: true; person: DoorPerson; door: string }> {
   const actor = await liveSeat(readCookie(request));
   if (!actor || actor.role !== "chairman") return { error: "Only the owner can add a person." };

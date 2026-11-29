@@ -26,6 +26,7 @@ import {
 } from "@/lib/centre";
 import { billMoney, outsideLines, parseOrders, parseStatement, PAY_CURRENCIES, payFileCsv, payFilePain, recallLetter, sealText, type BankLine, type Exit, type PayCurrency } from "@/lib/bank";
 import { readBooks } from "@/lib/books";
+import { within } from "@/lib/within";
 import { DEPARTMENTS, departmentOf, listedPayments, listedVendors, mandateText, naira, nairaFull, supplierChecks, todayStamp, vendorById, type Ledger, type Vendor } from "@/lib/ledger";
 
 const PANELS = [
@@ -903,20 +904,30 @@ function Books({ onOpened }: { onOpened: (data: { ledger?: Ledger; company?: { n
       })
       .catch(() => setNote("The company list did not open."));
   }, []);
+  const [busy, setBusy] = useState(false);
   async function send(body: { open?: string; newCompany?: string }) {
-    const res = await fetch("/api/company", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      setNote(data.error ?? "That company did not open.");
-      return;
+    if (busy) return;
+    setBusy(true);
+    setNote("Opening…");
+    try {
+      const res = await fetch("/api/company", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: within(60000) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setNote(data.error ?? "That company did not open.");
+        return;
+      }
+      if (data.group) {
+        setRows(data.group.companies ?? []);
+        setOpen(data.group.open ?? "home");
+      }
+      setName("");
+      setNote(null);
+      onOpened(data);
+    } catch {
+      setNote("The connection is slow. Wait a moment and open the company again, or refresh this page.");
+    } finally {
+      setBusy(false);
     }
-    if (data.group) {
-      setRows(data.group.companies ?? []);
-      setOpen(data.group.open ?? "home");
-    }
-    setName("");
-    setNote(null);
-    onOpened(data);
   }
   return (
     <form
@@ -929,14 +940,14 @@ function Books({ onOpened }: { onOpened: (data: { ledger?: Ledger; company?: { n
     >
       <span>Companies on this install</span>
       <p className="muted">Each company has its own bills, its own chairs and its own codes. A code for one company does not open another.</p>
-      <button type="button" onClick={() => void send({ open: "home" })}>{open === "home" ? "First book, open now" : "Open the first book"}</button>
+      <button type="button" disabled={busy} onClick={() => void send({ open: "home" })}>{open === "home" ? "First book, open now" : "Open the first book"}</button>
       {rows.map((row) => (
-        <button key={row.id} type="button" onClick={() => void send({ open: row.id })}>
+        <button key={row.id} type="button" disabled={busy} onClick={() => void send({ open: row.id })}>
           {open === row.id ? `${row.name}, open now` : `Open ${row.name}`}
         </button>
       ))}
       <input className="counter" value={name} onChange={(event) => setName(event.target.value)} placeholder="Another company name" aria-label="Another company name" />
-      <button type="submit" className="primary">Add that company</button>
+      <button type="submit" className="primary" disabled={busy}>Add that company</button>
       {note ? <p className="block-note">{note}</p> : null}
     </form>
   );

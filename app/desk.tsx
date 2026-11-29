@@ -163,6 +163,7 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
   const [watchOn, setWatchOn] = useState(true);
   const [booksTick, setBooksTick] = useState(0);
   const [yardName, setYardName] = useState("");
+  const [starting, setStarting] = useState(false);
   const [billVendor, setBillVendor] = useState("");
   const [billAmount, setBillAmount] = useState("");
   const [billCurrency, setBillCurrency] = useState("NGN");
@@ -1146,12 +1147,15 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
       if (typed) seats[item.id] = typed.slice(0, 60);
     }
     const body = { name, seats, live: true, industry: trade, line: startLine, watch: watchOn };
+    if (starting) return;
+    setStarting(true);
+    setNotice("Opening your company. On a slow connection this can take up to a minute. Stay on this page.");
     try {
       const res = await fetch("/api/company", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(body),
-        signal: within(8000),
+        signal: within(60000),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -1164,7 +1168,15 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
       setNotice(watchOn ? `${name} is open. Account watch is on. A line that does not belong is flagged, and you call the bank.` : `${name} is open.`);
       setView("home");
     } catch {
-      setNotice("No signal. Open the company when this phone is online. The practice book is not a company.");
+      if (typeof navigator !== "undefined" && navigator.onLine) {
+        // The connection was slow, not gone. The company may well have opened on the server, so read it back.
+        setNotice("The connection is slow. Checking whether your company opened…");
+        window.setTimeout(() => window.location.reload(), 1500);
+      } else {
+        setNotice("No signal. Open the company when this phone is online. The practice book is not a company.");
+      }
+    } finally {
+      setStarting(false);
     }
   }
 
@@ -1695,7 +1707,7 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
             <input type="checkbox" checked={watchOn} onChange={(event) => setWatchOn(event.target.checked)} />
             <span>Watch the account. Every line that comes back stays on your history. A line that does not belong is flagged, and you call the bank to stop it or recall it.</span>
           </label>
-          <button type="submit" className="primary">Start this company</button>
+          <button type="submit" className="primary" disabled={starting}>{starting ? "Opening…" : "Start this company"}</button>
           <button type="button" onClick={() => setTour(true)}>Practice first</button>
         </form>
       ) : (

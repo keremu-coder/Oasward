@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import BackBar from "./back-bar";
 import Boot from "./boot";
 import ThemeToggle from "./theme-toggle";
 import "./globals.css";
@@ -39,6 +40,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       </head>
       <body>
         <Boot />
+        <BackBar />
         {children}
         <ThemeToggle />
       </body>

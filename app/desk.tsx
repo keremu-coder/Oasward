@@ -140,6 +140,29 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
   const [pinAgain, setPinAgain] = useState("");
   const [pinMessage, setPinMessage] = useState<string | null>(null);
   const [view, setView] = useState<View>("today");
+  // The phone's own Back steps through the screens of the desk instead of leaving the app. The screen is kept in the address after the #.
+  const [trail, setTrail] = useState(0);
+  const shownView = useRef<View>("today");
+  useEffect(() => {
+    if (shownView.current === view) return;
+    shownView.current = view;
+    if (typeof window !== "undefined" && window.location.hash !== `#${view}`) {
+      window.history.pushState(null, "", `#${view}`);
+      setTrail((count) => count + 1);
+    }
+  }, [view]);
+  useEffect(() => {
+    const known: View[] = ["home", "decide", "more", "centre", "today", "departments", "desk", "channel", "holds", "vendors", "record", "offer", "yard", "bank"];
+    const onPop = () => {
+      const wanted = window.location.hash.replace("#", "") as View;
+      const next: View = known.includes(wanted) ? wanted : "today";
+      shownView.current = next;
+      setTrail((count) => Math.max(0, count - 1));
+      setView(next);
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
   const [filter, setFilter] = useState<Filter>("open");
   const [openId, setOpenId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -1726,6 +1749,9 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
             " The owner has not started the company yet."
           )}
         </p>
+      ) : null}
+      {trail > 0 && view !== "today" ? (
+        <button type="button" className="viewback" onClick={() => window.history.back()}>‹ Back</button>
       ) : null}
       {!dock ? (
       <nav className="nav" aria-label="Sections">

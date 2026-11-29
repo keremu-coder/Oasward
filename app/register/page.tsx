@@ -37,7 +37,8 @@ export default function Register() {
       </ol>
       <RegisterForm />
       <p className="reg-help">
-        No invitation? Write to <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.
+        No invitation? Write to <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.<br />
+        Want to see the book first? <Link href="/practice">Try the practice bills</Link>.
       </p>
       <LegalLinks />
     </main>

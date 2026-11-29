@@ -991,3 +991,18 @@ button.scan span, article.scan span { overflow: visible; text-overflow: clip; ov
 .reg-card .danger { min-height: 50px; width: 100%; }
 .actions .reg-field { margin: 12px 0; }
 .paper-page .reg-back { color: var(--soft); }
+
+/* Practice page: made-up bills, nothing is saved */
+.prac-bill { border: 1px solid var(--line); border-radius: 14px; background: var(--bg); overflow: hidden; }
+.prac-head { display: flex; width: 100%; justify-content: space-between; align-items: center; gap: 12px; padding: 14px; background: transparent; border: 0; color: var(--ink); text-align: left; font: inherit; min-height: 56px; }
+.prac-head strong { display: block; font-size: 15px; }
+.prac-head small { display: block; color: var(--soft); font-size: 13px; margin-top: 2px; }
+.prac-amount { font-weight: 700; font-size: 14px; white-space: nowrap; text-align: right; }
+.prac-body { padding: 0 14px 14px; display: grid; gap: 12px; }
+.prac-checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.prac-checks li { display: grid; grid-template-columns: 22px 1fr; gap: 8px; font-size: 14px; line-height: 1.45; }
+.prac-ok span:first-child { color: #2e9d5b; font-weight: 700; }
+.prac-bad span:first-child { color: var(--alert); font-weight: 700; }
+.prac-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.prac-actions button { min-height: 46px; }
+.prac-result { margin: 0; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); font-size: 14px; line-height: 1.5; }

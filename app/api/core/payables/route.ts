@@ -1,4 +1,4 @@
-import { approvePayment, confirmPayment, instructPayment, matchInvoice, overview, reconcilePayment, recordBankReference, rejectPayment, requestPayment, submitInvoice } from "@/lib/payables.server";
+import { approvePayment, confirmFromRail, confirmPayment, sendThroughRail, instructPayment, matchInvoice, overview, reconcilePayment, recordBankReference, rejectPayment, requestPayment, submitInvoice } from "@/lib/payables.server";
 import { whoAmI } from "@/lib/people.server";
 import { seatCore } from "@/lib/seatcore.server";
 import { serial } from "@/lib/store";
@@ -38,6 +38,13 @@ export const POST = serial(async (request: Request) => {
     if (!permissions.includes("payment.instruct")) return Response.json({ error: "Your seat cannot do this step." }, { status: 403 });
     const system = await whoAmI(company, { id: "_system", name: "Oasward bank steps", role: "system" });
     result = "error" in system ? system : await recordBankReference(company, system.identity, body.payment, body.reference);
+  } else if (body.action === "send") {
+    // Sends through the rail: the simulated bank for a demo, the connected bank for a live company. Same seat rule as recording a reference by hand.
+    if (!permissions.includes("payment.instruct")) return Response.json({ error: "Your seat cannot do this step." }, { status: 403 });
+    const system = await whoAmI(company, { id: "_system", name: "Oasward bank steps", role: "system" });
+    result = "error" in system ? system : await sendThroughRail(company, system.identity, body.payment);
+  } else if (body.action === "confirm-from-bank") {
+    result = await confirmFromRail(company, me, body.payment);
   } else {
     result =
       body.action === "match" ? await matchInvoice(company, me, body.invoice)

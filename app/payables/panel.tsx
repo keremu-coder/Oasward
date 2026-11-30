@@ -26,6 +26,7 @@ export default function Panel() {
   const [orders, setOrders] = useState<Order[] | null>(null);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [can, setCan] = useState<string[]>([]);
+  const [rail, setRail] = useState<{ mode: string; label: string } | null>(null);
   const [notice, setNotice] = useState("");
   const [sending, setSending] = useState(false);
   const busy = useRef(false);
@@ -49,6 +50,7 @@ export default function Panel() {
       setOrders(data.orders);
       setInvoices(data.invoices);
       setCan(data.permissions);
+      setRail(data.rail ?? null);
     } catch {
       setNotice("The signal is slow. Try again.");
     }
@@ -120,6 +122,7 @@ export default function Panel() {
         </div>
       ) : null}
 
+      {rail ? <p role="status" style={{ border: "1px solid currentColor", borderRadius: 8, padding: 10, margin: "12px 0", fontSize: 14 }}><b>{rail.mode === "simulated" ? "Simulated bank" : rail.mode === "live" ? "Bank connected" : "No bank connected"}.</b> {rail.label}</p> : null}
       <h2 style={{ fontSize: 18 }}>Invoices</h2>
       {invoices.length === 0 ? <p>None yet.</p> : invoices.map((i) => {
         const p = i.payment;
@@ -153,14 +156,24 @@ export default function Panel() {
               <button style={button} type="button" disabled={sending} onClick={() => void run(() => post({ action: "instruct", payment: p.id }), "Payment instructed.")}>Instruct this payment</button>
             ) : null}
 
-            {p?.state === "INSTRUCTED" && can.includes("payment.instruct") ? (
+            {p?.state === "INSTRUCTED" && can.includes("payment.instruct") && rail && rail.mode !== "manual" ? (
+              <button style={button} type="button" disabled={sending} onClick={() => void run(() => post({ action: "send", payment: p.id }), rail.mode === "simulated" ? "Sent through the simulated bank." : "Sent to the bank.")}>
+                {rail.mode === "simulated" ? "Send through the simulated bank" : "Send to the bank"}
+              </button>
+            ) : null}
+            {p?.state === "INSTRUCTED" && can.includes("payment.instruct") && rail?.mode === "manual" ? (
               <form onSubmit={(event) => { event.preventDefault(); void run(() => post({ action: "bank", payment: p.id, reference: ref }), "Bank reference recorded."); }}>
                 <input style={field} placeholder="The bank's transfer reference" value={ref} onChange={(event) => setRef(event.target.value)} maxLength={60} />
                 <button style={button} type="submit" disabled={sending}>{sending ? "Working..." : "Record the bank reference"}</button>
               </form>
             ) : null}
 
-            {p?.state === "SUBMITTED" && can.includes("payment.confirm") && !mine ? (
+            {p?.state === "SUBMITTED" && can.includes("payment.confirm") && !mine && rail && rail.mode !== "manual" ? (
+              <button style={button} type="button" disabled={sending} onClick={() => void run(() => post({ action: "confirm-from-bank", payment: p.id }), "Confirmed from the bank's figures.")}>
+                {rail.mode === "simulated" ? "Read the simulated bank's confirmation" : "Read the bank's confirmation"}
+              </button>
+            ) : null}
+            {p?.state === "SUBMITTED" && can.includes("payment.confirm") && !mine && rail?.mode === "manual" ? (
               <form onSubmit={(event) => { event.preventDefault(); void run(() => post({ action: "confirm", payment: p.id, naira: amount, accountNo: account }), "Bank confirmation recorded."); }}>
                 <input style={field} placeholder="Amount the bank statement shows, in naira" inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} />
                 <input style={field} placeholder="Account number the statement shows" inputMode="numeric" value={account} onChange={(event) => setAccount(event.target.value)} maxLength={20} />

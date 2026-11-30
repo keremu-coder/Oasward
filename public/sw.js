@@ -1,8 +1,8 @@
-const SHELL = "mavren-shell-v8";
-const PAGES = "mavren-pages-v8";
-const DATA = "mavren-data-v8";
+const SHELL = "mavren-shell-v9";
+const PAGES = "mavren-pages-v9";
+const DATA = "mavren-data-v9";
 const ROUTES = [
-  "/", "/assets", "/certificates", "/core-check", "/crews", "/delete-account", "/fuel", "/held-payments", "/hires", "/investigations", "/morning", "/orders",
+  "/", "/assets", "/certificates", "/core-check", "/crews", "/delete-account", "/detection-quality", "/fuel", "/held-payments", "/hires", "/investigations", "/morning", "/orders",
   "/payables", "/payroll", "/phases", "/practice", "/privacy", "/procurement", "/projects", "/purchasing", "/rates", "/register", "/security", "/stock",
   "/supplier-watch", "/suppliers", "/support", "/support-access", "/terms", "/trips",
 ];

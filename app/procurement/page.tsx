@@ -21,6 +21,7 @@ const steps = [
   ["/crews", "17. Casual labour", "Daily-paid welders, riggers and labourers: confirm each in person, submit the day's crew sheet, and have someone else approve it before it is charged to the project."],
   ["/hires", "18. Hired equipment and subcontractors", "Hire a crane, truck or gang at an agreed rate and number of days, log the days worked, have someone else confirm them, and pay claims only for confirmed days at the agreed rate."],
   ["/morning", "19. Morning view", "One read-only screen for the owner: money out today, what waits for a decision and for how long, the findings, and the projects nearest their budget."],
+  ["/detection-quality", "20. How the findings turned out (owner and auditors)", "For each kind of finding: cases opened, how they were closed, and which are being ignored."],
 ] as const;
 
 export default function Procurement() {

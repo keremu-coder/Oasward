@@ -14,7 +14,7 @@ Checked against source on 2026-11-30. Old documents (`EXISTING_IMPLEMENTATION_AU
 |---|---|---|---|---|
 | G1 | Two labelled fraud patterns missed | P1 | Closed in 038; limit is hard-coded at NGN 1,000,000, should read company policy | Me |
 | G2 | Two known false positives (recurring rent; sister companies' shared account) | P1 | Owner can now explain them (migration 039): flag stays visible, marked, expires. Not run in a browser | Me |
-| G3 | Detection quality report has no screen | P1 | Report built, screen not | Me |
+| G3 | Detection quality report has no screen | P1 | Screen built (/detection-quality, owner and auditors); not run in a browser | Me |
 | G4 | No bank-authenticated confirmation; no webhook route | P0/P1 | Open | Bank agreement |
 | G5 | Account numbers still plain until key saved | P0 | Built, waiting | You (key) |
 | G6 | Device check relaxed in production | P0 | Open | You |
@@ -31,3 +31,6 @@ Checked against source on 2026-11-30. Old documents (`EXISTING_IMPLEMENTATION_AU
 | G15 | AI assistant not implemented, so no AI defenses needed yet; prompt-injection design must precede any AI feature | P2 | By design | Me |
 
 Not yet audited in this pass: mobile projects, every API route's authorization (direct-API tests incomplete per old audit), dependency vulnerability scan, CSP strictness, rate limits.
+
+
+2026-11-30: the founder said the edge rate-limit rules and Dependabot are done. Neither could be verified from here (the live firewall still showed no custom rules; GitHub settings are unreadable). Treated as unverified until a screenshot or a 429 test confirms.

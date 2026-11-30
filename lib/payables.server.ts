@@ -3,7 +3,8 @@
 // statement, and reconcile. No money moves from here: the bank reference and the bank confirmation are typed from the bank, until a bank connector exists.
 // The database enforces every rule and every difference of person. This module checks the input, uses the restricted login, and says why in plain words.
 import { withTenant } from "./core.server";
-import { sealAccount } from "./accounts.server";
+import { openAccount, sealAccount } from "./accounts.server";
+import { railFor, type Instruction, type RailMode } from "./rail";
 import { uploadDocument, type Vault } from "./evidence.server";
 import { parseNaira } from "./purchasing.server";
 import { plainCause } from "./shadow.server";
@@ -44,7 +45,14 @@ export type InvoiceRow = {
   payment: null | { id: string; state: string; reasons: string[]; amountMinor: number; reference: string | null; requestedByMe: boolean; approvedByMe: boolean; instructedByMe: boolean };
 };
 
-export async function overview(company: Owner, me: string): Promise<{ orders: OrderOption[]; invoices: InvoiceRow[] }> {
+export async function railOf(company: Owner): Promise<{ mode: RailMode; label: string }> {
+  const demo = await withTenant(company.tenant, async (db) => (await db.query("select core.is_demo($1::uuid) as demo", [company.tenant])).rows[0]?.demo === true).catch(() => false);
+  const rail = railFor(demo);
+  return { mode: rail.mode, label: rail.label };
+}
+
+export async function overview(company: Owner, me: string): Promise<{ orders: OrderOption[]; invoices: InvoiceRow[]; rail: { mode: RailMode; label: string } }> {
+  const rail = await railOf(company);
   return withTenant(company.tenant, async (db) => {
     const o = await db.query(
       `select p.id, p.amount_minor, r.description, s.name, (select sum(m.quantity) from core.inventory_movements m where m.order_id = p.id) as verified_qty from core.purchase_orders p join core.requisitions r on r.id = p.requisition_id
@@ -56,6 +64,7 @@ export async function overview(company: Owner, me: string): Promise<{ orders: Or
          left join core.invoice_matches m on m.invoice_id = i.id left join core.payments y on y.invoice_id = i.id order by i.created_at desc`, []);
     return {
       orders: o.rows.map((x) => ({ id: String(x.id), description: String(x.description), supplier: String(x.name), amountMinor: Number(x.amount_minor), received: x.verified_qty === null || x.verified_qty === undefined ? null : Number(x.verified_qty) })),
+      rail,
       invoices: i.rows.map((x) => ({
         id: String(x.id), invoiceNo: String(x.invoice_no), description: String(x.description), supplier: String(x.name), quantity: Number(x.quantity), amountMinor: Number(x.amount_minor), state: String(x.state),
         reasons: Array.isArray(x.reasons) ? x.reasons.map(String) : [], byMe: String(x.submitted_by) === me,
@@ -164,4 +173,51 @@ export async function confirmPayment(company: Owner, me: string, id: unknown, in
 
 export async function reconcilePayment(company: Owner, me: string, id: unknown): Promise<Done> {
   return needPayment(id) ?? (await call(company, "select core.reconcile_payment($1::uuid,$2::uuid,$3::uuid,$4) as id", [company.tenant, me, String(id), "payables-screen"]));
+}
+
+async function instructionFor(company: Owner, id: string, want: "INSTRUCTED" | "SUBMITTED"): Promise<{ instruction: Instruction; reference: string | null } | { error: string }> {
+  try {
+    return await withTenant(company.tenant, async (db) => {
+      const row = (await db.query("select state, amount_minor, currency, account_no, bank_name, account_name, bank_reference from core.payments where id = $1::uuid", [id])).rows[0];
+      if (!row) return { error: "That payment was not found." };
+      if (row.state !== want) return { error: WORDS.payment_out_of_order };
+      return {
+        instruction: { tenant: company.tenant, payment: id, amountMinor: Number(row.amount_minor), currency: String(row.currency), account: openAccount(company.tenant, String(row.account_no)), bank: String(row.bank_name ?? ""), accountName: String(row.account_name ?? "") },
+        reference: row.bank_reference ? String(row.bank_reference) : null,
+      };
+    });
+  } catch {
+    return { error: "That did not work. Nothing was changed." };
+  }
+}
+
+/** Sends an instructed payment through the company's rail and records the reference the rail returns. A real company with no bank connected is told so. */
+export async function sendThroughRail(company: Owner, system: string, id: unknown): Promise<Done> {
+  const bad = needPayment(id);
+  if (bad) return bad;
+  const found = await instructionFor(company, String(id), "INSTRUCTED");
+  if ("error" in found) return found;
+  const { mode } = await railOf(company);
+  const rail = railFor(mode === "simulated");
+  const sent = await rail.send(found.instruction);
+  if ("error" in sent) return sent;
+  return recordBankReference(company, system, id, sent.reference);
+}
+
+/** Confirms a sent payment from the rail's own figures, not typed ones. The person confirming must still be a different person from the sender. */
+export async function confirmFromRail(company: Owner, me: string, id: unknown): Promise<Done> {
+  const bad = needPayment(id);
+  if (bad) return bad;
+  const found = await instructionFor(company, String(id), "SUBMITTED");
+  if ("error" in found) return found;
+  if (!found.reference) return { error: "This payment has no bank reference yet." };
+  const { mode } = await railOf(company);
+  const settled = await railFor(mode === "simulated").settled(found.reference, found.instruction);
+  if ("error" in settled) return settled;
+  try {
+    const state = await withTenant(company.tenant, async (db) => String((await db.query("select core.confirm_payment($1::uuid,$2::uuid,$3::uuid,$4::bigint,$5,$6) as id", [company.tenant, me, String(id), settled.amountMinor, sealAccount(company.tenant, settled.account), "payables-screen"])).rows[0]?.id));
+    return { ok: true, state };
+  } catch (error) {
+    return { error: sayWhy(error) };
+  }
 }

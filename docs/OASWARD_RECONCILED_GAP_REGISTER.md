@@ -26,6 +26,8 @@ Checked against source on 2026-11-30. Old documents (`EXISTING_IMPLEMENTATION_AU
 | G12 | No performance or load test at enterprise volume | P2 | Not done | Me |
 | G13 | Accessibility not tested | P2 | Not done | Me |
 | G14 | Money in legacy ledger is whole naira in JS numbers; core uses minor units | P2 | Core fine | Me |
+| G16 | CSP allows inline scripts. A safe fix needs a per-request nonce, which makes pages render per request, and it cannot be verified without a browser run against a preview. Plan: ship the nonce policy as Report-Only first, check a preview, then enforce | P1 | Open, not attempted blind | Me, with a preview check |
+| G17 | No edge rate limit; no dependency scan | P0/P1 | Blocked: Vercel firewall change refused; registry unreachable. Steps in founder register | You |
 | G15 | AI assistant not implemented, so no AI defenses needed yet; prompt-injection design must precede any AI feature | P2 | By design | Me |
 
 Not yet audited in this pass: mobile projects, every API route's authorization (direct-API tests incomplete per old audit), dependency vulnerability scan, CSP strictness, rate limits.

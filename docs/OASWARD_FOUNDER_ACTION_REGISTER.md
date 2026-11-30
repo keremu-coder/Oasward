@@ -13,3 +13,9 @@ Only things that need you. Everything else I do myself. Priorities follow the mi
 | P1 | Lawyer review of the data and privacy position (NDPA) | Customer data and employee data | A Nigerian data-protection lawyer reviews terms and retention | Legal fees | Written sign-off | Not legal advice from me |
 | P1 | One pilot customer, told plainly Oasward records and checks and the bank pays | Real data tests rules | Pick one company; agree scope and success measures | Your time | 30 days of closed cases | Over-promising |
 | P2 | Business accounts: domain mail sender, SMS or WhatsApp provider key | Notifications reach owners | Verify sender domain; send keys | Provider fees | A test alert arrives | Unverified domain lands in spam |
+
+## Added 2026-11-30: things I tried and could not do from here
+| P | Action | Why | Steps | Cost / help | Success | Risk |
+|---|---|---|---|---|---|---|
+| P0 | Edge rate limit on sign-in and registration | Limits today are per account and per source inside the app only. I tried to add Vercel firewall rules and Vercel refused (403: this connection cannot change the firewall) | Vercel, project oasward, Firewall, Add rule. Rule 1: path starts with /api/enter, rate limit 120 per 1 minute per IP, action Deny. Rule 2: path starts with /api/register, 30 per 10 minutes per IP, Deny. Keep limits high: many phones on one mobile network share one address | Free on most plans; check your plan includes rate limiting | Repeating a request quickly gets a 429 | Too low a limit locks out a whole office or network |
+| P1 | Turn on GitHub Dependabot alerts and security updates | I cannot reach the package registry or read alerts from here, so no dependency scan has been run | GitHub, repository Oasward, Settings, Code security, enable Dependabot alerts and Dependabot security updates | Free | Alerts list appears; send me the list and I fix them | Updates can break the build; CI will say |

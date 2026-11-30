@@ -33,5 +33,5 @@ Reading: 6 of 6 labelled frauds seen; 2 of 4 look-alikes flagged. The two new ru
 ## Next, in order
 1. Show this report to the owner (screen not built).
 2. Done (038): split-under-limit (3+ invoices in 3 days, each 250k to under 1M, together 1M or more) and near-duplicate (within 0.1 percent, 14 days). Limits: the NGN 1,000,000 limit is fixed in the rule, not read from company policy; a run of genuine small invoices from one supplier in 3 days may be flagged.
-3. Make the two known false positives ask rather than accuse: a recurring-amount exemption the owner sets with a reason, audited, expiring, never silent.
+3. Done (039): the owner can explain a repeated-amount or shared-account flag. Needs a reason of 10+ characters, lasts 1 to 365 days, is tied to the finding's wording (a different amount or account is a new finding), cannot be edited or deleted, is audited, and the flag stays on screen marked "Explained". Bank-account-change, link and limit flags can never be explained. The owner cannot explain a flag on a supplier they declared a link to. Directors cannot explain, because they cannot read flags. Untested in a browser.
 4. Classification labels (information required, control deviation, anomaly, and so on) on every rule's output.

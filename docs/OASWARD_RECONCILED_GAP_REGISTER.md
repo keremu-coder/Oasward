@@ -12,7 +12,7 @@ Checked against source on 2026-11-30. Old documents (`EXISTING_IMPLEMENTATION_AU
 ## Gaps
 | ID | Gap | Pri | Status | Depends on |
 |---|---|---|---|---|
-| G1 | Two labelled fraud patterns missed (split under limit with varied amounts; near-duplicate invoice) | P1 | Open, tested as misses | Me |
+| G1 | Two labelled fraud patterns missed | P1 | Closed in 038; limit is hard-coded at NGN 1,000,000, should read company policy | Me |
 | G2 | Two known false positives (recurring rent; sister companies' shared account) | P1 | Open, tested | Me |
 | G3 | Detection quality report has no screen | P1 | Report built, screen not | Me |
 | G4 | No bank-authenticated confirmation; no webhook route | P0/P1 | Open | Bank agreement |

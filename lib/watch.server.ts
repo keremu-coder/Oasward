@@ -13,6 +13,8 @@ const TITLES: Record<string, string> = {
   invoices_just_under_limit: "Invoices just under the approval limit",
   repeated_invoice_amount: "Same invoice amount more than once",
   orders_without_competition: "Orders without three quotations",
+  invoices_split_under_limit: "Several invoices that together pass the approval limit",
+  near_duplicate_invoice: "Two invoices almost the same amount",
 };
 
 export const sayWhy = (error: unknown) =>

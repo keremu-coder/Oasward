@@ -41,6 +41,7 @@ begin
     (tn, gen_random_uuid(), s[6], 'L2-1', 1, 96000000, 'NGN', '1000000006', gen_random_uuid(), proc),
     (tn, gen_random_uuid(), s[11], 'M2-1', 1, 80000000, 'NGN', '1000000011', gen_random_uuid(), proc),
     (tn, gen_random_uuid(), s[11], 'M2-2', 1, 80000100, 'NGN', '1000000011', gen_random_uuid(), proc);
+  update core.invoices set created_at = now() - (substr(invoice_no, 4)::int * interval '30 days') where invoice_no like 'L1-%';
   set local session_replication_role = origin;
 
   create temp table flagged on commit drop as select supplier_id, flag from core.supplier_flags(tn, aud);
@@ -50,10 +51,12 @@ begin
   perform t.ok(exists (select 1 from flagged where supplier_id = s[4] and flag = 'repeated_invoice_amount'), 'F3 repeated exact amount');
   perform t.ok(exists (select 1 from flagged where supplier_id = s[9] and flag = 'account_changed_before') and exists (select 1 from flagged where supplier_id = s[9] and flag = 'account_recently_verified'), 'F4 account replaced and just verified');
   tp := 4;
-  -- Fraud the rules do not see today (known misses): if one starts being seen, change this test and docs/DETECTION_QUALITY.md on purpose.
-  perform t.ok(not exists (select 1 from flagged where supplier_id = s[10]), 'M1 split below the limit with varied amounts is NOT seen today');
-  perform t.ok(not exists (select 1 from flagged where supplier_id = s[11]), 'M2 near-duplicate invoice is NOT seen today');
-  fn_known := 2;
+  -- Closed in migration 038 (they were misses before).
+  perform t.ok(exists (select 1 from flagged where supplier_id = s[10] and flag = 'invoices_split_under_limit'), 'M1 split below the limit with varied amounts');
+  perform t.ok(exists (select 1 from flagged where supplier_id = s[11] and flag = 'near_duplicate_invoice'), 'M2 near-duplicate invoice');
+  tp := tp + 2;
+  perform t.ok(not exists (select 1 from flagged where supplier_id in (s[5], s[6], s[7]) and flag in ('invoices_split_under_limit', 'near_duplicate_invoice')), 'look-alikes do not trip the new rules');
+  fn_known := 0;
   -- Legitimate look-alikes
   perform t.ok(not exists (select 1 from flagged where supplier_id = s[6]), 'L2 one invoice near the limit is not flagged');
   perform t.ok(not exists (select 1 from flagged where supplier_id = s[7]), 'L3 ordinary varied invoices are not flagged');

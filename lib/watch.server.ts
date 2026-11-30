@@ -32,7 +32,7 @@ export async function listFlags(company: Owner, me: string): Promise<Flag[]> {
       const hit = e.rows.find((y) => String(y.supplier_id) === String(x.supplier_id) && y.flag === x.flag && y.finding_key === key(String(x.detail)));
       return {
         supplier: String(x.supplier_id), supplierName: String(x.supplier), flag: String(x.flag), title: TITLES[String(x.flag)] ?? "Look at this supplier", detail: String(x.detail),
-        ...(hit ? { explained: { id: String(hit.id), reason: String(hit.reason), until: new Date(hit.expires_at).toISOString().slice(0, 10) } } : {}),
+        ...(hit ? { explained: { id: String(hit.id), reason: String(hit.reason), until: new Date(String(hit.expires_at)).toISOString().slice(0, 10) } } : {}),
       };
     });
   });

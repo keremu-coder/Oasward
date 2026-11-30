@@ -15,7 +15,7 @@ export async function GET(request: Request) {
     const company = await coreOwner(person.company, book.name);
     const me = await whoAmI(company, { id: person.id, name: person.name, role: person.role });
     if ("error" in me) return Response.json({ error: me.error }, { status: 403 });
-    return Response.json({ role: person.role, permissions: me.permissions }, { headers: { "cache-control": "no-store" } });
+    return Response.json({ role: person.role, permissions: me.permissions, demo: me.demo }, { headers: { "cache-control": "no-store" } });
   } catch {
     return Response.json({ error: "The database did not answer." }, { status: 503 });
   }

@@ -20,6 +20,8 @@ begin
   select owner_identity into own from core.legacy_orgs where tenant_id = p_tenant;
   if own is null then raise exception 'not_a_demo_company: no owner is recorded for this company'; end if;
   if exists (select 1 from core.projects where tenant_id = p_tenant) then raise exception 'already_seeded: this company already has projects'; end if;
+  -- from here on the database itself knows this is a demonstration company: it cannot release, send, confirm or reconcile a payment (migration 035)
+  perform core.mark_demo(p_tenant);
   fin := core.legacy_person(p_tenant, 'amaka', 'Amaka Briggs', 'finance', c);
   proc := core.legacy_person(p_tenant, 'chinedu', 'Chinedu Okoro', 'procurement', c);
   sto := core.legacy_person(p_tenant, 'tunde', 'Tunde Bakare', 'site', c);

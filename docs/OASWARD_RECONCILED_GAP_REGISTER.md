@@ -1,0 +1,31 @@
+# Reconciled gap register
+
+Checked against source on 2026-11-30. Old documents (`EXISTING_IMPLEMENTATION_AUDIT.md`) describe the earlier single-ledger system and are partly out of date: the newer `core` database enforces row-level security (forced) on its tables, has sealed audit chains, and has the modules listed below. The old audit is not corrected here line by line.
+
+## Verified in source and tests
+- Core database: 36 migrations, 38 test files, all passing locally and in CI on the last merge. Unit tests: 331 of 334 pass locally (2 known local failures from a missing package, 1 skipped).
+- Detection rules in code: insider_flags (7 rules plus later ones: heat-number reuse, stock short on delivery, casual account match, casual sheet spike, hire paid over certified), supplier_flags (7), fuel, trip, payroll, project flags.
+- Evidence objects carry a SHA-256, submitter, custody history and state; states include INDEPENDENTLY_VERIFIED. A hash is not proof the content is true.
+- Payments: separate request, approval, instruction, submission, confirmation and reconciliation; confirmer cannot reconcile. Real bank confirmation does not exist (see BANK_RAIL.md).
+- Security headers set (HSTS, X-Frame-Options, CSP).
+
+## Gaps
+| ID | Gap | Pri | Status | Depends on |
+|---|---|---|---|---|
+| G1 | Two labelled fraud patterns missed (split under limit with varied amounts; near-duplicate invoice) | P1 | Open, tested as misses | Me |
+| G2 | Two known false positives (recurring rent; sister companies' shared account) | P1 | Open, tested | Me |
+| G3 | Detection quality report has no screen | P1 | Report built, screen not | Me |
+| G4 | No bank-authenticated confirmation; no webhook route | P0/P1 | Open | Bank agreement |
+| G5 | Account numbers still plain until key saved | P0 | Built, waiting | You (key) |
+| G6 | Device check relaxed in production | P0 | Open | You |
+| G7 | Owner recovery not run on a phone | P0 | Open | You |
+| G8 | No end-to-end browser test | P1 | Open | Preview deploy |
+| G9 | No malware scanning on evidence files | P1 | Not found in source | Me (provider) |
+| G10 | No independent penetration test | P1 | Not done | You |
+| G11 | Detection findings carry no classification label (information required / control deviation / anomaly ...) | P1 | Not found in source | Me |
+| G12 | No performance or load test at enterprise volume | P2 | Not done | Me |
+| G13 | Accessibility not tested | P2 | Not done | Me |
+| G14 | Money in legacy ledger is whole naira in JS numbers; core uses minor units | P2 | Core fine | Me |
+| G15 | AI assistant not implemented, so no AI defenses needed yet; prompt-injection design must precede any AI feature | P2 | By design | Me |
+
+Not yet audited in this pass: mobile projects, every API route's authorization (direct-API tests incomplete per old audit), dependency vulnerability scan, CSP strictness, rate limits.

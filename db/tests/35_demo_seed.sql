@@ -6,6 +6,7 @@ declare o jsonb := core.legacy_org('seedtest', 'Seed Test Yard', 'The owner', 'c
 begin
   perform core.use_tenant(tn);
   r := pg_temp.seed_yard(tn);
+  perform t.ok(core.is_demo(tn), 'the seeded company is marked as a demo by the database');
   perform t.eq((select count(*)::int from core.projects where tenant_id = tn and state = 'ACTIVE'), 2, 'two projects are live');
   perform t.eq((select count(*)::int from core.projects where tenant_id = tn and state = 'PROPOSED'), 1, 'one project waits for the owner');
   perform t.eq((select count(*)::int from core.suppliers where tenant_id = tn and status = 'verified'), 4, 'four verified suppliers');

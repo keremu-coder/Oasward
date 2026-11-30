@@ -5,7 +5,7 @@ import { plainCause } from "./shadow.server";
 import type { Owner } from "./support.server";
 
 export type Seat = { id: string; name: string; role: string };
-export type Me = { identity: string; permissions: string[] };
+export type Me = { identity: string; permissions: string[]; demo: boolean };
 
 const WORDS: Record<string, string> = {
   role_changed: "This seat changed role. The owner must retire it and add a new one.",
@@ -25,7 +25,9 @@ export async function whoAmI(company: Owner, seat: Seat): Promise<Me | { error: 
       }
       const perms = await db.query("select core.my_permissions($1::uuid,$2::uuid) as permissions", [company.tenant, identity]);
       const raw = perms.rows[0]?.permissions;
-      return { identity, permissions: Array.isArray(raw) ? raw.map(String) : [] };
+      // Before migration 035 is applied the question has no answer, and the answer is "not a demo".
+      const demo = await db.query("select core.is_demo($1::uuid) as demo", [company.tenant]).then((out) => out.rows[0]?.demo === true).catch(() => false);
+      return { identity, permissions: Array.isArray(raw) ? raw.map(String) : [], demo };
     });
   } catch (error) {
     return { error: sayWhy(error) };

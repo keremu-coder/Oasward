@@ -1608,23 +1608,44 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
             </div>
           ) : null}
           {step === "recover" ? (
-            <div className="actions">
-              <p>No officer can do this. Use the device at the house, or the one kept away from it. Then one spare code from the paper. The place you no longer have stops working.</p>
-              <input className="counter" value={spare} onChange={(event) => setSpare(event.target.value)} placeholder="Spare code from the paper" aria-label="Spare code" />
-              <PasswordInput className="counter"  value={nextCode} onChange={(event) => setNextCode(event.target.value)} placeholder="New code" aria-label="New code" />
-              <button type="button" className="primary" onClick={() => void recover()}>
-                Open the seat from the house
-              </button>
-              <p>Lost every device and every spare code? Use the recovery key you wrote down. It starts a wait of at least 72 hours, and the owner is told. After the wait, use it again with a new code.</p>
-              <input className="counter" value={recKey} onChange={(event) => setRecKey(event.target.value)} placeholder="Recovery key" aria-label="Recovery key" autoComplete="off" />
-              <button type="button" onClick={() => void recoveryStep("start")}>
-                Start recovery with the key
-              </button>
-              <button type="button" onClick={() => void recoveryStep("complete")}>
-                Finish recovery after the wait
-              </button>
-              <button type="button" onClick={() => setStep("code")}>
-                Back
+            <div className="recover">
+              <p className="seat-copy">No officer can do this for you. Choose the way that fits what you still have.</p>
+              <section className="recover-way">
+                <h2 className="recover-title">I still have a trusted device and a spare code</h2>
+                <p className="reg-hint">Use the device at the house, or the one kept away from it. The place you no longer have stops working.</p>
+                <div className="reg-field">
+                  <label htmlFor="rec-spare">Spare code from the paper</label>
+                  <input id="rec-spare" value={spare} onChange={(event) => setSpare(event.target.value)} autoComplete="off" autoCapitalize="off" spellCheck={false} />
+                </div>
+                <div className="reg-field">
+                  <label htmlFor="rec-new">New code</label>
+                  <PasswordInput id="rec-new" className="counter" value={nextCode} onChange={(event) => setNextCode(event.target.value)} />
+                  <small>The code you will use from now on.</small>
+                </div>
+                <div className="actions">
+                  <button type="button" className="primary" onClick={() => void recover()}>
+                    Open the seat from the house
+                  </button>
+                </div>
+              </section>
+              <section className="recover-way">
+                <h2 className="recover-title">I lost every device and every spare code</h2>
+                <p className="reg-hint">Use the recovery key you wrote down. It starts a wait of at least 72 hours, and the owner is told. When the wait is over, use it again with a new code.</p>
+                <div className="reg-field">
+                  <label htmlFor="rec-key">Recovery key</label>
+                  <input id="rec-key" value={recKey} onChange={(event) => setRecKey(event.target.value)} autoComplete="off" autoCapitalize="off" spellCheck={false} />
+                </div>
+                <div className="actions">
+                  <button type="button" onClick={() => void recoveryStep("start")}>
+                    Start recovery with the key
+                  </button>
+                  <button type="button" onClick={() => void recoveryStep("complete")}>
+                    Finish recovery after the wait
+                  </button>
+                </div>
+              </section>
+              <button type="button" className="quiet-link" onClick={() => setStep("code")}>
+                ‹ Back to sign in
               </button>
             </div>
           ) : null}

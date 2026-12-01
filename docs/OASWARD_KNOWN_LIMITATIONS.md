@@ -3,7 +3,7 @@
 Plainly, as of 2026-12-01.
 
 1. **No bank is connected.** Payment confirmation is typed from a statement and shown as "Not verified by a bank". Demo companies use a simulated bank.
-2. **Detection is rule-based and small.** About 17 supplier and insider rules; tested on 6 labelled fraud patterns and 4 look-alikes. Real accuracy is unknown until real cases are closed. Two look-alikes still flag (rent, sister companies) but can now be explained.
+2. **Detection is rule-based and small.** Nine supplier flags plus insider findings across other areas; tested on 6 labelled fraud patterns and 4 look-alikes. Real accuracy is unknown until real cases are closed. Two look-alikes still flag (rent, sister companies) but can now be explained.
 3. **Collusion is only partly detected.** Shared accounts, split purchases and repeated amounts are seen. A relationship map across people, suppliers, approvals and overrides does not exist.
 4. **Evidence:** a file hash proves a file did not change after upload, not that it is true. No malware scan, no reused-photo check, no trusted timestamp.
 5. **The split-purchase rule uses a fixed NGN 1,000,000 limit**, not the company's own policy.

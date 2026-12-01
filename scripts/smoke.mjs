@@ -24,7 +24,7 @@ for (const path of pages) {
   const response = await page.goto(base + path, { waitUntil: "networkidle" });
   if (!response || response.status() !== 200) problems.push(`${path}: status ${response?.status()}`);
   const headers = response?.headers() ?? {};
-  for (const name of ["content-security-policy", "strict-transport-security", "x-content-type-options", "x-frame-options"]) {
+  for (const name of ["content-security-policy-report-only", "content-security-policy", "strict-transport-security", "x-content-type-options", "x-frame-options"]) {
     if (!headers[name]) problems.push(`${path}: missing header ${name}`);
   }
   const words = (await page.locator("body").innerText()).trim().length;

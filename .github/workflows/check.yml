@@ -45,8 +45,6 @@ jobs:
         run: |
           nohup npm start > server.log 2>&1 &
           for i in $(seq 1 30); do curl -sf http://localhost:3000/privacy > /dev/null && break; sleep 2; done
-      - name: Where the eval comes from (diagnostic)
-        run: python3 scripts/where-eval.py
       - name: Browser smoke test
         run: node scripts/smoke.mjs
       - name: Server log on failure

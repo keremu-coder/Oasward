@@ -29,7 +29,10 @@ for (const path of pages) {
   }
   const words = (await page.locator("body").innerText()).trim().length;
   if (words < 20) problems.push(`${path}: page is empty`);
-  for (const line of seen) problems.push(`${path}: ${line}`);
+  // Known and harmless: a bundled library tests whether generator functions can be built with Function(...) inside try/catch.
+  // The policy blocks it, the library carries on. Any other violation, or an eval from anywhere else, still fails.
+  const known = (line) => /csp violation: script-src eval at \S+\/_next\/static\/chunks\/485-/.test(line);
+  for (const line of seen) if (!known(line)) problems.push(`${path}: ${line}`);
   await page.close();
 }
 

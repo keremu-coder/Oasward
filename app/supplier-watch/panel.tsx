@@ -1,7 +1,8 @@
 "use client";
+import { LABELS, type Label } from "@/lib/classify";
 import { useEffect, useState } from "react";
 
-type Flag = { supplier: string; supplierName: string; flag: string; title: string; detail: string; explained?: { reason: string; until: string; id: string } };
+type Flag = { supplier: string; supplierName: string; flag: string; label: Label; title: string; detail: string; explained?: { reason: string; until: string; id: string } };
 const EXPLAINABLE = ["repeated_invoice_amount", "shared_bank_account"];
 
 export default function Panel() {
@@ -45,6 +46,7 @@ export default function Panel() {
           <b>{name}</b>
           {flags.filter((f) => f.supplierName === name).map((f, i) => (
             <div key={i} style={{ marginTop: 8 }}>
+              <span title={`${LABELS[f.label].means} It does not mean: ${LABELS[f.label].notMeans}`} style={{ border: "1px solid currentColor", borderRadius: 4, padding: "0 6px", fontSize: 12, marginRight: 6 }}>{LABELS[f.label].name}</span>
               <b>{f.title}.</b> {f.detail}.
               {f.explained ? (
                 <div role="note"><b>Explained</b> until {f.explained.until}: {f.explained.reason} <button type="button" onClick={() => send({ action: "withdraw", id: f.explained!.id })}>Withdraw</button></div>

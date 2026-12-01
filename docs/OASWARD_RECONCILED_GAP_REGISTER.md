@@ -3,7 +3,7 @@
 Checked against source on 2026-11-30. Old documents (`EXISTING_IMPLEMENTATION_AUDIT.md`) describe the earlier single-ledger system and are partly out of date: the newer `core` database enforces row-level security (forced) on its tables, has sealed audit chains, and has the modules listed below. The old audit is not corrected here line by line.
 
 ## Verified in source and tests
-- Core database: 36 migrations, 38 test files, all passing locally and in CI on the last merge. Unit tests: 331 of 334 pass locally (2 known local failures from a missing package, 1 skipped).
+- Core database: 39 migrations (001–039; production lists the same 39, read-only check 2026-12-01), 40 test files (one is a helper), all passing locally and in CI on the last merge. Unit tests: 331 of 334 pass locally (2 known local failures from a missing package, 1 skipped).
 - Detection rules in code: insider_flags (7 rules plus later ones: heat-number reuse, stock short on delivery, casual account match, casual sheet spike, hire paid over certified), supplier_flags (7), fuel, trip, payroll, project flags.
 - Evidence objects carry a SHA-256, submitter, custody history and state; states include INDEPENDENTLY_VERIFIED. A hash is not proof the content is true.
 - Payments: separate request, approval, instruction, submission, confirmation and reconciliation; confirmer cannot reconcile. Real bank confirmation does not exist (see BANK_RAIL.md).

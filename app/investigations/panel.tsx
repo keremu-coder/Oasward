@@ -1,9 +1,10 @@
 "use client";
+import { LABELS, type Label } from "@/lib/classify";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-type Finding = { rule: string; severity: string; subjectType: string; subjectId: string; detail: string; caseId: string | null };
+type Finding = { label: Label; rule: string; severity: string; subjectType: string; subjectId: string; detail: string; caseId: string | null };
 type Note = { author: string; body: string; at: string };
-type Case = { id: string; rule: string; title: string; state: string; outcome: string | null; closeReason: string | null; openedBy: string; mineOpened: boolean; notes: Note[] };
+type Case = { label: Label; id: string; rule: string; title: string; state: string; outcome: string | null; closeReason: string | null; openedBy: string; mineOpened: boolean; notes: Note[] };
 
 const RULE: Record<string, string> = {
   worker_paid_to_supplier_account: "Worker paid into a supplier's account",
@@ -90,7 +91,7 @@ export default function Panel() {
             const key = f.rule + f.subjectId;
             return (
               <div key={key} style={card}>
-                <b>{RULE[f.rule] ?? f.rule}</b> ({f.severity})
+                <b>{RULE[f.rule] ?? f.rule}</b> ({f.severity}) <span title={`${LABELS[f.label].means} It does not mean: ${LABELS[f.label].notMeans}`} style={{ border: "1px solid currentColor", borderRadius: 4, padding: "0 6px", fontSize: 12 }}>{LABELS[f.label].name}</span>
                 <div>{f.detail}.</div>
                 {f.caseId ? <div>A case is open for this.</div> : can.includes("case.open") ? (
                   open === "new:" + key ? (
@@ -109,7 +110,7 @@ export default function Panel() {
       <h2 style={{ fontSize: 18 }}>Cases</h2>
       {cases === null ? <p>Loading...</p> : cases.length === 0 ? <p>None yet.</p> : cases.map((c) => (
         <div key={c.id} style={card}>
-          <b>{c.title}</b>
+          <b>{c.title}</b> <span title={`${LABELS[c.label].means} It does not mean: ${LABELS[c.label].notMeans}`} style={{ border: "1px solid currentColor", borderRadius: 4, padding: "0 6px", fontSize: 12 }}>{LABELS[c.label].name}</span>
           <div>{c.state === "OPEN" ? "Open" : `Closed: ${OUTCOME[c.outcome ?? ""] ?? c.outcome}`}. Opened by {c.mineOpened ? "you" : c.openedBy}.</div>
           {c.closeReason ? <div>Decision: {c.closeReason}</div> : null}
           {c.notes.map((n, i) => <div key={i} style={{ marginTop: 8 }}><small>{n.author}, {when(n.at)}</small><div>{n.body}</div></div>)}

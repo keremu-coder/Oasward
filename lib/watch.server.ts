@@ -2,8 +2,9 @@
 import { withTenant } from "./core.server";
 import { plainCause } from "./shadow.server";
 import type { Owner } from "./support.server";
+import { labelForRule, type Label } from "./classify";
 
-export type Flag = { supplier: string; supplierName: string; flag: string; title: string; detail: string; explained?: { reason: string; until: string; id: string } };
+export type Flag = { supplier: string; supplierName: string; flag: string; label: Label; title: string; detail: string; explained?: { reason: string; until: string; id: string } };
 
 export const EXPLAINABLE = ["repeated_invoice_amount", "shared_bank_account"];
 
@@ -31,7 +32,7 @@ export async function listFlags(company: Owner, me: string): Promise<Flag[]> {
     return r.rows.map((x) => {
       const hit = e.rows.find((y) => String(y.supplier_id) === String(x.supplier_id) && y.flag === x.flag && y.finding_key === key(String(x.detail)));
       return {
-        supplier: String(x.supplier_id), supplierName: String(x.supplier), flag: String(x.flag), title: TITLES[String(x.flag)] ?? "Look at this supplier", detail: String(x.detail),
+        supplier: String(x.supplier_id), supplierName: String(x.supplier), flag: String(x.flag), label: labelForRule(String(x.flag)), title: TITLES[String(x.flag)] ?? "Look at this supplier", detail: String(x.detail),
         ...(hit ? { explained: { id: String(hit.id), reason: String(hit.reason), until: new Date(String(hit.expires_at)).toISOString().slice(0, 10) } } : {}),
       };
     });

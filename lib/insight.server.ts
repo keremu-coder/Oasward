@@ -3,6 +3,7 @@
 import { withTenant } from "./core.server";
 import { plainCause } from "./shadow.server";
 import type { Owner } from "./support.server";
+import { labelForCase, labelForRule, type Label } from "./classify";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const text = (value: unknown, max: number) => String(value ?? "").trim().slice(0, max);
@@ -22,9 +23,9 @@ const WORDS: Record<string, string> = {
 };
 export const sayWhy = (error: unknown) => WORDS[plainCause(error)] ?? "That did not work. Nothing was changed.";
 
-export type Finding = { rule: string; severity: string; subjectType: string; subjectId: string; detail: string; caseId: string | null };
+export type Finding = { label: Label; rule: string; severity: string; subjectType: string; subjectId: string; detail: string; caseId: string | null };
 export type Note = { author: string; body: string; at: string };
-export type Case = { id: string; rule: string; title: string; state: string; outcome: string | null; closeReason: string | null; openedBy: string; mineOpened: boolean; notes: Note[] };
+export type Case = { label: Label; id: string; rule: string; title: string; state: string; outcome: string | null; closeReason: string | null; openedBy: string; mineOpened: boolean; notes: Note[] };
 
 export async function overview(company: Owner, me: string, canRead: boolean): Promise<{ findings: Finding[]; cases: Case[] }> {
   return withTenant(company.tenant, async (db) => {
@@ -38,13 +39,14 @@ export async function overview(company: Owner, me: string, canRead: boolean): Pr
       const f = await db.query("select rule, severity, subject_type, subject_id, detail from core.insider_flags($1::uuid,$2::uuid)", [company.tenant, me]);
       findings = f.rows.map((x) => {
         const open = c.rows.find((z) => String(z.rule) === String(x.rule) && String(z.subject_id) === String(x.subject_id) && String(z.state) === "OPEN");
-        return { rule: String(x.rule), severity: String(x.severity), subjectType: String(x.subject_type), subjectId: String(x.subject_id), detail: String(x.detail), caseId: open ? String(open.id) : null };
+        return { label: labelForRule(String(x.rule)), rule: String(x.rule), severity: String(x.severity), subjectType: String(x.subject_type), subjectId: String(x.subject_id), detail: String(x.detail), caseId: open ? String(open.id) : null };
       });
     }
     return {
       findings,
       // Allegations and notes: audit seats see every case; any other seat sees only the cases it opened itself.
       cases: c.rows.filter((x) => canRead || String(x.opened_by) === me).map((x) => ({
+        label: labelForCase({ rule: String(x.rule), state: String(x.state), outcome: x.outcome ? String(x.outcome) : null, noteCount: n.rows.filter((z) => String(z.case_id) === String(x.id)).length }),
         id: String(x.id), rule: String(x.rule), title: String(x.title), state: String(x.state), outcome: x.outcome ? String(x.outcome) : null, closeReason: x.close_reason ? String(x.close_reason) : null,
         openedBy: String(x.opener), mineOpened: String(x.opened_by) === me,
         notes: n.rows.filter((z) => String(z.case_id) === String(x.id)).map((z) => ({ author: String(z.display_name), body: String(z.body), at: new Date(String(z.created_at)).toISOString() })),

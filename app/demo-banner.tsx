@@ -14,7 +14,7 @@ export default function DemoBanner() {
   if (!demo) return null;
   return (
     <p className="demo-banner" role="status">
-      Demonstration company. No payment is released, sent to a bank or confirmed here.
+      Demonstration environment. Every bank step is simulated and no real money moves.
     </p>
   );
 }

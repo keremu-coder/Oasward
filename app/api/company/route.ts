@@ -171,7 +171,7 @@ export async function POST(request: Request) {
       }
       let ledgerOut = null;
       if (body.live === true && !book.live) {
-        if (!book.name || book.name === "Bonny Reach Energy") return { error: "Write your company's name. The practice name is not a company." };
+        if (!book.name || book.name === "Bonny Reach Energy") return { error: "Write your company's name. That name belongs to the demonstration company." };
         book.live = true;
         const opened = companyLedger(book.name, Number(body.line), String(body.industry ?? ""));
         if (body.watch === true) opened.watch = true;

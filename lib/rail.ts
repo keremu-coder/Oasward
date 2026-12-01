@@ -29,7 +29,7 @@ export function simulatedReference(tenant: string, payment: string): string {
 
 export const simulatedRail: Rail = {
   mode: "simulated",
-  label: "Simulated bank. This is a demonstration. No real money moves.",
+  label: "This is a demonstration. No real money moves.",
   async send(input) {
     return { reference: simulatedReference(input.tenant, input.payment) };
   },

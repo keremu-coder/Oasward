@@ -26,6 +26,31 @@ jobs:
       - name: Build with no session secret set
         run: npm run build
 
+  browser:
+    runs-on: ubuntu-latest
+    env:
+      MAVREN_SESSION_SECRET: smoke-test-secret-smoke-test-secret-0123456789
+      MAVREN_STORE: file
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm install --no-save --no-package-lock playwright@1.49.1
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build
+      - name: Start the built app
+        run: |
+          nohup npm start > server.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://localhost:3000/privacy > /dev/null && break; sleep 2; done
+      - name: Browser smoke test
+        run: node scripts/smoke.mjs
+      - name: Server log on failure
+        if: failure()
+        run: tail -50 server.log
+
   database:
     runs-on: ubuntu-latest
     services:

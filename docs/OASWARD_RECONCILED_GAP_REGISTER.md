@@ -19,7 +19,7 @@ Checked against source on 2026-11-30. Old documents (`EXISTING_IMPLEMENTATION_AU
 | G5 | Account numbers still plain until key saved | P0 | Built, waiting | You (key) |
 | G6 | Device check relaxed in production | P0 | Open | You |
 | G7 | Owner recovery not run on a phone | P0 | Open | You |
-| G8 | No end-to-end browser test | P1 | Open | Preview deploy |
+| G8 | No end-to-end browser test | P1 | Partly closed: CI now builds the app and loads 5 public pages in Chromium (scripts/smoke.mjs). It checks status, headers, script and policy errors, and that API routes are closed to strangers. The signed-in purchase journey is still not driven through screens | Me |
 | G9 | No malware scanning on evidence files | P1 | Not found in source | Me (provider) |
 | G10 | No independent penetration test | P1 | Not done | You |
 | G11 | Detection findings carry no classification label (information required / control deviation / anomaly ...) | P1 | Not found in source | Me |
@@ -34,3 +34,6 @@ Not yet audited in this pass: mobile projects, every API route's authorization (
 
 
 2026-11-30: the founder said the edge rate-limit rules and Dependabot are done. Neither could be verified from here (the live firewall still showed no custom rules; GitHub settings are unreadable). Treated as unverified until a screenshot or a 429 test confirms.
+
+
+Found by the browser smoke test (2026-12-01): a bundled library tries `Function("return function*(){}")` as a feature test, inside try/catch. The content security policy blocks it and the library carries on. Harmless, and allow-listed in the smoke test by chunk name; any other violation fails the test.

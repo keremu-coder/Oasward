@@ -21,7 +21,7 @@ Written 2026-11-30 from the source and tests. Not a penetration test. "Defended"
 | Attacker using AI | Prompt injection | There is no AI feature yet, so no such surface | n/a | Needs design before any AI feature ships |
 
 ## Known weaknesses to fix first
-1. CSP allows inline scripts (`unsafe-inline`). A script-injection bug would run. Needs nonces.
+1. (Fixed) Scripts now need a per-request value; inline scripts without it are refused. Inline styles are still allowed.
 2. No rate limit at the network edge.
 3. Dependency and supply-chain scan not run.
 4. No external penetration test.

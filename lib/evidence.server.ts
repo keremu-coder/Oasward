@@ -5,6 +5,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { withTenant } from "./core.server";
 import { plainCause } from "./shadow.server";
 import type { Owner } from "./support.server";
+import { scanFile, type Verdict } from "./scan.server";
 
 export const MAX_BYTES = 2_500_000;
 export const MIME: Record<string, string> = { "application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png" };
@@ -28,6 +29,7 @@ const WORDS: Record<string, string> = {
   independent_evidence_required: "Bank proof must be checked and accepted by someone else first.",
   separation_of_duties: "A different person must do this step.",
   account_not_proposed: "This account was already decided.",
+  evidence_not_scanned: "This file has not passed a virus scan yet, so it cannot be checked or accepted.",
 };
 export const sayWhy = (error: unknown) => WORDS[plainCause(error)] ?? "That did not work. Nothing was changed.";
 
@@ -56,7 +58,7 @@ export function cleanUpload(input: Omit<Upload, "bytes"> & { size: number }): { 
   return { type, subjectType, subjectRef, name, mime };
 }
 
-export async function uploadDocument(company: Owner, key: string, me: string, input: Upload, vault?: Vault): Promise<{ ok: true; id: string } | { error: string }> {
+export async function uploadDocument(company: Owner, key: string, me: string, input: Upload, vault?: Vault): Promise<{ ok: true; id: string; scan: string } | { error: string }> {
   const clean = cleanUpload({ ...input, size: input.bytes.length });
   if ("error" in clean) return clean;
   if (!looksLike(clean.mime, input.bytes)) return { error: "That file is not really a " + MIME[clean.mime].toUpperCase() + ". Choose the right file." };
@@ -70,20 +72,41 @@ export async function uploadDocument(company: Owner, key: string, me: string, in
         [company.tenant, me, null, clean.subjectType, clean.subjectRef, clean.type, "uploaded from a seat", "sealed:" + doc, sha, null, "", "documents-screen"]);
       return String(out.rows[0].id);
     });
-    return { ok: true, id };
+    const scan = await scanAndRecord(company, id, input.bytes);
+    if (scan === "infected") return { error: "This file was blocked: the virus scanner found a threat in it. It was kept aside and cannot be opened. Ask for a clean copy." };
+    return { ok: true, id, scan };
   } catch (error) {
     return { error: sayWhy(error) };
   }
 }
 
-export type Doc = { id: string; type: string; state: string; by: string; mine: boolean };
+/** Scan a stored file and record the verdict. With no scanner the file stays pending (quarantined). A scan that cannot finish is recorded as failed, never as clean. */
+export async function scanAndRecord(company: Owner, id: string, bytes: Buffer, scanner: (bytes: Buffer, demo: boolean) => Promise<Verdict | null> = scanFile): Promise<string> {
+  try {
+    const demo = await withTenant(company.tenant, async (db) => (await db.query("select core.is_demo($1::uuid) as demo", [company.tenant])).rows[0]?.demo === true);
+    const v = await scanner(bytes, demo);
+    if (!v) return "pending";
+    return await withTenant(company.tenant, async (db) => String((await db.query("select core.record_scan($1::uuid,$2::uuid,$3,$4,$5,$6) as state", [company.tenant, id, v.verdict, v.engine, v.version ?? null, v.detail])).rows[0].state));
+  } catch {
+    return "pending";
+  }
+}
+
+export type Doc = { id: string; type: string; state: string; scan: string; by: string; mine: boolean };
+
+export const SCAN_WORDS: Record<string, string> = {
+  pending: "Waiting for a virus scan. It cannot be opened or accepted yet.",
+  failed: "The virus scan did not finish. It cannot be opened or accepted until it is scanned again.",
+  infected: "A virus scanner found a threat. It is kept aside and cannot be opened.",
+  legacy_unscanned: "Stored before scanning began. It must be scanned before it can be opened.",
+};
 
 export async function listDocuments(company: Owner, me: string, subjectType: string, subjectRef: string): Promise<Doc[]> {
   return withTenant(company.tenant, async (db) => {
     const out = await db.query(
-      `select e.id, e.evidence_type, e.state, e.submitted_by, i.display_name from core.evidence_objects e join core.identities i on i.id = e.submitted_by
+      `select e.id, e.evidence_type, e.state, e.scan_state, e.submitted_by, i.display_name from core.evidence_objects e join core.identities i on i.id = e.submitted_by
         where e.subject_type = $1 and e.subject_ref = $2 order by e.event_at`, [subjectType, subjectRef]);
-    return out.rows.map((row) => ({ id: String(row.id), type: String(row.evidence_type), state: String(row.state), by: String(row.display_name), mine: String(row.submitted_by) === me }));
+    return out.rows.map((row) => ({ id: String(row.id), type: String(row.evidence_type), state: String(row.state), scan: String(row.scan_state), by: String(row.display_name), mine: String(row.submitted_by) === me }));
   });
 }
 
@@ -93,10 +116,12 @@ export async function openDocument(company: Owner, key: string, me: string, id: 
   try {
     const ref = await withTenant(company.tenant, async (db) => {
       await db.query("select core.record_evidence_access($1::uuid,$2::uuid,$3::uuid,$4,$5)", [company.tenant, id, me, "reviewing the document", "documents-screen"]);
-      const out = await db.query("select storage_ref, sha256 from core.evidence_objects where id = $1::uuid", [id]);
-      return { ref: String(out.rows[0]?.storage_ref ?? ""), sha: out.rows[0]?.sha256 as Buffer | undefined };
+      const out = await db.query("select storage_ref, sha256, scan_state from core.evidence_objects where id = $1::uuid", [id]);
+      return { ref: String(out.rows[0]?.storage_ref ?? ""), sha: out.rows[0]?.sha256 as Buffer | undefined, scan: String(out.rows[0]?.scan_state ?? "") };
     });
     if (!ref.ref.startsWith("sealed:")) return { error: "This document is not stored here." };
+    // Quarantine: only a file a scanner called clean is opened. Anything else, including no answer, stays closed.
+    if (ref.scan !== "clean") return { error: SCAN_WORDS[ref.scan] ?? "This file has not passed a virus scan, so it was not opened." };
     const doc = await (vault ?? (await door())).read(key, ref.ref.slice(7));
     if (!doc) return { error: "The file could not be found." };
     const bytes = Buffer.from(doc.data, "base64");
@@ -140,6 +165,25 @@ export async function verifyAccount(company: Owner, me: string, account: string)
       await db.query("select core.verify_bank_account($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5)", [company.tenant, me, account, String(found.rows[0].id), "documents-screen"]);
     });
     return { ok: true };
+  } catch (error) {
+    return { error: sayWhy(error) };
+  }
+}
+
+/** Scan a file again: the ones still pending, failed or stored before scanning began. Needs the re-scan permission; the database checks it. */
+export async function rescanDocument(company: Owner, key: string, me: string, id: string, vault?: Vault, scanner?: (bytes: Buffer, demo: boolean) => Promise<Verdict | null>): Promise<{ ok: true; scan: string } | { error: string }> {
+  if (!UUID.test(id)) return { error: WORDS.evidence_not_found };
+  try {
+    const row = await withTenant(company.tenant, async (db) => {
+      const allowed = await db.query("select evidence_id from core.files_to_scan($1::uuid,$2::uuid) where evidence_id = $3::uuid", [company.tenant, me, id]);
+      if (!allowed.rows[0]) return null;
+      return String((await db.query("select storage_ref from core.evidence_objects where id = $1::uuid", [id])).rows[0]?.storage_ref ?? "");
+    });
+    if (!row || !row.startsWith("sealed:")) return { error: "That file does not need a scan." };
+    const doc = await (vault ?? (await door())).read(key, row.slice(7));
+    if (!doc) return { error: "The file could not be found." };
+    const scan = await scanAndRecord(company, id, Buffer.from(doc.data, "base64"), scanner);
+    return { ok: true, scan };
   } catch (error) {
     return { error: sayWhy(error) };
   }

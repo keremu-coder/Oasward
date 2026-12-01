@@ -1,9 +1,10 @@
 "use client";
+import ScanNote from "../scan-note";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 type Quotation = { id: string; supplierId: string; supplier: string; amountMinor: number; validUntil: string };
 type Ready = { id: string; description: string; amountMinor: number; quotations: Quotation[] };
-type Doc = { id: string; state: string; by: string; mine: boolean };
+type Doc = { id: string; state: string; scan?: string; by: string; mine: boolean };
 type Delivery = { id: string; state: string; expectedQty: number; expectedOn: string; vehicle: string | null; verifiedQty: number | null; receivedQty: number | null; docs: Doc[] };
 type Order = { id: string; description: string; supplier: string; amountMinor: number; state: string; by: string; mine: boolean; reason: string | null; soleSource: string | null; delivery: Delivery | null; orderedQty: number | null; postedQty: number };
 
@@ -165,6 +166,7 @@ export default function Panel() {
                 {d.docs.map((x) => (
                   <div key={x.id}>
                     Count sheet from {x.mine ? "you" : x.by}: {DOC[x.state] ?? x.state}
+                    <ScanNote scan={x.scan} />
                     {can.includes("evidence.verify") ? <> <a href={`/api/core/evidence?file=${x.id}`} target="_blank" rel="noreferrer">open</a></> : null}
                     {can.includes("evidence.accept") && !x.mine && ["SUBMITTED", "VALIDATED", "INDEPENDENTLY_VERIFIED"].includes(x.state) ? (
                       <button style={button} type="button" disabled={sending} onClick={() => void run(() => put({ id: x.id, decision: "accept" }), "Count sheet accepted.")}>Check and accept this count sheet</button>

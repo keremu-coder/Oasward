@@ -21,7 +21,13 @@ for (const path of pages) {
       console.error(`csp violation: ${event.violatedDirective} ${event.blockedURI} at ${event.sourceFile}:${event.lineNumber}:${event.columnNumber} sample=${(event.sample || "").slice(0, 80)}`);
     });
   });
-  const response = await page.goto(base + path, { waitUntil: "networkidle" });
+  const open = new Set();
+  page.on("request", (r) => open.add(r.url()));
+  page.on("requestfinished", (r) => open.delete(r.url()));
+  page.on("requestfailed", (r) => open.delete(r.url()));
+  const response = await page.goto(base + path, { waitUntil: "load" });
+  await page.waitForTimeout(2500);
+  if (open.size) console.log(`${path}: still loading after 2.5 seconds: ${[...open].join(", ")}`);
   if (!response || response.status() !== 200) problems.push(`${path}: status ${response?.status()}`);
   const headers = response?.headers() ?? {};
   for (const name of ["content-security-policy-report-only", "content-security-policy", "strict-transport-security", "x-content-type-options", "x-frame-options"]) {

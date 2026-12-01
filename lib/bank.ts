@@ -816,7 +816,8 @@ export function parseInvoices(text: string): { ok: InvoiceRow[] } | { error: str
 }
 
 export function payFileCsv(rows: { id: string; account: string; accountName: string; amount: number; purpose: string }[]): string {
-  const escape = (value: string) => `"${value.replace(/"/g, '""')}"`;
+  // A name or narration that starts with = + - @ would run as a formula when the file is opened in a spreadsheet. A leading apostrophe makes it plain text.
+  const escape = (value: string) => `"${(/^[=+\-@\t\r]/.test(value) ? `'${value}` : value).replace(/"/g, '""')}"`;
   const lines = ["reference,account_number,account_name,amount_naira,narration"];
   for (const row of rows) {
     lines.push([row.id, row.account, escape(row.accountName), String(row.amount), escape(row.purpose)].join(","));

@@ -11,6 +11,6 @@ What is true of the code today, each with where to check it. Nothing here is a c
 - **Audit:** chained, append-only; explanations, evidence custody and holds cannot be edited or deleted.
 - **Secrets:** account numbers can be sealed with AES-256-GCM per company; not yet switched on in production.
 - **Headers:** HSTS, nosniff, frame deny, restrictive permissions policy, CSP (`next.config.ts`). CSP permits inline scripts.
-- **Tests:** database tests run in CI on every change (39 files); 341 unit tests, 340 passing in CI at the last merge.
+- **Tests:** database tests run in CI on every change (40 files, one a helper); 341 unit tests, 340 passing in CI at the last merge.
 
 Not verified: external penetration test, dependency scan, edge rate limiting, load behaviour, real-phone offline and recovery behaviour, real bank integration, production backup restore.

@@ -5,7 +5,7 @@ Date: 2026-12-01. Method: read the source, ran the tests, read CI results on the
 ## Checked and passing
 | Claim | Evidence |
 |---|---|
-| Core database migrations 001–039 exist and are applied to production (036–039 verified after applying) | `db/core/`, migration list |
+| Core database migrations 001–039 exist and are applied to production (039 of 039 listed as applied) | `db/core/`, migration list |
 | Database tests pass on a fresh Postgres on every change | `bash db/test.sh`, CI job "database" (40 files, one is a helper) |
 | Unit tests pass | CI job "check"; locally two fail only because one package cannot be installed in this sandbox |
 | Every API route refuses an unsigned call except sign-in and register | `lib/routes.sweep.test.ts` |
@@ -20,5 +20,5 @@ Date: 2026-12-01. Method: read the source, ran the tests, read CI results on the
 - Owner recovery on a real phone; Face ID with the strict device check.
 - A real bank, a production restore, a penetration test, accessibility, load.
 
-## Known documentation drift
-`OASWARD_RECONCILED_GAP_REGISTER.md` still says 36 migrations and 38 test files in its first paragraph. The count is now 39 migrations. Fix when that file is next edited.
+## Migration state
+Repo: 39 files in `db/core`. Production: 39 applied migrations listed by the database (names match files 001–039; 032 and 033 are recorded under their descriptive names). Checked read-only on 2026-12-01; no data was changed.

@@ -1,4 +1,4 @@
-import { listDocuments, openDocument, reviewDocument, uploadDocument, verifyAccount } from "@/lib/evidence.server";
+import { listDocuments, openDocument, rescanDocument, reviewDocument, uploadDocument, verifyAccount } from "@/lib/evidence.server";
 import { seatCore } from "@/lib/seatcore.server";
 import { serial } from "@/lib/store";
 
@@ -33,14 +33,19 @@ export const POST = serial(async (request: Request) => {
   if (file.size > 2_500_000) return Response.json({ error: "The file is too big. Keep it under 2.5 MB (take the photo at a lower quality)." }, { status: 413 });
   const result = await uploadDocument(company, key, me, { type: form.get("type"), subjectType: form.get("subjectType"), subjectRef: form.get("subjectRef"), name: file.name, mime: file.type, bytes: Buffer.from(await file.arrayBuffer()) });
   if ("error" in result) return Response.json({ error: result.error }, { status: 400 });
-  return Response.json({ ok: true, id: result.id });
+  return Response.json({ ok: true, id: result.id, scan: result.scan });
 });
 
 export const PUT = serial(async (request: Request) => {
   const found = await seatCore(request);
   if ("response" in found) return found.response;
-  const { company, me } = found.ctx;
+  const { company, key, me } = found.ctx;
   const body = (await request.json().catch(() => null)) as { action?: unknown; id?: unknown; decision?: unknown; note?: unknown; account?: unknown } | null;
+  if (body?.action === "rescan") {
+    const again = await rescanDocument(company, key, me, String(body.id ?? ""));
+    if ("error" in again) return Response.json({ error: again.error }, { status: 400 });
+    return Response.json({ ok: true, scan: again.scan });
+  }
   const result = body?.action === "verifyAccount" ? await verifyAccount(company, me, String(body.account ?? "")) : await reviewDocument(company, me, String(body?.id ?? ""), body?.decision, body?.note);
   if ("error" in result) return Response.json({ error: result.error }, { status: 400 });
   return Response.json({ ok: true });

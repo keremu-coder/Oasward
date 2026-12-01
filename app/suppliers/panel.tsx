@@ -1,7 +1,8 @@
 "use client";
+import ScanNote from "../scan-note";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-type Doc = { id: string; state: string; by: string; mine: boolean };
+type Doc = { id: string; state: string; scan?: string; by: string; mine: boolean };
 type Account = { id: string; bank: string; last4: string; name: string; status: string; mine: boolean; docs: Doc[] };
 type Supplier = { id: string; name: string; registration: string | null; status: string; proposedBy: string; mine: boolean; accounts: Account[]; myDeclaration: string | null };
 
@@ -137,6 +138,7 @@ export default function Panel() {
                   {a.docs.map((d) => (
                     <div key={d.id}>
                       Bank proof from {d.mine ? "you" : d.by}: {DOC[d.state] ?? d.state}
+                    <ScanNote scan={d.scan} />
                       {can.includes("evidence.verify") ? <> <a href={`/api/core/evidence?file=${d.id}`} target="_blank" rel="noreferrer">open</a></> : null}
                       {can.includes("evidence.accept") && !d.mine && (d.state === "SUBMITTED" || d.state === "VALIDATED" || d.state === "INDEPENDENTLY_VERIFIED") ? (
                         <span>

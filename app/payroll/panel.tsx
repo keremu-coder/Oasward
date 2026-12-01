@@ -1,7 +1,8 @@
 "use client";
+import ScanNote from "../scan-note";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-type Doc = { id: string; state: string; by: string; mine: boolean };
+type Doc = { id: string; state: string; scan?: string; by: string; mine: boolean };
 type Worker = { id: string; name: string; title: string; payMinor: number; bank: string; last4: string; state: string; proposer: string; mineProposed: boolean; verifiedAt: string | null; pendingChange: { id: string; to: number; reason: string; mine: boolean } | null; docs: Doc[] };
 type Run = { id: string; month: string; totalMinor: number; lines: number; leftOut: number; previousMinor: number | null; state: string; by: string; mine: boolean; reason: string | null };
 type Flag = { kind: string; name: string; detail: string };
@@ -153,6 +154,7 @@ export default function Panel() {
                 {w.docs.map((x) => (
                   <div key={x.id}>
                     Photo or sheet from {x.mine ? "you" : x.by}: {DOC[x.state] ?? x.state}
+                    <ScanNote scan={x.scan} />
                     {can.includes("evidence.verify") ? <> <a href={`/api/core/evidence?file=${x.id}`} target="_blank" rel="noreferrer">open</a></> : null}
                     {can.includes("evidence.accept") && !x.mine && ["SUBMITTED", "VALIDATED", "INDEPENDENTLY_VERIFIED"].includes(x.state) ? (
                       <button style={button} type="button" disabled={sending} onClick={() => void run(() => put({ id: x.id, decision: "accept" }), "Accepted.")}>Check and accept this</button>

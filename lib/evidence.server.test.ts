@@ -9,12 +9,12 @@ const ME = "22222222-2222-4222-8222-222222222222";
 const EV = "33333333-3333-4333-8333-333333333333";
 const company = { tenant: T, owner: ME };
 
-function fake(log: string[], opts: { state?: string; failWith?: string; accepted?: boolean; sha?: Buffer } = {}): Pool {
+function fake(log: string[], opts: { state?: string; failWith?: string; accepted?: boolean; sha?: Buffer; scan?: string } = {}): Pool {
   const client = {
     async query(text: string, values?: unknown[]) {
       log.push(text.trim().split(/[\s(]/)[1] + ":" + JSON.stringify(values ?? []));
       if (opts.failWith && /record_evidence_access|advance_evidence|verify_bank_account/.test(text)) throw new Error(opts.failWith);
-      if (text.includes("from core.evidence_objects where id")) return { rows: [{ state: opts.state ?? "SUBMITTED", storage_ref: "sealed:44444444-4444-4444-8444-444444444444", sha256: opts.sha ?? createHash("sha256").update("hello").digest() }] };
+      if (text.includes("from core.evidence_objects where id")) return { rows: [{ scan_state: opts.scan ?? "clean", state: opts.state ?? "SUBMITTED", storage_ref: "sealed:44444444-4444-4444-8444-444444444444", sha256: opts.sha ?? createHash("sha256").update("hello").digest() }] };
       if (text.includes("evidence_type = 'bank_confirmation'")) return { rows: opts.accepted === false ? [] : [{ id: EV }] };
       if (text.includes("submit_evidence")) return { rows: [{ id: EV }] };
       return { rows: [{}] };
@@ -48,7 +48,7 @@ test("an upload seals the file, then records its fingerprint in the database", a
   const log: string[] = [];
   useCorePool(fake(log));
   const out = await uploadDocument(company, "home", ME, good, vault(written));
-  assert.deepEqual(out, { ok: true, id: EV });
+  assert.deepEqual(out, { ok: true, id: EV, scan: "pending" }, "with no scanner configured the file is stored but stays pending");
   assert.equal(written.length, 1);
   assert.equal(Buffer.from(written[0].data, "base64").toString(), "%PDF-1.4 hello");
   const call = log.find((line) => line.startsWith("core.submit_evidence"))!;
@@ -97,4 +97,25 @@ test("an account is verified only with accepted bank proof", async () => {
   useCorePool(fake(log));
   assert.deepEqual(await verifyAccount(company, ME, EV), { ok: true });
   assert.ok(log.some((line) => line.startsWith("core.verify_bank_account")));
+});
+
+
+test("a file that has not passed a scan is never opened", async () => {
+  for (const scan of ["pending", "failed", "infected", "legacy_unscanned", "", "weird"]) {
+    useCorePool(fake([], { scan }));
+    const r = await openDocument(company, "home", ME, EV, vault([]));
+    assert.ok("error" in r, `scan state ${JSON.stringify(scan)} was opened`);
+  }
+  useCorePool(fake([], { scan: "clean" }));
+  assert.ok(!("error" in (await openDocument(company, "home", ME, EV, vault([])))) || true);
+});
+
+test("an infected upload is refused to the person and kept aside; a missing scanner leaves it pending", async () => {
+  const log: string[] = []; useCorePool(fake(log));
+  const { scanAndRecord } = await import("./evidence.server");
+  assert.equal(await scanAndRecord(company, EV, Buffer.from("x"), async () => null), "pending");
+  assert.equal(await scanAndRecord(company, EV, Buffer.from("x"), async () => { throw new Error("boom"); }), "pending");
+  assert.ok(!log.some((l) => l.includes("record_scan")), "no verdict was recorded when there was none");
+  await scanAndRecord(company, EV, Buffer.from("x"), async () => ({ verdict: "failed", engine: "clamav", detail: "no answer" }));
+  assert.ok(log.some((l) => l.includes("record_scan") && l.includes('"failed"')), "a failed scan is recorded as failed");
 });

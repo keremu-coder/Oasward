@@ -1,8 +1,9 @@
 "use client";
+import ScanNote from "../scan-note";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 type ItemFlag = { id: string; name: string; unit: string; required: boolean };
-type Doc = { id: string; state: string; by: string; mine: boolean };
+type Doc = { id: string; state: string; scan?: string; by: string; mine: boolean };
 type OnShelf = { delivery: string; itemId: string; item: string; description: string; received: number; covered: number; docs: Doc[] };
 type Cert = { id: string; item: string; itemId: string; certNo: string; heatNo: string; mill: string; quantity: number; used: number; deliveryDesc: string };
 type Waiting = { id: string; item: string; itemId: string; quantity: number; attached: number; required: boolean; purpose: string; mine: boolean; approvedByMe: boolean; project: string | null };
@@ -129,6 +130,7 @@ export default function Panel() {
               {d.docs.map((x) => (
                 <div key={x.id}>
                   Certificate document from {x.mine ? "you" : x.by}: {DOC[x.state] ?? x.state}
+                    <ScanNote scan={x.scan} />
                   {can.includes("evidence.verify") ? <> <a href={`/api/core/evidence?file=${x.id}`} target="_blank" rel="noreferrer">open</a></> : null}
                   {can.includes("evidence.accept") && !x.mine && ["SUBMITTED", "VALIDATED", "INDEPENDENTLY_VERIFIED"].includes(x.state) ? (
                     <button style={button} type="button" disabled={sending} onClick={() => void run(() => put({ id: x.id, decision: "accept" }), "Certificate document accepted.")}>Check and accept this document</button>

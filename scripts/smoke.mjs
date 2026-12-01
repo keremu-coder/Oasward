@@ -30,9 +30,10 @@ for (const path of pages) {
   if (open.size) console.log(`${path}: still loading after 2.5 seconds: ${[...open].join(", ")}`);
   if (!response || response.status() !== 200) problems.push(`${path}: status ${response?.status()}`);
   const headers = response?.headers() ?? {};
-  for (const name of ["content-security-policy-report-only", "content-security-policy", "strict-transport-security", "x-content-type-options", "x-frame-options"]) {
+  for (const name of ["content-security-policy", "strict-transport-security", "x-content-type-options", "x-frame-options"]) {
     if (!headers[name]) problems.push(`${path}: missing header ${name}`);
   }
+  if (/unsafe-inline/.test((headers["content-security-policy"] ?? "").split(";").find((d) => d.trim().startsWith("script-src")) ?? "")) problems.push(`${path}: script policy allows inline scripts`);
   const words = (await page.locator("body").innerText()).trim().length;
   if (words < 20) problems.push(`${path}: page is empty`);
   // Known and harmless: a bundled library tests whether generator functions can be built with Function(...) inside try/catch.

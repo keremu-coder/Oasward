@@ -7,7 +7,7 @@ Plainly, as of 2026-12-01.
 3. **Collusion is only partly detected.** Shared accounts, split purchases and repeated amounts are seen. A relationship map across people, suppliers, approvals and overrides does not exist.
 4. **Evidence:** a file hash proves a file did not change after upload, not that it is true. No malware scan, no reused-photo check, no trusted timestamp.
 5. **The split-purchase rule uses a fixed NGN 1,000,000 limit**, not the company's own policy.
-6. **Inline scripts are allowed by the content security policy.**
+6. **Inline styles are still allowed by the content security policy** (scripts are not).
 7. **No edge rate limit confirmed and no dependency scan confirmed.**
 8. **Account numbers are not yet sealed in production.**
 9. **Device check is relaxed in production.**

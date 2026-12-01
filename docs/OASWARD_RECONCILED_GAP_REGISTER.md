@@ -26,7 +26,7 @@ Checked against source on 2026-11-30. Old documents (`EXISTING_IMPLEMENTATION_AU
 | G12 | No performance or load test at enterprise volume | P2 | Not done | Me |
 | G13 | Accessibility not tested | P2 | Not done | Me |
 | G14 | Money in legacy ledger is whole naira in JS numbers; core uses minor units | P2 | Core fine | Me |
-| G16 | CSP allows inline scripts. A safe fix needs a per-request nonce, which makes pages render per request, and it cannot be verified without a browser run against a preview. Plan: ship the nonce policy as Report-Only first, check a preview, then enforce | P1 | Open, not attempted blind | Me, with a preview check |
+| G16 | CSP allowed inline scripts | P1 | Closed: per-request nonce policy, report-only first, then enforced. Style attributes still allow inline styles. Public pages checked in a real browser in CI; signed-in screens checked by hand on one phone | Me |
 | G17 | No edge rate limit; no dependency scan | P0/P1 | Blocked: Vercel firewall change refused; registry unreachable. Steps in founder register | You |
 | G15 | AI assistant not implemented, so no AI defenses needed yet; prompt-injection design must precede any AI feature | P2 | By design | Me |
 

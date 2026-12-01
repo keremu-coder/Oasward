@@ -1801,7 +1801,7 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
                 ["record", "Record"],
               ] as const)
         ).map(([id, label]) => (
-          <button key={id} type="button" aria-current={view === id ? "page" : undefined} onClick={() => setView(id)}>
+          <button key={id} type="button" aria-current={view === id ? "page" : undefined} onClick={() => { setNotice(null); setView(id); }}>
             {label}
           </button>
         ))}
@@ -2645,30 +2645,33 @@ export function OfferView({
             </option>
           ))}
         </select>
-        <input
-          className="counter"
-          type="number"
-          min={1}
-          max={99}
-          value={sites}
-          onChange={(event) => onSites(Number(event.target.value))}
-          aria-label="Sites"
-        />
-        <input
-          className="counter"
-          type="number"
-          min={1}
-          max={99}
-          value={companies}
-          onChange={(event) => onCompanies(Number(event.target.value))}
-          aria-label="Companies in the group"
-        />
+        <label className="field-label">
+          Sites
+          <input
+            className="counter"
+            type="number"
+            min={1}
+            max={99}
+            value={sites}
+            onChange={(event) => onSites(Number(event.target.value))}
+          />
+        </label>
+        <label className="field-label">
+          Companies in the group
+          <input
+            className="counter"
+            type="number"
+            min={1}
+            max={99}
+            value={companies}
+            onChange={(event) => onCompanies(Number(event.target.value))}
+          />
+        </label>
       </div>
-      <p className="muted">Sites. Companies in the group.</p>
       <div className="section-title">
         <h3>What moves the fee</h3>
       </div>
-      <ol className="audit">
+      <ol className="audit audit-plain">
         {MOVES.map((item) => (
           <li key={item}>
             <span>{item}</span>

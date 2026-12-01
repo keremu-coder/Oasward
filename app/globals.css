@@ -1026,3 +1026,6 @@ button.scan span, article.scan span { overflow: visible; text-overflow: clip; ov
 button.quiet-link { background: transparent; border: 0; color: var(--accent); font: inherit; font-weight: 650; min-height: 44px; justify-self: start; width: auto; }
 
 .demo-banner { margin: 0; padding: 8px 16px; text-align: center; font-size: 13px; font-weight: 650; color: #1a1300; background: #e0b84c; position: sticky; top: 0; z-index: 60; }
+
+.audit-plain li { display: block; }
+.field-label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }

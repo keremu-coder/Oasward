@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ceoAlerts } from "./centre";
-import { coverMap, makeExit, makePass, orderFlag, outsideLines, parseInvoices, parseOrders, parseStatement, payFilePain, reflect, sealText } from "./bank";
+import { coverMap, makeExit, makePass, orderFlag, outsideLines, parseInvoices, parseOrders, parseStatement, payFileCsv, payFilePain, reflect, sealText } from "./bank";
 import { authorChange, bindCompany, initialLedger, liveFlags, releaseBlock, todayStamp, useCompanyBooks, watchGap, type Ledger, type Payment, type Vendor } from "./ledger";
 
 const vendor: Vendor = {
@@ -452,3 +452,14 @@ test("the bank app and a standing order cannot walk around the book", { skip: Nu
   assert.ok("error" in made);
 });
 
+
+test("pay file: a supplier name that looks like a formula is written as plain text", () => {
+  const csv = payFileCsv([
+    { id: "R1", account: "0123456789", accountName: '=HYPERLINK("http://x","go")', amount: 100, purpose: "+cmd|' /C calc'!A0" },
+    { id: "R2", account: "0123456789", accountName: "Ada Ltd", amount: 200, purpose: "Diesel" },
+  ]);
+  const lines = csv.split("\n");
+  assert.ok(lines[1].includes(`"'=HYPERLINK(`));
+  assert.ok(lines[1].includes(`"'+cmd`));
+  assert.ok(lines[2].includes('"Ada Ltd"') && lines[2].includes('"Diesel"'));
+});

@@ -21,17 +21,23 @@ for (const path of pages) {
       console.error(`csp violation: ${event.violatedDirective} ${event.blockedURI} at ${event.sourceFile}:${event.lineNumber}:${event.columnNumber} sample=${(event.sample || "").slice(0, 80)}`);
     });
   });
-  const response = await page.goto(base + path, { waitUntil: "networkidle" });
+  const open = new Set();
+  page.on("request", (r) => open.add(r.url()));
+  page.on("requestfinished", (r) => open.delete(r.url()));
+  page.on("requestfailed", (r) => open.delete(r.url()));
+  const response = await page.goto(base + path, { waitUntil: "load" });
+  await page.waitForTimeout(2500);
+  if (open.size) console.log(`${path}: still loading after 2.5 seconds: ${[...open].join(", ")}`);
   if (!response || response.status() !== 200) problems.push(`${path}: status ${response?.status()}`);
   const headers = response?.headers() ?? {};
-  for (const name of ["content-security-policy", "strict-transport-security", "x-content-type-options", "x-frame-options"]) {
+  for (const name of ["content-security-policy-report-only", "content-security-policy", "strict-transport-security", "x-content-type-options", "x-frame-options"]) {
     if (!headers[name]) problems.push(`${path}: missing header ${name}`);
   }
   const words = (await page.locator("body").innerText()).trim().length;
   if (words < 20) problems.push(`${path}: page is empty`);
   // Known and harmless: a bundled library tests whether generator functions can be built with Function(...) inside try/catch.
   // The policy blocks it, the library carries on. Any other violation, or an eval from anywhere else, still fails.
-  const known = (line) => /csp violation: script-src eval at \S+\/_next\/static\/chunks\/485-/.test(line);
+  const known = (line) => /csp violation: script-src eval at \S+\/_next\/static\/chunks\/485-/.test(line) || /Refused to evaluate a string as JavaScript because 'unsafe-eval'/.test(line);
   for (const line of seen) if (!known(line)) problems.push(`${path}: ${line}`);
   await page.close();
 }

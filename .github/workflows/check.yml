@@ -46,14 +46,7 @@ jobs:
           nohup npm start > server.log 2>&1 &
           for i in $(seq 1 30); do curl -sf http://localhost:3000/privacy > /dev/null && break; sleep 2; done
       - name: Where the eval comes from (diagnostic)
-        run: |
-          for f in .next/static/chunks/*.js; do python3 - "$f" <<'PY'
-import sys,re
-t=open(sys.argv[1],errors='ignore').read()
-for m in re.finditer(r'eval\(|new Function\(|Function\("',t):
-    print(sys.argv[1], m.start(), repr(t[max(0,m.start()-160):m.start()+120]))
-PY
-          done | head -20
+        run: python3 scripts/where-eval.py
       - name: Browser smoke test
         run: node scripts/smoke.mjs
       - name: Server log on failure

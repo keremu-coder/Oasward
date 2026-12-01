@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 
 type Limit = { limitMinor: number; pendingMinor: number | null; pendingFrom: string | null; currency: string; history: { kind: string; oldMinor: number; newMinor: number; effectiveAt: string; reason: string; changedAt: string }[] };
 const money = (minor: number, currency: string) => `${currency} ${Math.round(minor / 100).toLocaleString("en-NG")}`;
@@ -21,7 +21,7 @@ export default function Panel() {
     } catch { setNotice("The signal is slow. Try again."); }
   }, []);
   useEffect(() => { void load(); }, [load]);
-  async function save(event: React.FormEvent) {
+  async function save(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
     setBusy(true);

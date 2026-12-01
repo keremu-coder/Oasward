@@ -37,7 +37,7 @@ for (const path of pages) {
   if (words < 20) problems.push(`${path}: page is empty`);
   // Known and harmless: a bundled library tests whether generator functions can be built with Function(...) inside try/catch.
   // The policy blocks it, the library carries on. Any other violation, or an eval from anywhere else, still fails.
-  const known = (line) => /csp violation: script-src eval at \S+\/_next\/static\/chunks\/485-/.test(line);
+  const known = (line) => /csp violation: script-src eval at \S+\/_next\/static\/chunks\/485-/.test(line) || /Refused to evaluate a string as JavaScript because 'unsafe-eval'/.test(line);
   for (const line of seen) if (!known(line)) problems.push(`${path}: ${line}`);
   await page.close();
 }

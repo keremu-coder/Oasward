@@ -655,7 +655,7 @@ async function savePacked(id: string, patch: Partial<Packed>): Promise<void> {
 export async function addCompany(name: string): Promise<{ ok: true } | { error: string }> {
   const cleanName = name.trim().slice(0, 80);
   if (cleanName.length < 2) return { error: "Write the company's name." };
-  if (cleanName === "Bonny Reach Energy") return { error: "That is the practice name. Write the real company." };
+  if (cleanName === "Bonny Reach Energy") return { error: "That name belongs to the demonstration company. Write the real company." };
   const id = `co-${randomBytes(4).toString("hex")}`;
   const file = bookPath(id);
   if (!file) return { error: "That company was not added." };
@@ -1892,7 +1892,7 @@ export function makeInvite(
     const ceoName = cleanPersonName(input.ceoName);
     const contact = normalContact(input.contact);
     if (company.length < 2) return { error: "Write the company's name." };
-    if (company === "Bonny Reach Energy") return { error: "That is the practice name. Write the real company." };
+    if (company === "Bonny Reach Energy") return { error: "That name belongs to the demonstration company. Write the real company." };
     if (ceoName.length < 2) return { error: "Write the chief executive's name." };
     if (!contact) return { error: "Write the chief executive's own email or phone number." };
     const book = await readRegistry();

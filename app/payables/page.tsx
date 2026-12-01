@@ -8,7 +8,7 @@ export default function Payables() {
     <main style={{ maxWidth: 520, margin: "40px auto", padding: "0 16px", lineHeight: 1.5 }}>
       <h1 style={{ fontSize: 22 }}>Invoices and payments</h1>
       <p>
-        An invoice is paid only if it matches the order and the goods that really arrived. Every step after that is a different person, and nothing here moves money: the bank reference and the bank confirmation are typed from the bank.
+        An invoice is paid only if it matches the order and the goods that really arrived. Every step after that is a different person.
       </p>
       <Panel />
     </main>

@@ -18,7 +18,7 @@ for (const path of pages) {
   });
   await page.addInitScript(() => {
     document.addEventListener("securitypolicyviolation", (event) => {
-      console.error(`csp violation: ${event.violatedDirective} ${event.blockedURI}`);
+      console.error(`csp violation: ${event.violatedDirective} ${event.blockedURI} at ${event.sourceFile}:${event.lineNumber}:${event.columnNumber} sample=${(event.sample || "").slice(0, 80)}`);
     });
   });
   const response = await page.goto(base + path, { waitUntil: "networkidle" });

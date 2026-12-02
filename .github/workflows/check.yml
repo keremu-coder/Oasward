@@ -45,6 +45,9 @@ jobs:
         run: |
           nohup npm start > server.log 2>&1 &
           for i in $(seq 1 30); do curl -sf http://localhost:3000/privacy > /dev/null && break; sleep 2; done
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout /tmp/front.key -out /tmp/front.crt -days 1 -subj "/CN=localhost" 2>/dev/null
+          TLS_KEY=/tmp/front.key TLS_CERT=/tmp/front.crt nohup node scripts/tls-front.mjs > front.log 2>&1 &
+          for i in $(seq 1 15); do curl -skf https://localhost:3443/privacy > /dev/null && break; sleep 1; done
       - name: Browser smoke test
         run: node scripts/smoke.mjs
       - name: Server log on failure
@@ -75,6 +78,7 @@ jobs:
       OASWARD_CORE_URL: postgres://oasward_app:screens-app@localhost:5432/oasward_screens
       OASWARD_CORE_AUTH_URL: postgres://oasward_auth:screens-auth@localhost:5432/oasward_screens
       SCREENS_SEED: /tmp/screens-seed.json
+      MAVREN_ORIGIN: https://localhost:3443
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -97,6 +101,8 @@ jobs:
           nohup npm start > server.log 2>&1 &
           for i in $(seq 1 30); do curl -sf http://localhost:3000/privacy > /dev/null && break; sleep 2; done
       - name: Signed-in screen test and accessibility scan
+        env:
+          SMOKE_URL: https://localhost:3443
         run: node scripts/screens.mjs
       - name: Small load check
         run: node scripts/load.mjs

@@ -5,7 +5,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { chromium } from "playwright";
 import AxeBuilder from "@axe-core/playwright";
 
-const base = process.env.SMOKE_URL ?? "http://localhost:3000";
+const base = process.env.SMOKE_URL ?? "https://localhost:3443";
 const seeds = JSON.parse(readFileSync(process.env.SCREENS_SEED ?? "/tmp/screens-seed.json", "utf8"));
 const problems = [];
 const a11y = [];
@@ -13,7 +13,7 @@ const day = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10
 const browser = await chromium.launch();
 
 async function seat(who) {
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, ignoreHTTPSErrors: true });
   await context.addCookies([{ name: "mavren-seat", value: seeds[who], url: base }]);
   return context;
 }

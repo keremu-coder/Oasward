@@ -4,7 +4,7 @@ import { writeFileSync } from "node:fs";
 import { addSeat, giveCode, issueSeat, signIn } from "../lib/door.server";
 
 const ownerCookie = await issueSeat("owner");
-const asOwner = () => new Request("http://localhost:3000/x", { headers: { cookie: `mavren-seat=${ownerCookie}` } });
+const asOwner = () => new Request("https://localhost:3443/x", { headers: { cookie: `mavren-seat=${ownerCookie}` } });
 const out: Record<string, string> = { owner: ownerCookie };
 for (const [key, name, role] of [["site", "Screen Test Site", "site"], ["finance", "Screen Test Finance", "finance"]] as const) {
   const added = await addSeat(asOwner(), name, role);

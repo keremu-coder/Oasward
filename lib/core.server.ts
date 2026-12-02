@@ -29,10 +29,20 @@ export function useCorePool(next: Pool | null, login: Login = "app"): void {
   else delete pools[login];
 }
 
-/** With OASWARD_CORE_CA (the provider's PEM certificate) the server certificate is verified. Without it the link is encrypted but the server is not verified. */
-function sslFor() {
-  const ca = process.env.OASWARD_CORE_CA;
-  return ca ? { ca: ca.replace(/\\n/g, "\n"), rejectUnauthorized: true } : { rejectUnauthorized: false };
+/**
+ * How the link to a non-local database is secured. Exported for tests.
+ * - With OASWARD_CORE_CA (the provider's PEM certificate) the server certificate is verified.
+ * - In production without it, the connection is refused: an encrypted link to an unverified server can be read by whoever sits in the middle.
+ * - Outside production without it, the link is encrypted but not verified (previews, development).
+ * - OASWARD_CORE_ALLOW_UNVERIFIED=yes is a deliberate, named exception for production. It is never the default and should be a temporary, recorded decision.
+ */
+export function sslFor(env: Record<string, string | undefined> = process.env) {
+  const ca = env.OASWARD_CORE_CA;
+  if (ca) return { ca: ca.replace(/\\n/g, "\n"), rejectUnauthorized: true };
+  if (env.NODE_ENV === "production" && env.OASWARD_CORE_ALLOW_UNVERIFIED !== "yes") {
+    throw new Error("OASWARD_CORE_CA is not set. In production the database certificate must be verified, so the connection was refused. Set the provider's CA certificate.");
+  }
+  return { rejectUnauthorized: false };
 }
 
 async function database(login: Login): Promise<Pool> {

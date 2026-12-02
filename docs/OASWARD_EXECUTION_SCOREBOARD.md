@@ -19,6 +19,8 @@
 | Evidence malware-scan quarantine | Done, no real engine | #131 | Tested with a stand-in service. No real engine has run |
 | Signed-in purchase journey test in CI | Done (server-level) | #132 | 10 tests, real routes, real cookies, real Postgres. Not a browser click-through; no Face ID |
 | Fix: document review failed in production | Done | #132 | Found by the journey; production code follows main |
+| Mismatch resolution record (owner writes what was found; payment stays a mismatch) | Done, screen not click-tested | this PR | Migration 043 applied to production, additive |
+| Owner export of company records | Done | this PR | JSON, no account numbers; tested in the journey |
 | Pilot kit | Done (written) | this PR | Never used with a customer |
 | Re-verification of scorecard claims | Done | this PR | `OASWARD_SCORECARD_REVERIFICATION.md` |
 
@@ -39,6 +41,5 @@
 | Area | Status | Note |
 |---|---|---|
 | Signed-in browser click-through | Open | Server-level journey exists; screens are not clicked |
-| Mismatch recovery step for payment confirmation | Open | Found by journey |
-| Self-service export and company closure | Open | |
+| Company closure | Open | Needs your retention decision |
 | Accessibility, load | Open | |

@@ -75,7 +75,7 @@ Read `OASWARD_KNOWN_LIMITATIONS.md` to the customer. In particular:
 - No bank is connected. A confirmation is typed from the statement by a person, so it is only as good as that person's check.
 - The malware scanner needs a real engine (ClamAV or a vendor service) that the founder chooses and runs. Until then real uploads wait as "pending". The stand-in scanner used in tests is not an engine.
 - The classification labels (for example "Needs review") are the builder's judgement, not a measured accuracy.
-- A bank confirmation whose amount or account differs ends in a mismatch with no recovery step inside the app yet. Handle it as an incident (section 8).
+- A bank confirmation whose amount or account differs stays a mismatch and is never counted as paid. The owner can record what was found, but settling it with the bank is by hand (section 8).
 - No independent penetration test, no load test and no accessibility audit has been done.
 - The browser journey is tested at the server level. The screens have a small smoke test only.
 - Face ID and fingerprint steps were not exercised by the automated journey.
@@ -89,7 +89,7 @@ Read `OASWARD_KNOWN_LIMITATIONS.md` to the customer. In particular:
 5. Owner recovery key made and kept offline.
 6. A scan engine configured, or the customer told that uploads will wait.
 7. Approval limit set (default is the built-in limit; raises take 24 hours to apply).
-8. Export test: no self-service export exists yet, so ask the founder to produce the customer's records and audit trail by hand once on day one. This proves exit works before it is needed.
+8. Export test: the owner downloads the company's records (the export route) once on day one, and the founder checks that the file opens and holds the pilot's purchases. This proves exit works before it is needed.
 9. Founder has the incident contacts (section 8) in hand.
 
 ## 7. Success criteria (agree numbers with the customer before day one)
@@ -127,7 +127,7 @@ Every incident gets a dated written note: what happened, what was checked, what 
 
 ## 9. Onboarding and exit
 
-Onboarding: `OASWARD_CUSTOMER_ONBOARDING.md`. Exit: `OASWARD_CUSTOMER_OFFBOARDING.md`. At exit the founder prepares the customer's records and audit trail by hand (there is no export tool or company-closure function yet), seats are retired, and the offboarding steps are followed. The customer decides to continue, change or stop, in writing.
+Onboarding: `OASWARD_CUSTOMER_ONBOARDING.md`. Exit: `OASWARD_CUSTOMER_OFFBOARDING.md`. At exit the owner downloads the company's records (export route) and the founder retires the seats (there is no company-closure function yet), seats are retired, and the offboarding steps are followed. The customer decides to continue, change or stop, in writing.
 
 ## 10. Repeating the kit
 

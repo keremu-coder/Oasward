@@ -49,6 +49,7 @@ export async function boot() {
     policy: await import("../app/api/core/policy/route"),
     me: await import("../app/api/core/me/route"),
     holds: await import("../app/api/core/holds/route"),
+    export: await import("../app/api/core/export/route"),
   };
   const ownerCookie = await door.issueSeat("owner");
   const asOwner = (url = "/x") => new Request(ORIGIN + url, { headers: { cookie: `mavren-seat=${ownerCookie}` } });

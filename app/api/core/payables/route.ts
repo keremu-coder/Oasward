@@ -1,4 +1,4 @@
-import { approvePayment, confirmFromRail, confirmPayment, sendThroughRail, instructPayment, matchInvoice, overview, reconcilePayment, recordBankReference, rejectPayment, requestPayment, submitInvoice } from "@/lib/payables.server";
+import { approvePayment, confirmFromRail, confirmPayment, sendThroughRail, instructPayment, matchInvoice, overview, reconcilePayment, recordBankReference, resolveMismatch, rejectPayment, requestPayment, submitInvoice } from "@/lib/payables.server";
 import { whoAmI } from "@/lib/people.server";
 import { seatCore } from "@/lib/seatcore.server";
 import { serial } from "@/lib/store";
@@ -54,6 +54,7 @@ export const POST = serial(async (request: Request) => {
       : body.action === "instruct" ? await instructPayment(company, me, body.payment)
       : body.action === "confirm" ? await confirmPayment(company, me, body.payment, { naira: body.naira, accountNo: body.accountNo })
       : body.action === "reconcile" ? await reconcilePayment(company, me, body.payment)
+      : body.action === "resolve" ? await resolveMismatch(company, me, body.payment, { outcome: body.outcome, note: body.note })
       : { error: "Choose what to do." };
   }
   if ("error" in result) return Response.json({ error: result.error }, { status: 400 });

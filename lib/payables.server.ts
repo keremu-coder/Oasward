@@ -42,7 +42,7 @@ export const sayWhy = (error: unknown) => WORDS[plainCause(error)] ?? "That did 
 export type OrderOption = { id: string; description: string; supplier: string; amountMinor: number; received: number | null };
 export type InvoiceRow = {
   id: string; invoiceNo: string; description: string; supplier: string; quantity: number; amountMinor: number; state: string; reasons: string[]; byMe: boolean;
-  payment: null | { id: string; state: string; reasons: string[]; amountMinor: number; reference: string | null; requestedByMe: boolean; approvedByMe: boolean; instructedByMe: boolean };
+  payment: null | { id: string; state: string; reasons: string[]; amountMinor: number; reference: string | null; requestedByMe: boolean; approvedByMe: boolean; instructedByMe: boolean; resolution: string | null };
 };
 
 export async function railOf(company: Owner): Promise<{ mode: RailMode; label: string }> {
@@ -59,7 +59,8 @@ export async function overview(company: Owner, me: string): Promise<{ orders: Or
          join core.suppliers s on s.id = p.supplier_id where p.state in ('APPROVED', 'RECEIVED') and exists (select 1 from core.inventory_movements m where m.order_id = p.id) order by p.created_at desc`, []);
     const i = await db.query(
       `select i.id, i.invoice_no, i.quantity, i.amount_minor, i.state, i.submitted_by, rq.description, s.name, m.reasons,
-              y.id as pay_id, y.state as pay_state, y.hold_reasons, y.amount_minor as pay_amount, y.bank_reference, y.requested_by, y.approved_by, y.instructed_by
+              y.id as pay_id, y.state as pay_state, y.hold_reasons, y.amount_minor as pay_amount, y.bank_reference, y.requested_by, y.approved_by, y.instructed_by,
+              (select q.outcome from core.payment_mismatch_resolutions q where q.payment_id = y.id) as pay_resolution
          from core.invoices i join core.purchase_orders p on p.id = i.order_id join core.requisitions rq on rq.id = p.requisition_id join core.suppliers s on s.id = i.supplier_id
          left join core.invoice_matches m on m.invoice_id = i.id left join core.payments y on y.invoice_id = i.id order by i.created_at desc`, []);
     return {
@@ -70,7 +71,7 @@ export async function overview(company: Owner, me: string): Promise<{ orders: Or
         reasons: Array.isArray(x.reasons) ? x.reasons.map(String) : [], byMe: String(x.submitted_by) === me,
         payment: x.pay_id ? {
           id: String(x.pay_id), state: String(x.pay_state), reasons: Array.isArray(x.hold_reasons) ? x.hold_reasons.map(String) : [], amountMinor: Number(x.pay_amount),
-          reference: x.bank_reference ? String(x.bank_reference) : null, requestedByMe: String(x.requested_by) === me, approvedByMe: String(x.approved_by) === me, instructedByMe: String(x.instructed_by) === me,
+          reference: x.bank_reference ? String(x.bank_reference) : null, requestedByMe: String(x.requested_by) === me, approvedByMe: String(x.approved_by) === me, instructedByMe: String(x.instructed_by) === me, resolution: x.pay_resolution ? String(x.pay_resolution) : null,
         } : null,
       })),
     };
@@ -220,4 +221,17 @@ export async function confirmFromRail(company: Owner, me: string, id: unknown): 
   } catch (error) {
     return { error: sayWhy(error) };
   }
+}
+
+export const MISMATCH_OUTCOMES = ["statement_misread", "bank_corrected", "money_returned", "loss_recorded", "other_explained"] as const;
+
+// The owner writes down what was found about a payment whose bank confirmation did not match. This never changes the payment's state and never marks it paid.
+export async function resolveMismatch(company: Owner, me: string, id: unknown, input: { outcome: unknown; note: unknown }): Promise<Done> {
+  const bad = needPayment(id);
+  if (bad) return bad;
+  const outcome = typeof input.outcome === "string" ? input.outcome : "";
+  if (!(MISMATCH_OUTCOMES as readonly string[]).includes(outcome)) return { error: "Choose what was found." };
+  const note = text(input.note, 600);
+  if (note.length < 20) return { error: "Write what was found and what was done, in at least 20 characters." };
+  return call(company, "select core.resolve_mismatch($1::uuid,$2::uuid,$3::uuid,$4,$5) as id", [company.tenant, me, String(id), outcome, note]);
 }

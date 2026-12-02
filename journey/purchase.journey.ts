@@ -246,3 +246,24 @@ test("10. when the scanner is down, the file is held as unscanned and cannot be 
     assert.equal(again.body.scan, "clean", "once the scanner is back, a re-scan clears an ordinary file");
   } finally { process.env.OASWARD_SCAN_URL = live; }
 });
+
+test("11. mismatch resolution refuses what it should; the owner can download the company's records", async () => {
+  const notMismatch = await post(h.routes.payables, PA, "owner", { action: "resolve", payment: S.payment, outcome: "statement_misread", note: "The statement was misread by the clerk at the bank." });
+  assert.equal(notMismatch.status, 400, "only a payment in mismatch can be resolved");
+  const wrongSeat = await post(h.routes.payables, PA, "amaka", { action: "resolve", payment: S.payment, outcome: "statement_misread", note: "The statement was misread by the clerk at the bank." });
+  assert.equal(wrongSeat.status, 400, "only the owner can resolve a mismatch");
+  const noOutcome = await post(h.routes.payables, PA, "owner", { action: "resolve", payment: S.payment, outcome: "made_up", note: "The statement was misread by the clerk at the bank." });
+  assert.equal(noOutcome.status, 400);
+
+  const stranger = await h.call(h.routes.export.GET, "GET", "/api/core/export", null);
+  assert.equal(stranger.status, 401);
+  const site = await h.call(h.routes.export.GET, "GET", "/api/core/export", "tunde");
+  assert.equal(site.status, 403, "only the owner can download the records");
+  const mine = await h.call(h.routes.export.GET, "GET", "/api/core/export", "owner");
+  assert.equal(mine.status, 200, JSON.stringify(mine.body).slice(0, 300));
+  const t = mine.body.tables;
+  assert.ok(t.payments.length >= 2 && t.invoices.length >= 2 && t.audit_events.length > 20 && t.evidence.length >= 3, "the export holds the journey's records");
+  const text = JSON.stringify(mine.body);
+  assert.ok(!text.includes("0123456789") && !text.includes("9999999999"), "bank account numbers must not appear in the export");
+  assert.ok(!text.includes("sealed:"), "stored file locations must not appear in the export");
+});

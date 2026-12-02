@@ -34,7 +34,17 @@ function watch(page, label) {
   });
 }
 async function scan(page, label) {
-  const result = await new AxeBuilder({ page }).analyze();
+  let result;
+  for (let i = 0; i < 3; i++) {
+    try {
+      await page.waitForLoadState("networkidle", { timeout: 8000 }).catch(() => {});
+      await page.waitForTimeout(500);
+      result = await new AxeBuilder({ page }).analyze();
+      break;
+    } catch (e) {
+      if (i === 2) { problems.push(`${label}: accessibility scan could not run: ${String(e.message).split("\n")[0]} | url ${page.url()}`); return; }
+    }
+  }
   for (const v of result.violations) {
     a11y.push({ page: label, id: v.id, impact: v.impact, count: v.nodes.length, help: v.help });
     if (v.impact === "critical") problems.push(`${label}: accessibility (critical) ${v.id}: ${v.help}`);

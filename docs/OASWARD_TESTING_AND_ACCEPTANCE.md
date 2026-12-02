@@ -10,7 +10,7 @@ Counts marked "local, 2026-12-02" were run in the build sandbox that day; everyt
 - **Restore drill:** method proven on a local database only.
 
 ## Not performed
-Browser click-through journeys (the Playwright test is a small smoke test), passkey/Face ID steps in the journey, accessibility, load and performance, real-phone offline, penetration test, production restore, concurrency stress beyond the database tests, mobile store builds.
+The full purchase journey in a browser (CI runs one click path: budget, request, approval, nine screens, accessibility scan with 0 findings, 400-read load check p95 216 ms on a CI runner), passkey/Face ID steps, independent accessibility audit, load at production scale, real-phone offline, penetration test, production restore, concurrency stress beyond the database tests, mobile store builds.
 
 ## Acceptance for a supervised pilot
 All of the founder register P0 items done and checked; one company, one month, cases closed by someone other than the opener; review of this report for the rules that fire most.

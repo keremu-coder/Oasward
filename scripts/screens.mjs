@@ -18,7 +18,7 @@ async function seat(who) {
   return context;
 }
 function watch(page, label) {
-  page.on("pageerror", (e) => problems.push(`${label}: script error: ${e.message}`));
+  page.setDefaultTimeout(12000); page.on("pageerror", (e) => problems.push(`${label}: script error: ${e.message}`));
   page.on("console", (m) => {
     if (m.type() !== "error") return;
     const t = m.text();
@@ -34,8 +34,12 @@ async function scan(page, label) {
     if (v.impact === "critical") problems.push(`${label}: accessibility (critical) ${v.id}: ${v.help}`);
   }
 }
-async function step(label, fn) {
-  try { await fn(); } catch (e) { problems.push(`${label}: ${String(e.message).split("\n")[0]}`); }
+async function step(label, fn, page) {
+  try { await fn(); } catch (e) {
+    let seen = "";
+    if (page) { try { seen = " | page says: " + (await page.locator("body").innerText({ timeout: 3000 })).replace(/\s+/g, " ").slice(0, 700); } catch { /* ignore */ } }
+    problems.push(`${label}: ${String(e.message).split("\n")[0]}${seen}`);
+  }
 }
 
 // 1. The owner adds a budget on the buying screen.
@@ -50,7 +54,7 @@ await step("owner adds a budget", async () => {
   await owner.getByRole("button", { name: "Add budget" }).click();
   await owner.getByText("Budget added.").waitFor({ timeout: 10000 });
   await owner.getByText("Screen test budget").first().waitFor({ timeout: 10000 });
-});
+}, owner);
 await scan(owner, "/purchasing (owner)");
 
 // 2. A site person asks to buy something.
@@ -65,7 +69,7 @@ await step("site person asks to buy", async () => {
   // the person who asked cannot approve: no Decide button on their own request
   const own = site.locator("div", { hasText: "Screen test: 50 bags of cement" }).last();
   if (await own.getByRole("button", { name: "Decide" }).count()) throw new Error("the requester was offered a Decide button on their own request");
-});
+}, site);
 
 // 3. The owner approves it by clicking.
 await step("owner approves the request", async () => {
@@ -75,7 +79,7 @@ await step("owner approves the request", async () => {
   await owner.getByPlaceholder("Why (at least 5 characters)").fill("Within the screen test budget");
   await owner.getByRole("button", { name: "Approve", exact: true }).click();
   await owner.getByText("Approved.").first().waitFor({ timeout: 10000 });
-});
+}, owner);
 
 // 4. The main screens open for the owner without errors; a finance seat is kept out of owner-only screens.
 for (const path of ["/morning", "/payables", "/approval-limit", "/held-payments", "/suppliers", "/orders", "/supplier-watch", "/investigations", "/detection-quality"]) {

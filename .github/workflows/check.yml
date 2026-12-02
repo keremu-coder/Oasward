@@ -100,6 +100,9 @@ jobs:
         run: |
           nohup npm start > server.log 2>&1 &
           for i in $(seq 1 30); do curl -sf http://localhost:3000/privacy > /dev/null && break; sleep 2; done
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout /tmp/front.key -out /tmp/front.crt -days 1 -subj "/CN=localhost" 2>/dev/null
+          TLS_KEY=/tmp/front.key TLS_CERT=/tmp/front.crt nohup node scripts/tls-front.mjs > front.log 2>&1 &
+          for i in $(seq 1 15); do curl -skf https://localhost:3443/privacy > /dev/null && break; sleep 1; done
       - name: Signed-in screen test and accessibility scan
         env:
           SMOKE_URL: https://localhost:3443
@@ -108,7 +111,7 @@ jobs:
         run: node scripts/load.mjs
       - name: Server log on failure
         if: failure()
-        run: tail -80 server.log
+        run: tail -80 server.log; tail -20 front.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:

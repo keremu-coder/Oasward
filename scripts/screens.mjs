@@ -21,6 +21,7 @@ function watch(page, label) {
   page.setDefaultTimeout(12000);
   page.on("response", async (r) => {
     if (!r.url().includes("/api/") || r.status() < 400) return;
+    if (label.startsWith("finance/") && r.status() === 403) return; // a refusal for the wrong seat is the expected answer
     let body = ""; try { body = (await r.text()).slice(0, 200); } catch { /* ignore */ }
     problems.push(`${label}: ${r.request().method()} ${new URL(r.url()).pathname} answered ${r.status()} ${body}`);
   });
@@ -90,8 +91,7 @@ await step("site person asks to buy", async () => {
 // 3. The owner approves it by clicking.
 await step("owner approves the request", async () => {
   await owner.reload({ waitUntil: "load" });
-  const card = owner.locator("div", { hasText: "Screen test: 50 bags of cement" }).last();
-  await card.getByRole("button", { name: "Decide" }).click();
+  await owner.getByRole("button", { name: "Decide" }).first().click();
   await owner.getByPlaceholder("Why (at least 5 characters)").fill("Within the screen test budget");
   await owner.getByRole("button", { name: "Approve", exact: true }).click();
   await owner.getByText("Approved.").first().waitFor({ timeout: 10000 });

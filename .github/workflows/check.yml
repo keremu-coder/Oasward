@@ -51,6 +51,65 @@ jobs:
         if: failure()
         run: tail -50 server.log
 
+  screens:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: oasward
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: oasward
+      PGDATABASE: oasward_screens
+      MAVREN_STORE: file
+      MAVREN_SESSION_SECRET: screens-test-secret-screens-test-secret-0123456789
+      OASWARD_CORE_URL: postgres://oasward_app:screens-app@localhost:5432/oasward_screens
+      OASWARD_CORE_AUTH_URL: postgres://oasward_auth:screens-auth@localhost:5432/oasward_screens
+      SCREENS_SEED: /tmp/screens-seed.json
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm install --no-save --no-package-lock playwright@1.49.1 @axe-core/playwright@4.10.1
+      - run: npx playwright install --with-deps chromium
+      - name: Database with every migration
+        run: |
+          PGDATABASE=postgres createdb oasward_screens
+          for f in db/core/*.sql; do psql -v ON_ERROR_STOP=1 -q -f "$f" > /dev/null; done
+          psql -v ON_ERROR_STOP=1 -q -c "alter role oasward_app login password 'screens-app'; alter role oasward_auth login password 'screens-auth';"
+      - run: npm run build
+      - name: Create the seats the test signs in as
+        run: npx tsx scripts/screens-seed.ts
+      - name: Start the built app
+        run: |
+          nohup npm start > server.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://localhost:3000/privacy > /dev/null && break; sleep 2; done
+      - name: Signed-in screen test and accessibility scan
+        run: node scripts/screens.mjs
+      - name: Small load check
+        run: node scripts/load.mjs
+      - name: Server log on failure
+        if: failure()
+        run: tail -80 server.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens-accessibility
+          path: screens-a11y.json
+          if-no-files-found: ignore
+
   database:
     runs-on: ubuntu-latest
     services:

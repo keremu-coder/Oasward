@@ -76,8 +76,8 @@ Read `OASWARD_KNOWN_LIMITATIONS.md` to the customer. In particular:
 - The malware scanner needs a real engine (ClamAV or a vendor service) that the founder chooses and runs. Until then real uploads wait as "pending". The stand-in scanner used in tests is not an engine.
 - The classification labels (for example "Needs review") are the builder's judgement, not a measured accuracy.
 - A bank confirmation whose amount or account differs stays a mismatch and is never counted as paid. The owner can record what was found, but settling it with the bank is by hand (section 8).
-- No independent penetration test, no load test and no accessibility audit has been done.
-- The browser journey is tested at the server level. The screens have a small smoke test only.
+- No independent penetration test and no independent accessibility audit has been done. Automated scans found no problems on the screens tested; load has only been checked at a small scale on a CI runner.
+- The full purchase journey is tested at the server level. The browser test covers one click path (budget, request, approval) and nine screens.
 - Face ID and fingerprint steps were not exercised by the automated journey.
 
 ## 6. Day one checklist

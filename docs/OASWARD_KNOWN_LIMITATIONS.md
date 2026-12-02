@@ -11,7 +11,7 @@ Plainly, as of 2026-12-02.
 7. **No edge rate limit confirmed and no dependency scan confirmed.**
 8. **Account numbers are not yet sealed in production.**
 9. **Device check is relaxed in production.**
-10. **No browser click-through test** (the purchase journey is tested at the server level), no passkey test in it, no accessibility test, no load test at enterprise volume, no real-phone offline test.
+10. **Browser coverage is narrow.** CI (`screens` job, 2026-12-02) now signs in as real seats on a phone-sized screen, adds a budget, asks to buy, approves by clicking, opens nine screens, and runs an automated accessibility scan (0 findings on those screens). It is one click path, not the full purchase journey, and automated scanning finds only part of what an accessibility audit would. The full purchase journey is tested at the server level. Still not done: passkey/Face ID in a browser, a real-phone offline test, an independent accessibility audit, load at enterprise volume (the CI check is 400 reads, 20 at a time, on one small runner: p95 216 ms, 0 errors; it says nothing about production scale).
 11. **No AI features.** Nothing here uses AI to judge people; any future AI feature needs its own safeguards first.
 12. **One currency base per company in the split rule;** foreign amounts are judged through recorded exchange rates that a second person confirms.
 13. **Support, onboarding and offboarding are manual.**

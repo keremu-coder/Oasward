@@ -141,7 +141,7 @@ export async function reviewDocument(company: Owner, me: string, id: string, dec
   if (decision === "reject" && why.length < 5) return { error: "Say why you reject it, in a few words." };
   try {
     await withTenant(company.tenant, async (db) => {
-      const row = await db.query("select state from core.evidence_objects where id = $1::uuid for update", [id]);
+      const row = await db.query("select state from core.evidence_objects where id = $1::uuid", [id]);
       const state = String(row.rows[0]?.state ?? "");
       const order = ["SUBMITTED", "VALIDATED", "INDEPENDENTLY_VERIFIED", "ACCEPTED"];
       const at = order.indexOf(state);

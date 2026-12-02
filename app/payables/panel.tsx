@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 type Order = { id: string; description: string; supplier: string; amountMinor: number; received: number | null };
-type Pay = { id: string; state: string; reasons: string[]; amountMinor: number; reference: string | null; requestedByMe: boolean; approvedByMe: boolean; instructedByMe: boolean };
+type Pay = { id: string; state: string; reasons: string[]; amountMinor: number; reference: string | null; requestedByMe: boolean; approvedByMe: boolean; instructedByMe: boolean; resolution?: string | null };
 type Invoice = { id: string; invoiceNo: string; description: string; supplier: string; quantity: number; amountMinor: number; state: string; reasons: string[]; byMe: boolean; payment: Pay | null };
 
 const MATCH: Record<string, string> = {
@@ -20,6 +20,7 @@ const PAY: Record<string, string> = {
   INSTRUCTED: "Instructed, waiting for the bank reference", SUBMITTED: "Sent to the bank, waiting for the bank's confirmation", CONFIRMED: "Bank confirmed, waiting to be reconciled",
   CONFIRMATION_MISMATCH: "The bank's figures did not match. Do not treat this as paid", RECONCILED: "Paid and reconciled",
 };
+const RESOLUTION_WORDS: Record<string, string> = { statement_misread: "The statement was misread", bank_corrected: "The bank corrected its mistake", money_returned: "The money was returned", loss_recorded: "A loss was recorded", other_explained: "Explained another way" };
 const naira = (minor: number) => `₦${(minor / 100).toLocaleString("en-NG", { minimumFractionDigits: 2 })}`;
 
 export default function Panel() {
@@ -35,6 +36,8 @@ export default function Panel() {
   const [qty, setQty] = useState("");
   const [amount, setAmount] = useState("");
   const [account, setAccount] = useState("");
+  const [outcome, setOutcome] = useState("other_explained");
+  const [finding, setFinding] = useState("");
   const [why, setWhy] = useState("");
   const [ref, setRef] = useState("");
 
@@ -178,6 +181,19 @@ export default function Panel() {
                 <input style={field} placeholder="Amount the bank statement shows, in naira" inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} />
                 <input style={field} placeholder="Account number the statement shows" inputMode="numeric" value={account} onChange={(event) => setAccount(event.target.value)} maxLength={20} />
                 <button style={button} type="submit" disabled={sending}>{sending ? "Working..." : "Confirm from the bank statement"}</button>
+              </form>
+            ) : null}
+
+            {p?.state === "CONFIRMATION_MISMATCH" && p.resolution ? (
+              <p style={{ margin: "8px 0 0" }}>Looked into by the owner: {RESOLUTION_WORDS[p.resolution] ?? p.resolution}. It is still not counted as paid.</p>
+            ) : null}
+            {p?.state === "CONFIRMATION_MISMATCH" && !p.resolution && can.includes("payment.mismatch_resolve") && !p.instructedByMe ? (
+              <form onSubmit={(event) => { event.preventDefault(); void run(() => post({ action: "resolve", payment: p.id, outcome, note: finding }), "Written down. The payment is still not counted as paid."); }}>
+                <select style={field} value={outcome} onChange={(event) => setOutcome(event.target.value)}>
+                  {Object.entries(RESOLUTION_WORDS).map(([key, words]) => <option key={key} value={key}>{words}</option>)}
+                </select>
+                <textarea style={field} placeholder="What you found and what was done (at least 20 characters)" value={finding} onChange={(event) => setFinding(event.target.value)} rows={3} />
+                <button style={button} type="submit" disabled={sending}>{sending ? "Working..." : "Write down what was found"}</button>
               </form>
             ) : null}
 

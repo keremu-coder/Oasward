@@ -15,7 +15,15 @@ const WORDS: Record<string, string> = {
 export const sayWhy = (error: unknown) => WORDS[plainCause(error)] ?? "That did not work. Nothing was changed.";
 
 /** The core identity and the permissions of a signed-in seat. `company` is the core company of that seat. */
+// A person's first request can arrive twice at once (a page asks several questions together); both try to create the same core identity and one loses. The loser asks again, which then finds the identity the winner made.
 export async function whoAmI(company: Owner, seat: Seat): Promise<Me | { error: string }> {
+  const first = await whoAmIOnce(company, seat);
+  if (!("error" in first)) return first;
+  await new Promise((done) => setTimeout(done, 150));
+  return whoAmIOnce(company, seat);
+}
+
+async function whoAmIOnce(company: Owner, seat: Seat): Promise<Me | { error: string }> {
   try {
     return await withTenant(company.tenant, async (db) => {
       let identity = company.owner;

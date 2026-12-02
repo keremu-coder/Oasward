@@ -91,7 +91,7 @@ jobs:
           psql -v ON_ERROR_STOP=1 -q -c "alter role oasward_app login password 'screens-app'; alter role oasward_auth login password 'screens-auth';"
       - run: npm run build
       - name: Create the seats the test signs in as
-        run: npx tsx scripts/screens-seed.ts
+        run: npx tsx scripts/screens-seed.mts
       - name: Start the built app
         run: |
           nohup npm start > server.log 2>&1 &

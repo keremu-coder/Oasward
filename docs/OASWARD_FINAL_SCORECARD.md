@@ -1,31 +1,32 @@
 # Final scorecard
 
-2026-12-01. Scores are 0 to 10 and are capped by what tests actually ran. A document is not evidence of a working control. Where no test exists, the score says so and stays low. Nobody should read a 5 here as "half secure": it means "built, partly tested, not independently checked".
+2026-12-02 (re-verified; see `OASWARD_SCORECARD_REVERIFICATION.md`). Scores are 0 to 10 and are capped by what tests actually ran. A document is not evidence of a working control. Where no test exists, the score says so and stays low. Nobody should read a 5 here as "half secure": it means "built, partly tested, not independently checked".
 
 ## Test base used for every row
-- Database: 40 test files run on a fresh Postgres on every change; all pass.
-- Unit: about 340 tests; all pass in CI (2 fail only in the build sandbox for a missing package; 1 skipped).
+- Database: 43 test runs on a fresh Postgres on every change; all pass (local 2026-12-02; CI green on #132).
+- Unit: 366 run locally, 364 pass; the 2 failures are sandbox-only (stubbed passkey package, missing esbuild). CI green.
+- Signed-in purchase journey: 10 tests through real routes, cookies and Postgres in CI (server-level).
 - Route sweep (no sign-in), labelled detection scenarios (10 cases, written by the builder), browser smoke test on 5 public pages.
-- Not run anywhere: signed-in browser journeys, accessibility, load, penetration test, production restore, real-phone offline, real bank, any real customer.
+- Not run anywhere: signed-in browser click-through (screens), Face ID in a journey, accessibility, load, penetration test, production restore, real-phone offline, real bank, any real customer.
 
 ## Scores
 | # | Standard | Score | Evidence | Not tested | Next action |
 |---|---|---|---|---|---|
 | 1 | Security | 5 | Forced row-level security, route sweep, enforced nonce CSP, red-team review, pay-file formula fix | Pentest, edge rate limit, dependency scan, device check strict | Penetration test; confirm rate limit and Dependabot |
-| 2 | Fraud prevention | 6 | Database refuses one person doing two payment steps; holds; bank-reference guards | Real-world misuse; owner as fraudster | Pilot with one company |
+| 2 | Fraud prevention | 6 | Database refuses one person doing two payment steps, now also shown end to end through signed-in routes; holds with owner six-number release; bank-reference guards | Real-world misuse; owner as fraudster | Pilot with one company |
 | 3 | Fraud detection | 4 | 6 of 6 labelled fraud patterns seen | Only 6 cases, written by the builder; no real data | Run on a real company's history in a pilot |
 | 4 | False-positive control | 4 | 2 of 4 look-alikes flagged; owner can explain, flag stays visible | Real false-positive rate unknown | Measure in pilot; tune rules |
 | 5 | False-negative reduction | 4 | Two missed patterns found and closed | Unknown unknowns | Add scenarios from real cases |
-| 6 | Financial control | 6 | Six separate money steps, amounts in minor units | Concurrency stress beyond DB tests | Configurable approval limit |
+| 6 | Financial control | 6 | Six separate money steps, amounts in minor units; approval limit now a company policy | Concurrency stress beyond DB tests; no customer has set a limit | Pilot |
 | 7 | Independent verification | 3 | Evidence states exist; manual rail marked "Not verified by a bank" | No bank-authenticated confirmation | Bank agreement |
-| 8 | Evidence integrity | 5 | SHA-256, custody history, type and byte checks, nosniff | Malware scan; content truth | Add scanning |
+| 8 | Evidence integrity | 5 | SHA-256, custody history, type and byte checks, nosniff; quarantine until a recorded scan says clean (tested with a stand-in service, infected and outage paths in the journey). Not raised: no real engine has run, and the review step was broken in production until #132 | Real engine; content truth | Choose and run an engine; EICAR test |
 | 9 | Accountability | 6 | Append-only hash-chained audit; chain check | Production audit review | Auditor walkthrough in pilot |
 | 10 | Owner authority | 5 | Owner-only actions, authority model, step-up | Sole-owner fraud; recovery on a phone | Recovery test on phone |
 | 11 | Accuracy and reliability | 3 | Tests pass | No accuracy measured on real data | Pilot measurement |
 | 12 | Explainability | 5 | Flags carry reasons and details; explanations recorded | User comprehension untested | Show to 3 real owners |
 | 13 | Usability | 4 | Screens fixed from real screenshots; phone first | No usability test; no accessibility test | Watch 3 owners use it |
-| 14 | CEO experience | 4 | Morning, decide, offer screens exist | Signed-in journey not run in a browser | Browser journey test |
-| 15 | Operational practicality | 3 | Pilot guide, manual rail | No real operation yet | Supervised pilot |
+| 14 | CEO experience | 4 | Morning, decide, offer screens exist; the owner's morning view is checked in the journey (server data) | The screens were not clicked; a screen-level fault survived until the journey | Browser click-through |
+| 15 | Operational practicality | 3 | Pilot guide and pilot kit, manual rail | No real operation yet | Supervised pilot |
 | 16 | Customer value | 2 | Documents only | No customer validation | Pilot with one company |
 | 17 | Enterprise readiness | 2 | Brief, security docs | Pentest, load, accessibility, SSO | See standards 1, 18 |
 | 18 | Scalability | 2 | Indexed Postgres | No load test | Load test |
@@ -34,7 +35,7 @@
 | 21 | Privacy | 4 | Isolation, deletion route, data protection doc | Account numbers still plain; no legal review | Say "key saved"; privacy lawyer |
 | 22 | Commercial viability | 2 | Brief and pricing guide | No customer, no revenue | Sell one pilot |
 | 23 | Deployment readiness | 4 | Live on Vercel and Supabase, migrations applied | Backups restored; monitoring alerts | Restore drill; alerting |
-| 24 | Integration reliability | 3 | Bank adapter, signed callback check | No live bank, no webhook route, no replay record | Build webhook with replay protection |
+| 24 | Integration reliability | 3 | Bank adapter; callback route with signature, replay window, idempotency (tests with fakes). Not raised: no provider, field names assumed | No live bank or sandbox | Bank agreement and sandbox test |
 | 25 | Business continuity | 3 | Backup and incident docs | Never exercised | Incident and restore drill |
 | 26 | Customer onboarding | 3 | Onboarding and offboarding docs | Never used with a customer | Use in pilot |
 | 27 | Trust | 3 | Honest limits document; labelled simulated demo | No third-party assurance | Pentest report; pilot reference |

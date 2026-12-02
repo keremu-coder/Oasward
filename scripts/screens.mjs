@@ -18,7 +18,13 @@ async function seat(who) {
   return context;
 }
 function watch(page, label) {
-  page.setDefaultTimeout(12000); page.on("pageerror", (e) => problems.push(`${label}: script error: ${e.message}`));
+  page.setDefaultTimeout(12000);
+  page.on("response", async (r) => {
+    if (!r.url().includes("/api/") || r.status() < 400) return;
+    let body = ""; try { body = (await r.text()).slice(0, 200); } catch { /* ignore */ }
+    problems.push(`${label}: ${r.request().method()} ${new URL(r.url()).pathname} answered ${r.status()} ${body}`);
+  });
+  page.on("pageerror", (e) => problems.push(`${label}: script error: ${e.message}`));
   page.on("console", (m) => {
     if (m.type() !== "error") return;
     const t = m.text();

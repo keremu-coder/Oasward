@@ -103,7 +103,7 @@ export default function Panel() {
           <h2 style={{ fontSize: 18 }}>Ask to buy something</h2>
           <input style={field} placeholder="What is needed" value={rText} onChange={(event) => setRText(event.target.value)} maxLength={200} />
           <input style={field} placeholder="Estimated amount in naira" inputMode="decimal" value={rAmount} onChange={(event) => setRAmount(event.target.value)} />
-          <select style={field} value={rBudget || budgets[0].id} onChange={(event) => setRBudget(event.target.value)}>{budgets.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
+          <select aria-label="Budget" style={field} value={rBudget || budgets[0].id} onChange={(event) => setRBudget(event.target.value)}>{budgets.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
           <button style={button} type="submit" disabled={sending}>{sending ? "Working..." : "Send request"}</button>
         </form>
       ) : null}
@@ -136,7 +136,7 @@ export default function Panel() {
               }}>
                 <h3 style={{ fontSize: 16 }}>Record a quotation</h3>
                 {suppliers.length === 0 ? <p>No verified supplier yet. Verify one on the Suppliers screen.</p> : (
-                  <select style={field} value={qSupplier || suppliers[0].id} onChange={(event) => setQSupplier(event.target.value)}>{suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
+                  <select aria-label="Supplier" style={field} value={qSupplier || suppliers[0].id} onChange={(event) => setQSupplier(event.target.value)}>{suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
                 )}
                 <input style={field} placeholder="Quoted amount in naira" inputMode="decimal" value={qAmount} onChange={(event) => setQAmount(event.target.value)} />
                 <label>Valid until<input style={field} type="date" value={qUntil} onChange={(event) => setQUntil(event.target.value)} /></label>

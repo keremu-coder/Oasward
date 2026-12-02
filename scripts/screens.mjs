@@ -28,7 +28,7 @@ function watch(page, label) {
   page.on("console", (m) => {
     if (m.type() !== "error") return;
     const t = m.text();
-    if (/Failed to load resource/.test(t)) return;
+    if (/Failed to load resource|SSL certificate error/.test(t)) return; // the test front uses a self-signed certificate, so the service worker cannot register
     if (/script-src eval|unsafe-eval|Function\("return function\*/.test(t)) return; // the one known harmless library probe
     problems.push(`${label}: console error: ${t.slice(0, 200)}`);
   });

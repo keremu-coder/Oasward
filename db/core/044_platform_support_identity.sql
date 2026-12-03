@@ -108,6 +108,7 @@ create function core.authorize_support_access(
   p_operator uuid,
   p_session uuid,
   p_token_hash bytea,
+  p_grant uuid,
   p_scope text,
   p_purpose text,
   p_correlation text
@@ -145,7 +146,8 @@ begin
   if scope_value in ('diagnostics', 'read_summary') then
     select exists (
       select 1 from support_grants g
-      where g.tenant_id = p_tenant
+      where g.id = p_grant
+        and g.tenant_id = p_tenant
         and g.scope = scope_value
         and g.revoked_at is null
         and g.starts_at <= now()
@@ -160,7 +162,7 @@ begin
     null,
     case when allowed then 'support.access_authorized' else 'support.access_denied' end,
     'support_grant',
-    scope_value,
+    coalesce(p_grant::text, scope_value),
     jsonb_build_object(
       'operator_id', p_operator,
       'session_id', p_session,
@@ -179,7 +181,7 @@ end $$;
 -- Remove the legacy endpoint which trusted a caller-supplied employee name.
 revoke all on function core.record_support_access(uuid, text, text, text, text)
   from public, oasward_app, oasward_auth, oasward_support;
-revoke all on function core.authorize_support_access(uuid, uuid, uuid, bytea, text, text, text)
+revoke all on function core.authorize_support_access(uuid, uuid, uuid, bytea, uuid, text, text, text)
   from public, oasward_app, oasward_auth;
 grant execute on function core.authorize_support_access(uuid, uuid, uuid, bytea, text, text, text)
   to oasward_support;

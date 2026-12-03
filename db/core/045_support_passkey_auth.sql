@@ -197,11 +197,12 @@ create function core.complete_support_registration(
 language plpgsql security definer set search_path = core, pg_temp as $$
 declare inv support_operator_invites; ch support_auth_challenges; op uuid; sess uuid; expiry timestamptz;
 begin
-  select * into inv from support_operator_invites where token_hash = p_invite_hash and accepted_at is null and expires_at > now() for update;
+  select * into inv from support_operator_invites invrow
+   where invrow.token_hash = p_invite_hash and invrow.accepted_at is null and invrow.expires_at > now() for update;
   if not found then raise exception 'support_invite_invalid_or_used'; end if;
-  select * into ch from support_auth_challenges
-   where id = p_challenge_id and challenge_hash = p_challenge_hash and invite_id = inv.id
-     and purpose = 'registration' and used_at is null and expires_at > now() for update;
+  select * into ch from support_auth_challenges chrow
+   where chrow.id = p_challenge_id and chrow.challenge_hash = p_challenge_hash and chrow.invite_id = inv.id
+     and chrow.purpose = 'registration' and chrow.used_at is null and chrow.expires_at > now() for update;
   if not found then raise exception 'support_challenge_invalid_or_used'; end if;
   if exists (select 1 from support_operators where email = inv.email) then raise exception 'support_operator_exists'; end if;
   if p_credential_id is null or length(p_credential_id) not between 1 and 1024
@@ -252,8 +253,8 @@ create function core.complete_support_login(
 language plpgsql security definer set search_path = core, pg_temp as $$
 declare ch support_auth_challenges; op support_operators; cred support_operator_credentials; sess uuid; expiry timestamptz;
 begin
-  select * into ch from support_auth_challenges where id = p_challenge_id and challenge_hash = p_challenge_hash
-    and purpose = 'login' and used_at is null and expires_at > now() for update;
+  select * into ch from support_auth_challenges chrow where chrow.id = p_challenge_id and chrow.challenge_hash = p_challenge_hash
+    and chrow.purpose = 'login' and chrow.used_at is null and chrow.expires_at > now() for update;
   if not found then raise exception 'support_challenge_invalid_or_used'; end if;
   select * into cred from support_operator_credentials where credential_id = p_credential_id
     and revoked_at is null for update;

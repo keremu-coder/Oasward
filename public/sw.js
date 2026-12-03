@@ -3,7 +3,7 @@ const PAGES = "mavren-pages-v10";
 const DATA = "mavren-data-v10";
 const ROUTES = [
   "/", "/approval-limit", "/assets", "/certificates", "/core-check", "/crews", "/delete-account", "/detection-quality", "/fuel", "/held-payments", "/hires", "/investigations", "/morning", "/orders",
-  "/payables", "/payroll", "/phases", "/practice", "/privacy", "/procurement", "/projects", "/purchasing", "/rates", "/register", "/security", "/stock",
+  "/payables", "/payroll", "/phases", "/platform-support", "/practice", "/privacy", "/procurement", "/projects", "/purchasing", "/rates", "/register", "/security", "/stock",
   "/supplier-watch", "/suppliers", "/support", "/support-access", "/terms", "/trips",
 ];
 const keep = new Set([SHELL, PAGES, DATA]);

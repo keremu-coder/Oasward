@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { startAuthentication, startRegistration } from "@simplewebauthn/browser";
+import CompanyLookup from "./company-lookup";
 import StaffAdmin from "./staff-admin";
 
 type Session = {
@@ -134,6 +135,7 @@ export default function SupportConsole() {
           </div>
           <p className="fine">Session expires {new Date(session.expiresAt).toLocaleString()}.</p>
         </section>
+        <CompanyLookup onNeedPasskey={signIn} key={`lookup-${session.authenticatedAt}`} />
         <StaffAdmin onNeedPasskey={signIn} key={session.authenticatedAt} />
         </>
       ) : (

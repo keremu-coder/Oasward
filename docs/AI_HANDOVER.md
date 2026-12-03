@@ -16,6 +16,10 @@ The screen and the API were not changed. Suspended operators already lose their 
 - Do not apply migration 047, or 044–046, to production from an AI session. The founder has not approved that.
 - Do not merge #144 until the database job is green on the commit that fixes the race test (the first version had an ambiguous `id` in its SQL; fixed, passes locally).
 
+## A-048-GATE (support-access gate)
+
+Branch `support-access-gate`. Migration 048 adds `core.support_company_summary`, which calls the 044 gate and returns counts only. Route `POST /api/support-auth/company` and a panel on `/platform-support`. Local database tests pass; TypeScript and unit tests rely on CI because the package registry was unreachable here. CI was green on f2c0517. Do not apply 047/048 to production without founder approval.
+
 ## Next assignment
 
 After the founder approves applying 044–047, the next code assignment is the customer-approved support-access gate: a staff read of customer diagnostics must call `core.authorize_support_access` and stop when it returns false. That route does not exist yet. See the end of `docs/security/platform-support-bootstrap-and-invitations.md`.

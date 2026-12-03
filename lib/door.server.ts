@@ -286,13 +286,12 @@ export async function liveSeat(token: string | null): Promise<{ id: string; name
     if ((parsed.v ?? 0) !== (gens.owner ?? 0)) return null;
     const group = await readGroup();
     const open = group.openBy.owner === "home" || group.companies.some((item) => item.id === group.openBy.owner) ? group.openBy.owner : "home";
-    const book = await readBook(open || "home");
-    return {
-      id: "owner",
-      name: open === "home" ? (book.seats.owner || "The owner") : "Oasward platform operator",
-      role: open === "home" ? "chairman" : "witness",
-      company: open || "home",
-    };
+    if (open === "home") {
+      const book = await readBook("home");
+      return { id: "owner", name: book.seats.owner || "The owner", role: "chairman", company: "home" };
+    }
+    // Do not load customer company records into a platform-operator session.
+    return { id: "owner", name: "Oasward platform operator", role: "witness", company: open };
   }
   const company = await heldCompany(parsed.co || "home");
   if (!company || (parsed.co && parsed.co !== company)) return null;

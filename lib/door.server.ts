@@ -1134,8 +1134,11 @@ export async function eraseAccount(
   const person = await liveSeat(readCookie(request));
   if (!person) return { error: "Sign in on this device, then delete the seat.", status: 401 };
   if (word.trim().toUpperCase() !== "DELETE") return { error: "Type DELETE to confirm.", status: 400 };
-  if (book && !isOwner(person)) return { error: "Only the owner can erase the company copy.", status: 403 };
-  const scope = isOwner(person) ? "home" : person.company;
+  if (isPlatformOperatorInCustomerCompany(person)) {
+    return { error: "Return to the Oasward platform workspace before deleting the platform account. Customer company data cannot be deleted from an operator session.", status: 403 };
+  }
+  if (book && !isCompanyOwner(person)) return { error: "Only this company's owner can erase the company copy.", status: 403 };
+  const scope = person.id === "owner" ? "home" : person.company;
   await exclusive(`erase:${scope}:${person.id}`, async () => {
     const codes = await readCodes(scope);
     if (codes[person.id]) {
@@ -1161,13 +1164,13 @@ export async function eraseAccount(
     if (changed) await writeSealed(STRIKES, strikes);
     await forgetSources(person.id, scope);
     await bumpGen(person.id, scope);
-    const company = await readBook(isOwner(person) ? person.company : scope);
-    if (book && isOwner(person)) {
-      await writeCompany(emptyCompany(), person.company);
+    const company = await readBook(scope);
+    if (book && isCompanyOwner(person)) {
+      await writeCompany(emptyCompany(), scope);
     } else if (company.seats[person.id]) {
       const seats = { ...company.seats };
       delete seats[person.id];
-      await writeCompany({ ...company, seats }, isOwner(person) ? person.company : scope);
+      await writeCompany({ ...company, seats }, scope);
     }
   });
   try {

@@ -24,7 +24,7 @@ begin
     'ordinary app cannot assert an Oasward support identity'
   );
   perform t.ok(
-    has_function_privilege('oasward_support', 'core.authorize_support_access(uuid,uuid,uuid,bytea,text,text,text)', 'EXECUTE'),
+    has_function_privilege('oasward_support', 'core.authorize_support_access(uuid,uuid,uuid,bytea,uuid,text,text,text)', 'EXECUTE'),
     'only the separately provisioned support role can call the authorization gate'
   );
   perform t.ok(

@@ -1,0 +1,89 @@
+begin;
+
+do $$
+declare
+  token_hash bytea := decode(repeat('11', 32), 'hex');
+  challenge_hash bytea := decode(repeat('22', 32), 'hex');
+  session_hash bytea := decode(repeat('33', 32), 'hex');
+  bad_hash bytea := decode(repeat('44', 32), 'hex');
+  invite uuid;
+  invite_row record;
+  registered record;
+  login_row record;
+  session_row record;
+  login_result record;
+begin
+  perform t.ok(not has_function_privilege('oasward_app', 'core.create_support_operator_invite(text,text,bytea,integer,uuid)', 'EXECUTE'),
+    'ordinary app cannot invite platform support operators');
+  perform t.ok(has_function_privilege('oasward_support_admin', 'core.create_support_operator_invite(text,text,bytea,integer,uuid)', 'EXECUTE'),
+    'separate support administrator can issue invitations');
+  perform t.ok(has_function_privilege('oasward_support_auth', 'core.begin_support_login(text,bytea)', 'EXECUTE'),
+    'separate support auth role can begin staff passkey login');
+  perform t.ok(not has_function_privilege('oasward_auth', 'core.begin_support_login(text,bytea)', 'EXECUTE'),
+    'customer authentication role cannot begin staff login');
+  perform t.ok(not has_table_privilege('oasward_support_auth', 'core.support_operator_credentials', 'SELECT')
+    and not has_table_privilege('oasward_support_auth', 'core.support_operator_invites', 'SELECT')
+    and not has_table_privilege('oasward_support_auth', 'core.support_auth_challenges', 'SELECT'),
+    'support auth runtime cannot read credential, invitation or challenge tables directly');
+  perform t.ok(not has_table_privilege('oasward_app', 'core.support_operator_credentials', 'SELECT'),
+    'ordinary application cannot read staff passkeys');
+
+  invite := core.create_support_operator_invite(
+    '  Operator.Test@Example.Invalid ', 'Test Operator', token_hash, 24, null
+  );
+  select * into invite_row from core.begin_support_registration(token_hash, challenge_hash);
+  perform t.eq(invite_row.invite_id, invite, 'registration starts only for the exact active invite');
+  perform t.eq(invite_row.email, 'operator.test@example.invalid', 'email is normalized before registration');
+  perform t.eq(invite_row.display_name, 'Test Operator', 'invited display name is fixed by the invitation');
+
+  select * into registered from core.complete_support_registration(
+    token_hash, invite_row.challenge_id, challenge_hash, 'credential-test-001',
+    decode(repeat('55', 65), 'hex'), 0, array['internal'], session_hash
+  );
+  perform t.ok(registered.operator_id is not null and registered.session_id is not null,
+    'verified invite completion creates operator, passkey and session together');
+  perform t.eq(registered.display_name, 'Test Operator', 'registered identity keeps invited display name');
+
+  perform t.expect_error(
+    format('select * from core.complete_support_registration(%L,%L,%L,%L,%L,%s,%L,%L)',
+      token_hash, invite_row.challenge_id, challenge_hash, 'credential-test-replay',
+      decode(repeat('66', 65), 'hex'), 0, array['internal'], decode(repeat('77', 32), 'hex')),
+    'support_invite_invalid_or_used'
+  );
+
+  select * into login_row from core.begin_support_login('OPERATOR.TEST@example.invalid', bad_hash);
+  perform t.ok(login_row.challenge_id is not null, 'login finds the active operator using normalized email');
+  perform t.eq(login_row.credential_id, 'credential-test-001', 'login returns only the operator active credential');
+  perform t.eq(login_row.sign_count, 0, 'login supplies the stored authenticator counter to WebAuthn verifier');
+
+  select * into login_result from core.complete_support_login(
+    login_row.challenge_id, bad_hash, 'credential-test-001', 1, decode(repeat('88', 32), 'hex')
+  );
+  perform t.ok(login_result.session_id is not null, 'verified passkey assertion creates a server-side session');
+
+  select * into session_row from core.read_support_session(login_result.session_id, decode(repeat('88', 32), 'hex'));
+  perform t.eq(session_row.operator_id, registered.operator_id, 'session token hash resolves only its matching operator');
+  perform t.ok(not exists(select 1 from core.read_support_session(login_result.session_id, decode(repeat('99', 32), 'hex'))),
+    'wrong session token hash reveals no session');
+
+  perform t.expect_error(
+    format('select * from core.complete_support_login(%L,%L,%L,%s,%L)',
+      login_row.challenge_id, bad_hash, 'credential-test-001', 2, decode(repeat('aa', 32), 'hex')),
+    'support_challenge_invalid_or_used'
+  );
+
+  perform t.eq(core.revoke_support_session(login_result.session_id, decode(repeat('88', 32), 'hex')), true,
+    'a matching session can be revoked');
+  perform t.ok(not exists(select 1 from core.read_support_session(login_result.session_id, decode(repeat('88', 32), 'hex'))),
+    'revoked session cannot be read');
+
+  update core.support_operators set status = 'suspended' where id = registered.operator_id;
+  perform t.ok(not exists(select 1 from core.support_operator_sessions where operator_id = registered.operator_id and revoked_at is null),
+    'suspending an operator revokes every active session');
+
+  perform t.expect_error('delete from core.support_operator_credentials', 'append_only');
+  perform t.expect_error('delete from core.support_operator_invites', 'append_only');
+  perform t.expect_error('delete from core.support_auth_challenges', 'append_only');
+end $$;
+
+rollback;

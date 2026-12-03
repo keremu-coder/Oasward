@@ -22,6 +22,7 @@ create table support_operator_credentials (
   revoked_at timestamptz
 );
 create index support_operator_credentials_active on support_operator_credentials(operator_id) where revoked_at is null;
+create unique index support_operator_sessions_token_hash on support_operator_sessions(token_hash);
 
 create table support_operator_invites (
   id uuid primary key default gen_random_uuid(),

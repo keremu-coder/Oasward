@@ -46,3 +46,30 @@ test("refusals are plain sentences with no database text", async () => {
   useCorePool(fake([]));
   assert.deepEqual(await retireSeat(company, "fin1"), { ok: true });
 });
+
+test("the customer CEO receives the recorded company owner identity, never a staff identity", async () => {
+  const log: string[] = [];
+  useCorePool(fake(log));
+  const me = await whoAmI(company, { id: "ceo", name: "Ngozi Eze", role: "chairman", companyKey: "co-12345678" });
+  assert.ok(!("error" in me), "the genuine customer CEO is accepted");
+  assert.equal(me.identity, OWNER);
+  assert.deepEqual(me.permissions, ["goods.receive", "gate.record"]);
+  assert.equal(log.some((line) => line.includes("legacy_person")), false);
+});
+
+test("the install operator cannot be mapped to customer owner authority", async () => {
+  const log: string[] = [];
+  useCorePool(fake(log));
+  const me = await whoAmI(company, { id: "owner", name: "Oasward platform operator", role: "witness", companyKey: "co-12345678" });
+  assert.ok("error" in me);
+  assert.match(me.error, /does not hold this company's owner authority/i);
+  assert.equal(log.some((line) => line.includes("legacy_person") || line.includes("my_permissions")), false);
+});
+
+test("a chairman seat without a verified home-owner or customer-CEO scope is refused", async () => {
+  const log: string[] = [];
+  useCorePool(fake(log));
+  const forged = await whoAmI(company, { id: "owner", name: "Oasward platform operator", role: "chairman", companyKey: "co-12345678" });
+  assert.ok("error" in forged);
+  assert.equal(log.some((line) => line.includes("my_permissions")), false);
+});

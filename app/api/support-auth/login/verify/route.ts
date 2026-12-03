@@ -10,6 +10,7 @@ export async function POST(request: Request) {
   try {
     const result = await supportLoginVerify(request, body.response);
     if (!result.ok) return Response.json({ error: result.error }, { status: result.status, headers: { "cache-control": "no-store" } });
+    if (!("operator" in result)) return Response.json({ error: "Sign-in did not complete." }, { status: 401, headers: { "cache-control": "no-store" } });
     const headers = new Headers({ "cache-control": "no-store" });
     for (const cookie of result.cookies) headers.append("set-cookie", cookie);
     return Response.json({ operator: result.operator }, { headers });

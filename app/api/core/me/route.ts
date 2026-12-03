@@ -1,4 +1,4 @@
-import { isPlatformOperatorInCustomerCompany, liveSeat, readCompany, readCookie, refuseCrossSite, scopeOf } from "@/lib/door.server";
+import { liveSeat, readCompany, readCookie, refuseCrossSite, scopeOf } from "@/lib/door.server";
 import { coreEnabled } from "@/lib/core.server";
 import { whoAmI } from "@/lib/people.server";
 import { coreOwner } from "@/lib/support.server";
@@ -9,9 +9,6 @@ export async function GET(request: Request) {
   if (foreign) return foreign;
   const person = await liveSeat(readCookie(request));
   if (!person) return Response.json({ error: "Sign in as yourself." }, { status: 401 });
-  if (isPlatformOperatorInCustomerCompany(person)) {
-    return Response.json({ error: "The Oasward platform operator cannot access a customer's business database." }, { status: 403 });
-  }
   if (!coreEnabled()) return Response.json({ error: "This is not switched on yet." }, { status: 503 });
   try {
     const book = await readCompany(person.id, scopeOf(person));

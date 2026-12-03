@@ -17,9 +17,9 @@ begin
     'ordinary app cannot invite platform support operators');
   perform t.ok(has_function_privilege('oasward_support_admin', 'core.create_support_operator_invite(text,text,bytea,integer,uuid)', 'EXECUTE'),
     'separate support administrator can issue invitations');
-  perform t.ok(has_function_privilege('oasward_support_auth', 'core.begin_support_login(text,bytea)', 'EXECUTE'),
+  perform t.ok(has_function_privilege('oasward_support_auth', 'core.begin_support_login(bytea)', 'EXECUTE'),
     'separate support auth role can begin staff passkey login');
-  perform t.ok(not has_function_privilege('oasward_auth', 'core.begin_support_login(text,bytea)', 'EXECUTE'),
+  perform t.ok(not has_function_privilege('oasward_auth', 'core.begin_support_login(bytea)', 'EXECUTE'),
     'customer authentication role cannot begin staff login');
   perform t.ok(not has_table_privilege('oasward_support_auth', 'core.support_operator_credentials', 'SELECT')
     and not has_table_privilege('oasward_support_auth', 'core.support_operator_invites', 'SELECT')
@@ -51,10 +51,11 @@ begin
     'support_invite_invalid_or_used'
   );
 
-  select * into login_row from core.begin_support_login('OPERATOR.TEST@example.invalid', bad_hash);
-  perform t.ok(login_row.challenge_id is not null, 'login finds the active operator using normalized email');
-  perform t.eq(login_row.credential_id, 'credential-test-001', 'login returns only the operator active credential');
-  perform t.eq(login_row.sign_count, 0, 'login supplies the stored authenticator counter to WebAuthn verifier');
+  select * into login_row from core.begin_support_login(bad_hash);
+  perform t.ok(login_row.challenge_id is not null, 'login starts without asking for an email address');
+  select * into session_row from core.get_support_credential('credential-test-001');
+  perform t.eq(session_row.operator_id, registered.operator_id, 'discoverable credential resolves its own operator');
+  perform t.eq(session_row.sign_count, 0, 'credential lookup supplies the stored authenticator counter');
 
   select * into login_result from core.complete_support_login(
     login_row.challenge_id, bad_hash, 'credential-test-001', 1, decode(repeat('88', 32), 'hex')

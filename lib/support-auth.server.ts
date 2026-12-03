@@ -211,7 +211,6 @@ export async function supportRegistrationOptions(request: Request, inviteToken: 
     attestationType: "none",
     authenticatorSelection: { residentKey: "required", userVerification: "required" },
   });
-  // The initial placeholder challenge is consumed by a follow-up registration start.
   const hash = challengeHash(generated.challenge);
   const started = await withSupportAuth(async (db) => db.query(
     "select invite_id, email, display_name, challenge_id from core.begin_support_registration($1::bytea,$2::bytea)",
@@ -248,7 +247,7 @@ export async function supportRegistrationVerify(request: Request, response: Regi
   const credential = verified.registrationInfo.credential;
   const session = await createSessionHash();
   const result = await withSupportAuth(async (db) => db.query(
-    "select operator_id, session_id, display_name, expires_at from core.complete_support_registration($1::bytea,$2::uuid,$3::bytea,$4::text,$5::bytea,$6::bigint,$7::text[],$8::bytea)",
+    "select operator_id, session_id, email, display_name, expires_at from core.complete_support_registration($1::bytea,$2::uuid,$3::bytea,$4::text,$5::bytea,$6::bigint,$7::text[],$8::bytea)",
     [
       Buffer.from(ceremony.inviteHash, "base64url"),
       ceremony.challengeId,
@@ -300,7 +299,7 @@ export async function supportLoginVerify(request: Request, response: Authenticat
   if (!verified?.verified) return { ok: false, status: 401, error: "The passkey could not be verified." };
   const session = await createSessionHash();
   const result = await withSupportAuth((db) => db.query(
-    "select operator_id, session_id, display_name, expires_at from core.complete_support_login($1::uuid,$2::bytea,$3::text,$4::bigint,$5::bytea)",
+    "select operator_id, session_id, email, display_name, expires_at from core.complete_support_login($1::uuid,$2::bytea,$3::text,$4::bigint,$5::bytea)",
     [ceremony.challengeId, challengeHashBuffer, response.id, verified.authenticationInfo.newCounter, session.hash],
   ));
   const row = result.rows[0];

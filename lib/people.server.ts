@@ -4,7 +4,7 @@ import { withTenant } from "./core.server";
 import { plainCause } from "./shadow.server";
 import type { Owner } from "./support.server";
 
-export type Seat = { id: string; name: string; role: string; companyKey?: string };
+export type Seat = { id: string; name: string; role: string; companyKey: string };
 export type Me = { identity: string; permissions: string[]; demo: boolean };
 
 const WORDS: Record<string, string> = {
@@ -29,7 +29,7 @@ async function whoAmIOnce(company: Owner, seat: Seat): Promise<Me | { error: str
     return await withTenant(company.tenant, async (db) => {
       let identity: string;
       if (seat.role === "chairman") {
-        const isHomeOwner = seat.id === "owner" && (seat.companyKey === undefined || seat.companyKey === "home");
+        const isHomeOwner = seat.id === "owner" && seat.companyKey === "home";
         const isCustomerCeo = seat.id === "ceo" && Boolean(seat.companyKey && seat.companyKey !== "home");
         if (!isHomeOwner && !isCustomerCeo) {
           throw new Error("company_owner_identity_required: this seat is not the recorded owner of this company");

@@ -147,14 +147,14 @@ test("group owner and subsidiary CEO prove their own separate owner factors", as
   const { door, started } = await startCompany("Harbour Energy Services Ltd");
 
   const ownerSetup = await door.beginSignIn("owner", OWNER_CODE, "owner-phone", "home");
-  assert.equal(ownerSetup.step, "setup");
-  if (ownerSetup.step !== "setup" || !ownerSetup.secret) throw new Error("group owner factor setup did not start");
-  await door.finishSignIn(ownerSetup.cookie, totp(ownerSetup.secret));
+  if ("error" in ownerSetup || ownerSetup.step !== "setup" || !ownerSetup.secret) throw new Error("group owner factor setup did not start");
+  const ownerFinished = await door.finishSignIn(ownerSetup.cookie, totp(ownerSetup.secret));
+  assert.ok(!("error" in ownerFinished));
 
   const ceoSetup = await door.beginSignIn("ceo", CEO_CODE, "ceo-phone", started.companyId);
-  assert.equal(ceoSetup.step, "setup");
-  if (ceoSetup.step !== "setup" || !ceoSetup.secret) throw new Error("CEO factor setup did not start");
-  await door.finishSignIn(ceoSetup.cookie, totp(ceoSetup.secret));
+  if ("error" in ceoSetup || ceoSetup.step !== "setup" || !ceoSetup.secret) throw new Error("CEO factor setup did not start");
+  const ceoFinished = await door.finishSignIn(ceoSetup.cookie, totp(ceoSetup.secret));
+  assert.ok(!("error" in ceoFinished));
 
   const ceoRequest = req(await door.issueSeat("ceo", started.companyId));
   const ownerCodeForCeo = await door.confirmCompanyOwnerPhone(ceoRequest, totp(ownerSetup.secret));

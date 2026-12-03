@@ -68,7 +68,7 @@ grant all on support_auth_rate_limits to oasward_core;
 
 create function core.take_support_auth_attempt(p_key_hash bytea, p_limit integer, p_window_seconds integer)
 returns boolean
-language plpgsql security definer set search_path = core, pg_temp as $
+language plpgsql security definer set search_path = core, pg_temp as $rate_limit$
 declare attempt_count integer;
 begin
   if p_key_hash is null or octet_length(p_key_hash) <> 32
@@ -88,7 +88,7 @@ begin
     updated_at = now()
   returning attempts into attempt_count;
   return attempt_count <= p_limit;
-end $;
+end $rate_limit$;
 
 create function core.support_operator_credential_guard() returns trigger
 language plpgsql set search_path = core, pg_temp as $$

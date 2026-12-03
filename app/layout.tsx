@@ -1,7 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
 import BackBar from "./back-bar";
-import DemoBanner from "./demo-banner";
 import Boot from "./boot";
 import ThemeToggle from "./theme-toggle";
 import "./globals.css";
@@ -40,7 +39,6 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       </head>
       <body>
         <Boot />
-        <DemoBanner />
         <BackBar />
         {children}
         <ThemeToggle />

@@ -9,6 +9,7 @@ export async function POST(request: Request) {
   try {
     const result = await supportRegistrationOptions(request, body.invitation);
     if (!result.ok) return Response.json({ error: result.error }, { status: result.status, headers: { "cache-control": "no-store" } });
+    if (!("options" in result)) return Response.json({ error: "Enrollment options are unavailable." }, { status: 503, headers: { "cache-control": "no-store" } });
     const headers = new Headers({ "cache-control": "no-store" });
     headers.append("set-cookie", result.cookie);
     return Response.json({ options: result.options }, { headers });

@@ -8,6 +8,7 @@ declare
   bad_hash bytea := decode(repeat('44', 32), 'hex');
   invite uuid;
   invite_row record;
+  invite_info record;
   registered record;
   login_row record;
   session_row record;
@@ -17,6 +18,11 @@ begin
     'ordinary app cannot invite platform support operators');
   perform t.ok(has_function_privilege('oasward_support_admin', 'core.create_support_operator_invite(text,text,bytea,integer,uuid)', 'EXECUTE'),
     'separate support administrator can issue invitations');
+  perform t.ok(has_function_privilege('oasward_support_auth', 'core.read_support_invite(bytea)', 'EXECUTE'),
+    'support auth role can resolve an invitation through its token hash');
+  perform t.ok(not has_function_privilege('oasward_app', 'core.read_support_invite(bytea)', 'EXECUTE'),
+    'ordinary application cannot inspect staff invitations');
+
   perform t.ok(has_function_privilege('oasward_support_auth', 'core.begin_support_login(bytea)', 'EXECUTE'),
     'separate support auth role can begin staff passkey login');
   perform t.ok(not has_function_privilege('oasward_auth', 'core.begin_support_login(bytea)', 'EXECUTE'),
@@ -42,6 +48,10 @@ begin
   invite := core.create_support_operator_invite(
     '  Operator.Test@Example.Invalid ', 'Test Operator', token_hash, 24, null
   );
+  select * into invite_info from core.read_support_invite(token_hash);
+  perform t.eq(invite_info.invite_id, invite, 'invitation metadata is returned only for the exact token hash');
+  perform t.eq(invite_info.email, 'operator.test@example.invalid', 'invitation lookup returns normalized email');
+  perform t.eq(invite_info.display_name, 'Test Operator', 'invitation lookup returns the approved display name');
   select * into invite_row from core.begin_support_registration(token_hash, challenge_hash);
   perform t.eq(invite_row.invite_id, invite, 'registration starts only for the exact active invite');
   perform t.eq(invite_row.email, 'operator.test@example.invalid', 'email is normalized before registration');
@@ -54,6 +64,7 @@ begin
   perform t.ok(registered.operator_id is not null and registered.session_id is not null,
     'verified invite completion creates operator, passkey and session together');
   perform t.eq(registered.display_name, 'Test Operator', 'registered identity keeps invited display name');
+  perform t.eq(registered.email, 'operator.test@example.invalid', 'registration returns the verified operator email without table access');
 
   perform t.expect_error(
     format('select * from core.complete_support_registration(%L,%L,%L,%L,%L,%s,%L,%L)',
@@ -72,6 +83,7 @@ begin
     login_row.challenge_id, bad_hash, 'credential-test-001', 1, decode(repeat('88', 32), 'hex')
   );
   perform t.ok(login_result.session_id is not null, 'verified passkey assertion creates a server-side session');
+  perform t.eq(login_result.email, 'operator.test@example.invalid', 'login returns verified operator email through the auth function');
 
   select * into session_row from core.read_support_session(login_result.session_id, decode(repeat('88', 32), 'hex'));
   perform t.eq(session_row.operator_id, registered.operator_id, 'session token hash resolves only its matching operator');

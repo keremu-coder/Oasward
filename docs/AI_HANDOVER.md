@@ -18,7 +18,7 @@ The screen and the API were not changed. Suspended operators already lose their 
 
 ## A-048-GATE (support-access gate)
 
-Branch `support-access-gate`. Migration 048 adds `core.support_company_summary`, which calls the 044 gate and returns counts only. Route `POST /api/support-auth/company` and a panel on `/platform-support`. Local database tests pass; TypeScript and unit tests rely on CI because the package registry was unreachable here. Do not merge until CI is green. Do not apply 047/048 to production without founder approval.
+Branch `support-access-gate`. Migration 048 adds `core.support_company_summary`, which calls the 044 gate and returns counts only. Route `POST /api/support-auth/company` and a panel on `/platform-support`. Local database tests pass; TypeScript and unit tests rely on CI because the package registry was unreachable here. CI was green on f2c0517. Do not apply 047/048 to production without founder approval.
 
 ## Next assignment
 

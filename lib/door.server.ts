@@ -1277,7 +1277,7 @@ export async function confirmOwnerPhone(digits: string): Promise<{ error: string
   });
 }
 
-/** Verifies the active company's own chairman factor. It never falls back to the install owner's factor. */
+/** Verifies the active owner's own factor: the group owner's home factor, or the subsidiary CEO's company factor. */
 export async function confirmCompanyOwnerPhone(request: Request, digits: string): Promise<{ error: string; locked?: boolean } | { ok: true }> {
   const person = await liveSeat(readCookie(request));
   if (!person) return { error: "Sign in as yourself." };
@@ -1289,7 +1289,7 @@ export async function confirmCompanyOwnerPhone(request: Request, digits: string)
     if (left > 0) return { error: tooMany(left), locked: true };
     const factors = await readFactors(scope);
     const factor = factors[person.id];
-    if (!factor) return { error: "Set up the six numbers on your phone first. This company action needs the company's own owner." };
+    if (!factor) return { error: "Set up the six numbers for this owner account first." };
     if (!totpMatches(factor.secret, digits)) {
       const index = factor.backup.findIndex((hash) => codeMatches(hash, digits));
       if (index < 0) {

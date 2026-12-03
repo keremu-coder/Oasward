@@ -20,6 +20,9 @@ export async function GET(request: Request) {
   if (foreign) return foreign;
   const person = await liveSeat(readCookie(request));
   if (!person) return Response.json({ error: "Sign in as yourself." }, { status: 401 });
+  if (person.id === "owner" && person.company !== "home") {
+    return Response.json({ error: "Customer company records are not available to the Oasward platform operator. Use the company's approved support-access process." }, { status: 403 });
+  }
   const scope = scopeOf(person);
   const [company, brief, trial] = await Promise.all([
     readCompany(person.id, scope),
@@ -65,6 +68,9 @@ export async function POST(request: Request) {
     checkVendor?: string;
   } | null;
   if (!body) return Response.json({ error: "Nothing was sent." }, { status: 400 });
+  if (person.id === "owner" && person.company !== "home" && body.open !== "home") {
+    return Response.json({ error: "The Oasward platform operator may only return to the platform workspace from a customer company. Customer records and actions require the company's own CEO." }, { status: 403 });
+  }
   const scope = scopeOf(person);
   const hold = async <T>(job: () => Promise<T>): Promise<T> => {
     const shared = store();

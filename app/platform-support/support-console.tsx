@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { startAuthentication, startRegistration } from "@simplewebauthn/browser";
+import StaffAdmin from "./staff-admin";
 
 type Session = {
   id: string;
@@ -119,6 +120,7 @@ export default function SupportConsole() {
         <p style={{ margin: 0, color: "var(--soft)" }}>A separate staff identity. Customer accounts and staff accounts never share credentials.</p>
       </header>
       {loading ? <section className="hero"><p>Checking your support session…</p></section> : session ? (
+        <>
         <section className="hero">
           <p className="kicker">Authenticated operator</p>
           <h2 style={{ fontSize: 28 }}>{session.displayName}</h2>
@@ -132,6 +134,8 @@ export default function SupportConsole() {
           </div>
           <p className="fine">Session expires {new Date(session.expiresAt).toLocaleString()}.</p>
         </section>
+        <StaffAdmin onNeedPasskey={signIn} key={session.authenticatedAt} />
+        </>
       ) : (
         <>
           <section className="hero">

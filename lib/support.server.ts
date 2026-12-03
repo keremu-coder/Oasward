@@ -18,7 +18,7 @@ const WORDS: Record<string, string> = {
 };
 export const sayWhy = (error: unknown) => WORDS[plainCause(error)] ?? WORDS[String((error as Error | null)?.message ?? "").match(/support_grants_\w+/)?.[0] ?? ""] ?? "That did not work. Nothing was changed.";
 
-export type Owner = { tenant: string; owner: string };
+export type Owner = { tenant: string; owner: string; key: string };
 
 /** The core company for a live-book company (made the first time). */
 export async function coreOwner(key: string, name: string): Promise<Owner> {
@@ -26,7 +26,7 @@ export async function coreOwner(key: string, name: string): Promise<Owner> {
     const out = await db.query("select core.legacy_org($1,$2,$3,$4) as org", [key, name, "The owner", "support"]);
     return out.rows[0].org as { tenant_id: string; owner_identity_id: string };
   });
-  return { tenant: org.tenant_id, owner: org.owner_identity_id };
+  return { tenant: org.tenant_id, owner: org.owner_identity_id, key };
 }
 
 export type GrantInput = { scope: unknown; hours: unknown; reason: unknown };

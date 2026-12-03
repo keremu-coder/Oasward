@@ -46,7 +46,7 @@ create table support_auth_challenges (
   created_at timestamptz not null default now(),
   used_at timestamptz,
   check ((purpose = 'registration' and operator_id is null and invite_id is not null)
-      or (purpose = 'login' and operator_id is not null and invite_id is null)),
+      or (purpose = 'login' and operator_id is null and invite_id is null)),
   check (expires_at > created_at and expires_at <= created_at + interval '5 minutes')
 );
 create index support_auth_challenges_open on support_auth_challenges(expires_at) where used_at is null;
@@ -184,23 +184,28 @@ begin
   return query select op, sess, inv.display_name, expiry;
 end $$;
 
--- Unknown, suspended and credential-less addresses return no rows. The HTTP layer must
--- return the same public response for all three cases to avoid account enumeration.
-create function core.begin_support_login(p_email text, p_challenge_hash bytea)
-returns table(challenge_id uuid, operator_id uuid, display_name text, credential_id text,
-              public_key bytea, sign_count bigint, transports text[])
+-- Discoverable credentials avoid email-based account enumeration. Every active
+-- authenticator must have been registered with residentKey and user verification required.
+create function core.begin_support_login(p_challenge_hash bytea)
+returns table(challenge_id uuid)
 language plpgsql security definer set search_path = core, pg_temp as $$
-declare op support_operators; challenge uuid;
+declare challenge uuid;
 begin
   if p_challenge_hash is null or octet_length(p_challenge_hash) <> 32 then return; end if;
-  select * into op from support_operators where email = lower(btrim(coalesce(p_email, ''))) and status = 'active';
-  if not found or not exists (select 1 from support_operator_credentials c where c.operator_id = op.id and c.revoked_at is null) then return; end if;
-  update support_auth_challenges set used_at = now() where operator_id = op.id and purpose = 'login' and used_at is null;
-  insert into support_auth_challenges(challenge_hash, purpose, operator_id, expires_at)
-  values(p_challenge_hash, 'login', op.id, now() + interval '5 minutes') returning id into challenge;
-  return query select challenge, op.id, op.display_name, c.credential_id, c.public_key, c.sign_count, c.transports
-    from support_operator_credentials c where c.operator_id = op.id and c.revoked_at is null;
+  insert into support_auth_challenges(challenge_hash, purpose, expires_at)
+  values(p_challenge_hash, 'login', now() + interval '5 minutes') returning id into challenge;
+  return query select challenge;
 end $$;
+
+-- The credential ID comes from the signed WebAuthn assertion. Only the trusted server
+-- can call this function to obtain the public key needed to verify that assertion.
+create function core.get_support_credential(p_credential_id text)
+returns table(operator_id uuid, display_name text, public_key bytea, sign_count bigint, transports text[])
+language sql security definer set search_path = core, pg_temp as $$
+  select o.id, o.display_name, c.public_key, c.sign_count, c.transports
+  from support_operator_credentials c join support_operators o on o.id = c.operator_id
+  where c.credential_id = p_credential_id and c.revoked_at is null and o.status = 'active'
+$$;
 
 -- The challenge is consumed and the sign counter advanced in the same transaction as
 -- session creation. Replaying a verified assertion cannot mint a second session.
@@ -213,11 +218,11 @@ begin
   select * into ch from support_auth_challenges where id = p_challenge_id and challenge_hash = p_challenge_hash
     and purpose = 'login' and used_at is null and expires_at > now() for update;
   if not found then raise exception 'support_challenge_invalid_or_used'; end if;
-  select * into op from support_operators where id = ch.operator_id and status = 'active';
-  if not found then raise exception 'support_operator_inactive'; end if;
   select * into cred from support_operator_credentials where credential_id = p_credential_id
-    and operator_id = op.id and revoked_at is null for update;
+    and revoked_at is null for update;
   if not found then raise exception 'support_credential_not_found'; end if;
+  select * into op from support_operators where id = cred.operator_id and status = 'active';
+  if not found then raise exception 'support_operator_inactive'; end if;
   if p_new_sign_count is null or p_new_sign_count < 0 or (cred.sign_count > 0 and p_new_sign_count <= cred.sign_count) then
     raise exception 'support_credential_counter_invalid';
   end if;
@@ -251,7 +256,8 @@ end $$;
 revoke all on function core.create_support_operator_invite(text,text,bytea,integer,uuid) from public, oasward_app, oasward_auth, oasward_support, oasward_support_auth;
 revoke all on function core.begin_support_registration(bytea,bytea) from public, oasward_app, oasward_auth, oasward_support, oasward_support_admin;
 revoke all on function core.complete_support_registration(bytea,uuid,bytea,text,bytea,bigint,text[],bytea) from public, oasward_app, oasward_auth, oasward_support, oasward_support_admin;
-revoke all on function core.begin_support_login(text,bytea) from public, oasward_app, oasward_auth, oasward_support, oasward_support_admin;
+revoke all on function core.begin_support_login(bytea) from public, oasward_app, oasward_auth, oasward_support, oasward_support_admin;
+revoke all on function core.get_support_credential(text) from public, oasward_app, oasward_auth, oasward_support, oasward_support_admin;
 revoke all on function core.complete_support_login(uuid,bytea,text,bigint,bytea) from public, oasward_app, oasward_auth, oasward_support, oasward_support_admin;
 revoke all on function core.read_support_session(uuid,bytea) from public, oasward_app, oasward_auth, oasward_support, oasward_support_admin;
 revoke all on function core.revoke_support_session(uuid,bytea) from public, oasward_app, oasward_auth, oasward_support, oasward_support_admin;
@@ -259,7 +265,8 @@ revoke all on function core.revoke_support_session(uuid,bytea) from public, oasw
 grant execute on function core.create_support_operator_invite(text,text,bytea,integer,uuid) to oasward_support_admin;
 grant execute on function core.begin_support_registration(bytea,bytea) to oasward_support_auth;
 grant execute on function core.complete_support_registration(bytea,uuid,bytea,text,bytea,bigint,text[],bytea) to oasward_support_auth;
-grant execute on function core.begin_support_login(text,bytea) to oasward_support_auth;
+grant execute on function core.begin_support_login(bytea) to oasward_support_auth;
+grant execute on function core.get_support_credential(text) to oasward_support_auth;
 grant execute on function core.complete_support_login(uuid,bytea,text,bigint,bytea) to oasward_support_auth;
 grant execute on function core.read_support_session(uuid,bytea) to oasward_support_auth;
 grant execute on function core.revoke_support_session(uuid,bytea) to oasward_support_auth;

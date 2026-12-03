@@ -150,6 +150,17 @@ export function isOwner(person: { id: string } | null | undefined): boolean {
   return Boolean(person && person.id === "owner");
 }
 
+/** The legal owner of the active company. The install operator is not a customer owner. */
+export function isCompanyOwner(person: { id: string; role: string; company: string } | null | undefined): boolean {
+  if (!person || person.role !== "chairman") return false;
+  return (person.id === "owner" && person.company === "home") || (person.id === CEO_ID && person.company !== "home");
+}
+
+/** True when the install operator has selected a customer company. */
+export function isPlatformOperatorInCustomerCompany(person: { id: string; company: string } | null | undefined): boolean {
+  return Boolean(person && person.id === "owner" && person.company !== "home");
+}
+
 /** Which company a signed-in person's reads and writes belong to. The owner follows the company they have open. Everyone else, the chief executive included, is tied to their own. */
 export function scopeOf(person: { id: string; company: string }): string | undefined {
   return person.id === "owner" ? undefined : person.company;
@@ -276,7 +287,12 @@ export async function liveSeat(token: string | null): Promise<{ id: string; name
     const group = await readGroup();
     const open = group.openBy.owner === "home" || group.companies.some((item) => item.id === group.openBy.owner) ? group.openBy.owner : "home";
     const book = await readBook(open || "home");
-    return { id: "owner", name: book.seats.owner || "The owner", role: "chairman", company: open || "home" };
+    return {
+      id: "owner",
+      name: open === "home" ? (book.seats.owner || "The owner") : "Oasward platform operator",
+      role: open === "home" ? "chairman" : "witness",
+      company: open || "home",
+    };
   }
   const company = await heldCompany(parsed.co || "home");
   if (!company || (parsed.co && parsed.co !== company)) return null;
@@ -1267,6 +1283,33 @@ export async function confirmOwnerPhone(digits: string): Promise<{ error: string
       await writeFactors(factors, "home");
     }
     await forgiven("alert", "owner", "", "home");
+    return { ok: true };
+  });
+}
+
+/** Verifies the active company's own chairman factor. It never falls back to the install owner's factor. */
+export async function confirmCompanyOwnerPhone(request: Request, digits: string): Promise<{ error: string; locked?: boolean } | { ok: true }> {
+  const person = await liveSeat(readCookie(request));
+  if (!isCompanyOwner(person)) return { error: "Only this company's owner can approve this action." };
+  const scope = person.id === "owner" ? "home" : person.company;
+  return exclusive(`factors:${scope}`, async () => {
+    const source = clientSource(request);
+    const left = await lockedFor("alert", person.id, source, scope);
+    if (left > 0) return { error: tooMany(left), locked: true };
+    const factors = await readFactors(scope);
+    const factor = factors[person.id];
+    if (!factor) return { error: "Set up the six numbers on your phone first. This company action needs the company's own owner." };
+    if (!totpMatches(factor.secret, digits)) {
+      const index = factor.backup.findIndex((hash) => codeMatches(hash, digits));
+      if (index < 0) {
+        await missed("alert", person.id, source, scope);
+        return { error: "Those six numbers do not match. Nothing was changed." };
+      }
+      factor.backup.splice(index, 1);
+      factors[person.id] = factor;
+      await writeFactors(factors, scope);
+    }
+    await forgiven("alert", person.id, source, scope);
     return { ok: true };
   });
 }

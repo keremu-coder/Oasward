@@ -1,4 +1,5 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { isIP } from "node:net";
 import {
   generateAuthenticationOptions,
   generateRegistrationOptions,
@@ -113,11 +114,19 @@ function openCeremony(request: Request, expectedKind: Ceremony["kind"]): Ceremon
   }
 }
 
+function rateKey(): Buffer {
+  const value = process.env.OASWARD_SUPPORT_AUTH_RATE_KEY || "";
+  const key = Buffer.from(value.trim(), "base64url");
+  if (key.length !== 32) throw new Error("OASWARD_SUPPORT_AUTH_RATE_KEY must be a base64url-encoded 32-byte key.");
+  return key;
+}
+
 function sourceHash(request: Request, action: string, extra?: string): Buffer[] {
-  const rawSource = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim()
-    || request.headers.get("x-real-ip")?.trim()
-    || "unknown";
-  const key = pepper();
+  // Use the platform-set single-address header. Do not trust a client-supplied
+  // X-Forwarded-For list, which can be prefixed with attacker-chosen values.
+  const candidate = request.headers.get("x-real-ip")?.trim() || "";
+  const rawSource = isIP(candidate) ? candidate : "unknown";
+  const key = rateKey();
   const values = [`${action}:source:${rawSource}`];
   if (extra) values.push(`${action}:extra:${extra}`);
   return values.map((value) => createHmac("sha256", key).update(value).digest());

@@ -30,7 +30,7 @@ async function whoAmIOnce(company: Owner, seat: Seat): Promise<Me | { error: str
       let identity: string;
       if (seat.role === "chairman") {
         const companyBindingValid =
-          seat.companyKey === company.key &&
+          company.key !== undefined && seat.companyKey === company.key &&
           (company.key === "home" || /^co-[a-f0-9]{8}$/.test(company.key));
         const isGroupOwner = seat.id === "owner" && companyBindingValid;
         const isCustomerCeo = seat.id === "ceo" && company.key !== "home" && companyBindingValid;

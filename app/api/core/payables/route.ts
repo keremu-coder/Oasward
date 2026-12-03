@@ -36,12 +36,12 @@ export const POST = serial(async (request: Request) => {
   if (body.action === "bank") {
     // The bank step is recorded by the company's system identity. Only a seat that may instruct payments can ask for it.
     if (!permissions.includes("payment.instruct")) return Response.json({ error: "Your seat cannot do this step." }, { status: 403 });
-    const system = await whoAmI(company, { id: "_system", name: "Oasward bank steps", role: "system" });
+    const system = await whoAmI(company, { id: "_system", name: "Oasward bank steps", role: "system", companyKey: key });
     result = "error" in system ? system : await recordBankReference(company, system.identity, body.payment, body.reference);
   } else if (body.action === "send") {
     // Sends through the rail: the simulated bank for a demo, the connected bank for a live company. Same seat rule as recording a reference by hand.
     if (!permissions.includes("payment.instruct")) return Response.json({ error: "Your seat cannot do this step." }, { status: 403 });
-    const system = await whoAmI(company, { id: "_system", name: "Oasward bank steps", role: "system" });
+    const system = await whoAmI(company, { id: "_system", name: "Oasward bank steps", role: "system", companyKey: key });
     result = "error" in system ? system : await sendThroughRail(company, system.identity, body.payment);
   } else if (body.action === "confirm-from-bank") {
     result = await confirmFromRail(company, me, body.payment);

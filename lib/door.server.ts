@@ -161,9 +161,9 @@ export function isPlatformOperatorInCustomerCompany(person: { id: string; compan
   return Boolean(person && person.id === "owner" && person.company !== "home");
 }
 
-/** Which company a signed-in person's reads and writes belong to. The owner follows the company they have open. Everyone else, the chief executive included, is tied to their own. */
-export function scopeOf(person: { id: string; company: string }): string | undefined {
-  return person.id === "owner" ? undefined : person.company;
+/** Resolve a seat's data scope. The platform operator is always confined to the platform workspace; a customer CEO is confined to their own company. */
+export function scopeOf(person: { id: string; company: string }): string {
+  return person.id === "owner" ? "home" : person.company;
 }
 
 async function doorList(company = "home"): Promise<DoorPerson[]> {

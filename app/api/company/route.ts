@@ -68,8 +68,13 @@ export async function POST(request: Request) {
     checkVendor?: string;
   } | null;
   if (!body) return Response.json({ error: "Nothing was sent." }, { status: 400 });
-  if (person.id === "owner" && person.company !== "home" && body.open !== "home") {
-    return Response.json({ error: "The Oasward platform operator may only return to the platform workspace from a customer company. Customer records and actions require the company's own CEO." }, { status: 403 });
+  if (person.id === "owner" && person.company !== "home") {
+    if (body.open !== "home") {
+      return Response.json({ error: "The Oasward platform operator may only return to the platform workspace from a customer company. Customer records and actions require the company's own CEO." }, { status: 403 });
+    }
+    const returned = await openCompany("home", person.id);
+    if ("error" in returned) return Response.json({ error: returned.error }, { status: 400 });
+    return Response.json({ ok: true, workspace: "home" }, { headers: { "cache-control": "no-store" } });
   }
   const scope = scopeOf(person);
   const hold = async <T>(job: () => Promise<T>): Promise<T> => {

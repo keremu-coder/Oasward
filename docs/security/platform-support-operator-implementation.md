@@ -52,7 +52,8 @@ The support authentication runtime uses a separate database connection. It must 
 Required server configuration before staff authentication can run:
 
 - `OASWARD_SUPPORT_AUTH_URL`: the separately provisioned support-auth database connection string.
-- `OASWARD_SUPPORT_AUTH_PEPPER`: a base64url-encoded 32-byte secret used to sign ceremony cookies and HMAC rate-limit keys.
+- `OASWARD_SUPPORT_AUTH_PEPPER`: a base64url-encoded 32-byte secret used only to sign ceremony cookies.
+- `OASWARD_SUPPORT_AUTH_RATE_KEY`: a separate base64url-encoded 32-byte secret used to HMAC rate-limit keys. The runtime trusts only a validated platform-provided `x-real-ip` address and never stores the raw address.
 - `OASWARD_CORE_CA`: the database provider's CA certificate where required by the existing verified database TLS policy.
 - `MAVREN_ORIGIN`: the pinned HTTPS site origin used for WebAuthn origin and RP-ID validation.
 

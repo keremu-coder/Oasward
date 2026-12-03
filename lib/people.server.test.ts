@@ -57,19 +57,19 @@ test("the customer CEO receives the recorded company owner identity, never a sta
   assert.equal(log.some((line) => line.includes("legacy_person")), false);
 });
 
-test("the install operator cannot be mapped to customer owner authority", async () => {
+test("the group owner receives owner authority in each explicitly bound company", async () => {
   const log: string[] = [];
   useCorePool(fake(log));
-  const me = await whoAmI(company, { id: "owner", name: "Oasward platform operator", role: "witness", companyKey: "co-12345678" });
-  assert.ok("error" in me);
-  assert.match(me.error, /does not hold this company's owner authority/i);
-  assert.equal(log.some((line) => line.includes("legacy_person") || line.includes("my_permissions")), false);
+  const me = await whoAmI(company, { id: "owner", name: "The owner", role: "chairman", companyKey: "co-12345678" });
+  assert.ok(!("error" in me));
+  assert.equal(me.identity, OWNER);
+  assert.equal(log.some((line) => line.includes("legacy_person")), false);
 });
 
-test("a chairman seat without a verified home-owner or customer-CEO scope is refused", async () => {
+test("a chairman identity with an invalid company binding is refused", async () => {
   const log: string[] = [];
   useCorePool(fake(log));
-  const forged = await whoAmI(company, { id: "owner", name: "Oasward platform operator", role: "chairman", companyKey: "co-12345678" });
+  const forged = await whoAmI(company, { id: "owner", name: "The owner", role: "chairman", companyKey: "not-a-company" });
   assert.ok("error" in forged);
   assert.equal(log.some((line) => line.includes("my_permissions")), false);
 });

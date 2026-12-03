@@ -1293,6 +1293,7 @@ export async function confirmOwnerPhone(digits: string): Promise<{ error: string
 /** Verifies the active company's own chairman factor. It never falls back to the install owner's factor. */
 export async function confirmCompanyOwnerPhone(request: Request, digits: string): Promise<{ error: string; locked?: boolean } | { ok: true }> {
   const person = await liveSeat(readCookie(request));
+  if (!person) return { error: "Sign in as yourself." };
   if (!isCompanyOwner(person)) return { error: "Only this company's owner can approve this action." };
   const scope = person.id === "owner" ? "home" : person.company;
   return exclusive(`factors:${scope}`, async () => {

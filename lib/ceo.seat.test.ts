@@ -66,6 +66,9 @@ test("a company CEO sees only their company and cannot reach the install", async
   assert.equal(mine.status, 200);
   const body = await mine.json();
   assert.equal(body.person.id, "ceo");
+  const adopt = await import("../app/api/adopt/route");
+  const ownExport = await adopt.GET(req(token));
+  assert.equal(ownExport.status, 200, "the company's own CEO can export their own company records");
   const eraseBook = await door.eraseAccount(req(token), "DELETE", true);
   assert.ok("error" in eraseBook && eraseBook.status === 403, "a customer CEO cannot bypass the formal company offboarding and evidence-retention process");
 
@@ -131,6 +134,10 @@ test("the install operator is not the customer owner while a customer company is
   assert.equal((await ledger.GET(req(token))).status, 403, "the operator cannot read the customer ledger");
   const coreMe = await import("../app/api/core/me/route");
   assert.equal((await coreMe.GET(req(token))).status, 403, "the operator is refused before customer core identity or records are loaded");
+  const adopt = await import("../app/api/adopt/route");
+  assert.equal((await adopt.GET(req(token))).status, 403, "the operator cannot export customer records");
+  const supportReport = await import("../app/api/support/report/route");
+  assert.equal((await supportReport.GET(req(token))).status, 403, "the operator cannot generate customer-specific support diagnostics");
   const holds = await import("../app/api/core/holds/route");
   assert.equal((await holds.GET(req(token))).status, 403, "the operator cannot access customer holds");
   const support = await import("../app/api/support/access/route");

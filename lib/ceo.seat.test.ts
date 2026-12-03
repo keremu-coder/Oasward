@@ -107,3 +107,42 @@ test("a chief executive changes their own code, and the owner can reset a lost o
   assert.ok("error" in (await door.resetCeoCode(req(await door.issueSeat("ceo", started.companyId)), made.id, OWNER_CODE, "temp-code-5555")), "a chief executive cannot reset a code");
   assert.ok("error" in (await door.resetCeoCode(owner, "no-such-id", OWNER_CODE, "temp-code-5555")), "only a running company");
 });
+
+test("the install operator is not the customer owner while a customer company is open", async () => {
+  const { door, started } = await startCompany("Estuary Industrial Ltd");
+  assert.ok(!("error" in await door.openCompany(started.companyId, "owner")));
+  const token = await door.issueSeat("owner");
+  const operator = await door.liveSeat(token);
+  assert.ok(operator);
+  assert.equal(operator!.id, "owner");
+  assert.equal(operator!.company, started.companyId);
+  assert.equal(operator!.role, "witness");
+  assert.equal(door.isOwner(operator), true, "the install identity remains identifiable");
+  assert.equal(door.isCompanyOwner(operator), false, "the operator is not this company's owner");
+
+  const company = await import("../app/api/company/route");
+  const companyRead = await company.GET(req(token));
+  assert.equal(companyRead.status, 403, "the operator cannot read customer company data");
+  const ledger = await import("../app/api/ledger/route");
+  assert.equal((await ledger.GET(req(token))).status, 403, "the operator cannot read the customer ledger");
+  const holds = await import("../app/api/core/holds/route");
+  assert.equal((await holds.GET(req(token))).status, 403, "the operator cannot access customer holds");
+  const support = await import("../app/api/support/access/route");
+  assert.equal((await support.GET(req(token))).status, 403, "the operator cannot manage customer support grants");
+  const bank = await import("../app/api/bank/route");
+  assert.equal((await bank.POST(req(token, "http://127.0.0.1/api/bank", { method: "POST", body: JSON.stringify({ action: "link" }) }))).status, 403,
+    "the operator cannot link a customer's bank");
+  const alerts = await import("../app/api/alert/route");
+  assert.equal((await alerts.POST(req(token, "http://127.0.0.1/api/alert", { method: "POST", body: JSON.stringify({ email: "intruder@example.test" }) }))).status, 403,
+    "the operator cannot change customer alerts");
+  const certificate = await import("../app/api/certificate/route");
+  assert.equal((await certificate.GET(req(token))).status, 403, "the operator cannot issue a customer certificate");
+  const erased = await door.eraseAccount(req(token), "DELETE", true);
+  assert.ok("error" in erased && erased.status === 403, "the operator cannot erase customer data");
+
+  const returned = await company.POST(req(token, "http://127.0.0.1/api/company", { method: "POST", body: JSON.stringify({ open: "home" }) }));
+  assert.equal(returned.status, 200, "the operator can safely return to the platform workspace");
+  const home = await door.liveSeat(await door.issueSeat("owner"));
+  assert.equal(home?.company, "home");
+  assert.equal(home?.role, "chairman");
+});

@@ -305,7 +305,7 @@ grant execute on function core.create_support_operator_invite(text,text,bytea,in
 grant execute on function core.begin_support_registration(bytea,bytea) to oasward_support_auth;
 grant execute on function core.complete_support_registration(bytea,uuid,bytea,text,bytea,bigint,text[],bytea) to oasward_support_auth;
 grant execute on function core.begin_support_login(bytea) to oasward_support_auth;
-grant execute on function core.get_support_credential(text) to oasward_support_auth;
+grant execute on function core.get_support_credential(uuid,bytea,text) to oasward_support_auth;
 grant execute on function core.complete_support_login(uuid,bytea,text,bigint,bytea) to oasward_support_auth;
 grant execute on function core.read_support_session(uuid,bytea) to oasward_support_auth;
 grant execute on function core.revoke_support_session(uuid,bytea) to oasward_support_auth;

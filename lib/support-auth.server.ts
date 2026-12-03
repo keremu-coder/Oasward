@@ -12,12 +12,12 @@ import { siteOrigin } from "@/lib/site";
 
 const CHALLENGE_COOKIE = "oasward-support-challenge";
 const SESSION_COOKIE = process.env.NODE_ENV === "production" ? "__Host-oasward-support-session" : "oasward-support-session";
-const CHALLENGE_SECONDS = 5 * 60;
+export const CHALLENGE_SECONDS = 5 * 60;
 const SESSION_SECONDS = 12 * 60 * 60;
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type Ceremony = {
-  kind: "registration" | "login";
+  kind: "registration" | "login" | "credential";
   challengeId: string;
   challenge: string;
   challengeHash: string;
@@ -25,7 +25,7 @@ type Ceremony = {
   expiresAt: number;
 };
 
-type SupportSession = {
+export type SupportSession = {
   id: string;
   token: string;
 };
@@ -37,7 +37,7 @@ function pepper(): Buffer {
   return key;
 }
 
-function relyingParty(): { origin: string; rpID: string } {
+export function relyingParty(): { origin: string; rpID: string } {
   const url = new URL(siteOrigin());
   if (process.env.NODE_ENV === "production" && url.protocol !== "https:") {
     throw new Error("The Oasward support authentication origin must use HTTPS.");
@@ -45,11 +45,11 @@ function relyingParty(): { origin: string; rpID: string } {
   return { origin: url.origin, rpID: url.hostname };
 }
 
-function sha256(value: string | Buffer): Buffer {
+export function sha256(value: string | Buffer): Buffer {
   return createHash("sha256").update(value).digest();
 }
 
-function challengeHash(challenge: string): Buffer {
+export function challengeHash(challenge: string): Buffer {
   return sha256(Buffer.from(challenge, "base64url"));
 }
 
@@ -68,11 +68,11 @@ function secureAttribute(): string {
   return process.env.NODE_ENV === "production" ? "; Secure" : "";
 }
 
-function setChallengeCookie(value: string): string {
+export function setChallengeCookie(value: string): string {
   return `${CHALLENGE_COOKIE}=${encodeURIComponent(value)}; HttpOnly; Path=/api/support-auth; SameSite=Strict; Max-Age=${CHALLENGE_SECONDS}${secureAttribute()}`;
 }
 
-function clearChallengeCookie(): string {
+export function clearChallengeCookie(): string {
   return `${CHALLENGE_COOKIE}=; HttpOnly; Path=/api/support-auth; SameSite=Strict; Max-Age=0${secureAttribute()}`;
 }
 
@@ -84,13 +84,13 @@ function clearSessionCookie(): string {
   return `${SESSION_COOKIE}=; HttpOnly; Path=/; SameSite=Strict; Max-Age=0${secureAttribute()}`;
 }
 
-function sealCeremony(ceremony: Ceremony): string {
+export function sealCeremony(ceremony: Ceremony): string {
   const body = Buffer.from(JSON.stringify(ceremony)).toString("base64url");
   const signature = createHmac("sha256", pepper()).update(body).digest("base64url");
   return `${body}.${signature}`;
 }
 
-function openCeremony(request: Request, expectedKind: Ceremony["kind"]): Ceremony | null {
+export function openCeremony(request: Request, expectedKind: Ceremony["kind"]): Ceremony | null {
   const value = readCookie(request, CHALLENGE_COOKIE);
   if (!value) return null;
   const [body, signature, extra] = value.split(".");
@@ -132,7 +132,7 @@ function sourceHash(request: Request, action: string, extra?: string): Buffer[] 
   return values.map((value) => createHmac("sha256", key).update(value).digest());
 }
 
-async function rateAllowed(request: Request, action: string, extra?: string): Promise<boolean> {
+export async function rateAllowed(request: Request, action: string, extra?: string): Promise<boolean> {
   const keys = sourceHash(request, action, extra);
   return withSupportAuth(async (db) => {
     let allowed = true;
@@ -147,7 +147,7 @@ async function rateAllowed(request: Request, action: string, extra?: string): Pr
   });
 }
 
-function sessionFromRequest(request: Request): SupportSession | null {
+export function sessionFromRequest(request: Request): SupportSession | null {
   const value = readCookie(request, SESSION_COOKIE);
   if (!value) return null;
   const dot = value.indexOf(".");

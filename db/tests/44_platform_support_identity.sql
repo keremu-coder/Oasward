@@ -30,6 +30,16 @@ begin
     not pg_has_role('oasward_app', 'oasward_support', 'MEMBER'),
     'ordinary app is not a member of the support role'
   );
+  perform t.ok(
+    not has_table_privilege('oasward_app', 'core.support_operators', 'SELECT')
+      and not has_table_privilege('oasward_app', 'core.support_operator_sessions', 'SELECT'),
+    'ordinary app cannot read support identity or session records'
+  );
+  perform t.ok(
+    not has_table_privilege('oasward_support', 'core.support_operators', 'SELECT')
+      and not has_table_privilege('oasward_support', 'core.support_operator_sessions', 'SELECT'),
+    'support runtime cannot read identity tables directly'
+  );
 
   insert into core.support_operators (id, email, display_name)
   values (operator_id, 'support.test@example.invalid', 'Support Test Operator');

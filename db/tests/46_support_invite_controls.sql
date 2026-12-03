@@ -61,6 +61,8 @@ begin
   perform t.ok(not has_function_privilege('oasward_support_auth', 'core.sweep_support_auth()', 'EXECUTE'), 'the sign-in role cannot run the cleanup');
   perform t.ok(has_function_privilege('oasward_support_admin', 'core.sweep_support_auth()', 'EXECUTE'), 'the support administrator role can run the cleanup');
   perform t.ok(not has_table_privilege('oasward_support_admin', 'core.support_invite_events', 'SELECT') and not has_table_privilege('oasward_app', 'core.support_invite_events', 'SELECT'), 'no runtime role reads the trail table directly');
+  perform t.ok((select bool_and(relrowsecurity) from pg_class where relnamespace = 'core'::regnamespace and relkind = 'r' and relname in ('support_operators','support_operator_sessions','support_operator_credentials','support_operator_invites','support_auth_challenges','support_auth_rate_limits','support_invite_events')), 'row security is on for every staff table');
+  perform t.ok(not has_function_privilege('oasward_app', 'core.close_support_sessions_on_operator_status()', 'EXECUTE'), 'the session-closing trigger function is not executable by the app');
 end $$;
 
 rollback;

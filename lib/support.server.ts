@@ -18,7 +18,7 @@ const WORDS: Record<string, string> = {
 };
 export const sayWhy = (error: unknown) => WORDS[plainCause(error)] ?? WORDS[String((error as Error | null)?.message ?? "").match(/support_grants_\w+/)?.[0] ?? ""] ?? "That did not work. Nothing was changed.";
 
-export type Owner = { tenant: string; owner: string; key: string };
+export type Owner = { tenant: string; owner: string; key?: string };
 
 /** The core company for a live-book company (made the first time). */
 export async function coreOwner(key: string, name: string): Promise<Owner> {

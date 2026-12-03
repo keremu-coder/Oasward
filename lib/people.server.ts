@@ -29,9 +29,10 @@ async function whoAmIOnce(company: Owner, seat: Seat): Promise<Me | { error: str
     return await withTenant(company.tenant, async (db) => {
       let identity: string;
       if (seat.role === "chairman") {
-        const isHomeOwner = seat.id === "owner" && seat.companyKey === "home";
-        const isCustomerCeo = seat.id === "ceo" && Boolean(seat.companyKey && seat.companyKey !== "home");
-        if (!isHomeOwner && !isCustomerCeo) {
+        const companyBindingValid = seat.companyKey === "home" || /^co-[a-f0-9]{8}$/.test(seat.companyKey);
+        const isGroupOwner = seat.id === "owner" && companyBindingValid;
+        const isCustomerCeo = seat.id === "ceo" && seat.companyKey !== "home" && companyBindingValid;
+        if (!isGroupOwner && !isCustomerCeo) {
           throw new Error("company_owner_identity_required: this seat is not the recorded owner of this company");
         }
         identity = company.owner;

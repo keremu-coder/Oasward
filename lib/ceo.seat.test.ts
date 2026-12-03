@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { totp } from "./totp";
 
 process.chdir(mkdtempSync(path.join(tmpdir(), "oasward-ceo-")));
 process.env.MAVREN_SESSION_SECRET = "h".repeat(40);
@@ -140,4 +141,26 @@ test("the group owner retains oversight across companies while the CEO stays com
   assert.equal(door.isCompanyOwner(ceo), true);
   assert.equal(door.scopeOf(ceo!), started.companyId);
   assert.ok("error" in await door.openCompany("home", "ceo"));
+});
+
+test("group owner and subsidiary CEO prove their own separate owner factors", async () => {
+  const { door, started } = await startCompany("Harbour Energy Services Ltd");
+
+  const ownerSetup = await door.beginSignIn("owner", OWNER_CODE, "owner-phone", "home");
+  assert.equal(ownerSetup.step, "setup");
+  if (ownerSetup.step !== "setup" || !ownerSetup.secret) throw new Error("group owner factor setup did not start");
+  await door.finishSignIn(ownerSetup.cookie, totp(ownerSetup.secret));
+
+  const ceoSetup = await door.beginSignIn("ceo", CEO_CODE, "ceo-phone", started.companyId);
+  assert.equal(ceoSetup.step, "setup");
+  if (ceoSetup.step !== "setup" || !ceoSetup.secret) throw new Error("CEO factor setup did not start");
+  await door.finishSignIn(ceoSetup.cookie, totp(ceoSetup.secret));
+
+  const ceoRequest = req(await door.issueSeat("ceo", started.companyId));
+  const ownerCodeForCeo = await door.confirmCompanyOwnerPhone(ceoRequest, totp(ownerSetup.secret));
+  assert.ok("error" in ownerCodeForCeo, "the group owner's factor cannot stand in for the subsidiary CEO's factor");
+  assert.deepEqual(await door.confirmCompanyOwnerPhone(ceoRequest, totp(ceoSetup.secret)), { ok: true });
+
+  const groupOwnerRequest = req(await door.issueSeat("owner"));
+  assert.deepEqual(await door.confirmCompanyOwnerPhone(groupOwnerRequest, totp(ownerSetup.secret)), { ok: true });
 });

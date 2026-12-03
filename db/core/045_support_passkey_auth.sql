@@ -205,7 +205,7 @@ create function core.complete_support_registration(
   p_invite_hash bytea, p_challenge_id uuid, p_challenge_hash bytea, p_credential_id text,
   p_public_key bytea, p_sign_count bigint, p_transports text[], p_session_hash bytea
 ) returns table(operator_id uuid, session_id uuid, email text, display_name text, expires_at timestamptz)
-language plpgsql security definer set search_path = core, pg_temp as $
+language plpgsql security definer set search_path = core, pg_temp as $$
 declare inv support_operator_invites; ch support_auth_challenges; op uuid; sess uuid; expiry timestamptz;
 begin
   select * into inv from support_operator_invites invrow
@@ -215,7 +215,7 @@ begin
    where chrow.id = p_challenge_id and chrow.challenge_hash = p_challenge_hash and chrow.invite_id = inv.id
      and chrow.purpose = 'registration' and chrow.used_at is null and chrow.expires_at > now() for update;
   if not found then raise exception 'support_challenge_invalid_or_used'; end if;
-  if exists (select 1 from support_operators where email = inv.email) then raise exception 'support_operator_exists'; end if;
+  if exists (select 1 from support_operators so where so.email = inv.email) then raise exception 'support_operator_exists'; end if;
   if p_credential_id is null or length(p_credential_id) not between 1 and 1024
      or p_public_key is null or octet_length(p_public_key) not between 1 and 4096
      or p_sign_count is null or p_sign_count < 0
@@ -261,7 +261,7 @@ $cred$;
 create function core.complete_support_login(
   p_challenge_id uuid, p_challenge_hash bytea, p_credential_id text, p_new_sign_count bigint, p_session_hash bytea
 ) returns table(operator_id uuid, session_id uuid, email text, display_name text, expires_at timestamptz)
-language plpgsql security definer set search_path = core, pg_temp as $
+language plpgsql security definer set search_path = core, pg_temp as $$
 declare ch support_auth_challenges; op support_operators; cred support_operator_credentials; sess uuid; expiry timestamptz;
 begin
   select * into ch from support_auth_challenges chrow where chrow.id = p_challenge_id and chrow.challenge_hash = p_challenge_hash

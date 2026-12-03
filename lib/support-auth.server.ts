@@ -241,7 +241,8 @@ export async function supportRegistrationOptions(request: Request, inviteToken: 
 export async function supportRegistrationVerify(request: Request, response: RegistrationResponseJSON): Promise<AuthRouteResult> {
   const ceremony = openCeremony(request, "registration");
   if (!ceremony || !ceremony.inviteHash) return { ok: false, status: 401, error: "Restart the invitation enrollment." };
-  if (!(await rateAllowed(request, "registration-verify", ceremony.inviteHash))) {
+  const inviteHash = ceremony.inviteHash; // checked above; kept in a constant so the check still holds inside the callback below
+  if (!(await rateAllowed(request, "registration-verify", inviteHash))) {
     return { ok: false, status: 429, error: "Too many enrollment attempts. Try again later." };
   }
   const { origin, rpID } = relyingParty();
@@ -258,7 +259,7 @@ export async function supportRegistrationVerify(request: Request, response: Regi
   const result = await withSupportAuth(async (db) => db.query(
     "select operator_id, session_id, email, display_name, expires_at from core.complete_support_registration($1::bytea,$2::uuid,$3::bytea,$4::text,$5::bytea,$6::bigint,$7::text[],$8::bytea)",
     [
-      Buffer.from(ceremony.inviteHash, "base64url"),
+      Buffer.from(inviteHash, "base64url"),
       ceremony.challengeId,
       Buffer.from(ceremony.challengeHash, "base64url"),
       credential.id,

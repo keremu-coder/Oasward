@@ -4,7 +4,7 @@ import { useCorePool, type Pool } from "./core.server";
 import { allowSupport, cleanGrant, endSupport, listSupport, sayWhy } from "./support.server";
 
 const T = "11111111-1111-4111-8111-111111111111";
-const who = { tenant: T, owner: T };
+const who = { tenant: T, owner: T, key: "home" };
 
 function fake(log: string[], failOn?: string, failWith = "fresh_authentication_required: x"): Pool {
   const client = {

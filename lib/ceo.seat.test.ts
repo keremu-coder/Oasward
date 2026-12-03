@@ -120,6 +120,8 @@ test("the install operator is not the customer owner while a customer company is
   assert.equal(door.isOwner(operator), true, "the install identity remains identifiable");
   assert.equal(door.isCompanyOwner(operator), false, "the operator is not this company's owner");
 
+  const enter = await import("../app/api/enter/route");
+  assert.equal((await enter.GET(req(token))).status, 403, "the operator cannot inspect the customer sign-in door or staff roster");
   const company = await import("../app/api/company/route");
   const companyRead = await company.GET(req(token));
   assert.equal(companyRead.status, 403, "the operator cannot read customer company data");

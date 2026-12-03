@@ -183,7 +183,7 @@ revoke all on function core.record_support_access(uuid, text, text, text, text)
   from public, oasward_app, oasward_auth, oasward_support;
 revoke all on function core.authorize_support_access(uuid, uuid, uuid, bytea, uuid, text, text, text)
   from public, oasward_app, oasward_auth;
-grant execute on function core.authorize_support_access(uuid, uuid, uuid, bytea, text, text, text)
+grant execute on function core.authorize_support_access(uuid, uuid, uuid, bytea, uuid, text, text, text)
   to oasward_support;
 
 reset role;

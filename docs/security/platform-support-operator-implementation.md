@@ -15,8 +15,8 @@ Migration 044 establishes the separate Oasward platform-support identity boundar
 Migration 045 adds the separate staff authentication data model and restricted database interface.
 
 - Passkey public keys and authenticator counters are stored separately from customer credentials.
-- Staff login uses discoverable passkeys, so the login flow does not ask for an email address or reveal whether an account exists. Enrollment must require a resident credential and user verification.
-- Login credential lookup is bound to a live, unused challenge.
+- Staff login uses discoverable passkeys. It does not ask for an email address or reveal whether an account exists.
+- Enrollment requires a resident credential and user verification.
 - Registration requires an unexpired, single-use invitation.
 - Registration and login challenges expire after five minutes and can be consumed only once.
 - Challenge values and session tokens are stored only as SHA-256 hashes.
@@ -29,33 +29,62 @@ Migration 045 adds the separate staff authentication data model and restricted d
 - A database-backed rate limiter accepts only HMAC-derived keys. The database never stores raw email addresses or IP addresses for rate limiting.
 - Neither role has direct table access. Neither is granted to the ordinary app, customer auth, or support data-access roles.
 
-## Runtime contract
+## Implemented staff authentication
 
-The future support-auth service must:
+The isolated staff authentication service now includes:
 
-1. Use a separately provisioned database login that is a member only of `oasward_support_auth`.
-2. Generate WebAuthn challenges with the server library.
-3. Hash challenges before storing them through the database functions.
-4. Verify expected challenge, exact configured origin, RP ID and user verification on the server.
-5. Store only a hash of a high-entropy opaque session token.
-6. Set the token in a Secure, HttpOnly, SameSite cookie with a narrow path and bounded expiry.
-7. Resolve operator and session identity from the server-side session, never from browser-supplied IDs.
-8. Use a separate `oasward_support` database connection for customer-data authorization.
-9. Call `core.authorize_support_access` for every individual customer data read, using the exact owner-approved grant ID.
-10. Stop before reading customer data unless that authorization returns true.
+- Passkey registration options and verification routes.
+- Discoverable passkey login options and verification routes.
+- Server-signed, five-minute ceremony cookies.
+- Secure, HttpOnly, SameSite=Strict session cookies.
+- High-entropy opaque session tokens, with only token hashes stored in PostgreSQL.
+- Session inspection and logout/revocation routes.
+- Session rotation when an operator re-authenticates.
+- Rate limits on login and enrollment ceremonies.
+- A separate `/platform-support` workspace for sign-in, invite-only enrollment, session status and re-authentication.
+
+The workspace does not display customer records. It is not a customer-data support console yet.
+
+## Runtime contract and required configuration
+
+The support authentication runtime uses a separate database connection. It must be a login role that is a member only of `oasward_support_auth`. It must not inherit `oasward_app`, `oasward_auth`, `oasward_core`, or `oasward_support` privileges.
+
+Required server configuration before staff authentication can run:
+
+- `OASWARD_SUPPORT_AUTH_URL`: the separately provisioned support-auth database connection string.
+- `OASWARD_SUPPORT_AUTH_PEPPER`: a base64url-encoded 32-byte secret used to sign ceremony cookies and HMAC rate-limit keys.
+- `OASWARD_CORE_CA`: the database provider's CA certificate where required by the existing verified database TLS policy.
+- `MAVREN_ORIGIN`: the pinned HTTPS site origin used for WebAuthn origin and RP-ID validation.
+
+These settings have not been added to production. No login-capable database role or credential has been created.
+
+The runtime must continue to:
+
+1. Verify the exact expected challenge, configured origin, RP ID and user verification on the server.
+2. Resolve operator and session identity from the server-side session, never from browser-supplied IDs.
+3. Use a separate `oasward_support` database connection for customer-data authorization.
+4. Call `core.authorize_support_access` for every individual customer-data read, using the exact owner-approved grant ID.
+5. Stop before reading customer data unless that authorization returns true.
 
 The support runtime must never reuse customer login cookies, customer passkeys, customer identities, or customer authorization.
 
-## Deliberate limits
+## Remaining work
 
-The migrations establish the database boundary and ceremony/session functions. They do not yet implement the HTTP passkey routes, staff login interface, invitation delivery, support workspace, support read APIs, rate limiting, or operational bootstrap of the first platform administrator.
+- Controlled bootstrap of the first Oasward platform administrator.
+- An administrator-only invitation issuance and delivery workflow.
+- Provisioning of the dedicated support-auth database login and server secrets, after explicit approval.
+- A separate support data-access connection and narrowly scoped customer diagnostics/read-summary handlers.
+- Fresh owner-grant authorization before each individual customer-data read.
+- Audit, abuse, recovery and end-to-end browser tests for the complete staff workflow.
 
-No login-capable database role or credential has been created. The first support administrator must be provisioned through a separately reviewed, controlled bootstrap procedure. No public staff registration is allowed.
+No public staff registration is allowed. Do not expose support customer-data APIs until every read is bound to the exact active owner grant and the separate support database role.
 
-No production migration was applied. No production roles, passwords, secrets, deployments, or customer data were changed.
+## Production boundary
+
+No production migration was applied. No production database role, password, secret, deployment, environment setting or customer data was changed. PR #139 remains unchanged.
 
 ## Verification
 
-The repository's isolated database suite is `bash db/test.sh`. Migration 045 and test 45 are included in its ordered migration/test run. The new SQL test covers invite-only enrollment, one-time challenge consumption, credential counter advancement, session token matching, session revocation, operator suspension, append-only records and role separation.
+The repository's isolated database suite is `bash db/test.sh`. Migration 045 and test 45 are included in its ordered migration/test run. The new SQL test covers invite-only enrollment, one-time challenge consumption, discoverable credential lookup, authenticator counter advancement, session token matching, rate limits, session revocation, operator suspension, append-only records and role separation.
 
-Do not treat the staff authentication system as production-ready until the migration tests, application checks, and the HTTP WebAuthn implementation all pass review.
+Do not treat the staff authentication system as production-ready until the full database and application CI, the controlled bootstrap process, and the remaining customer-data access boundary are complete and reviewed.

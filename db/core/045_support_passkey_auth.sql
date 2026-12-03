@@ -55,6 +55,41 @@ revoke all on support_operator_credentials, support_operator_invites, support_au
   from public, oasward_app, oasward_auth, oasward_support, oasward_support_auth, oasward_support_admin;
 grant all on support_operator_credentials, support_operator_invites, support_auth_challenges to oasward_core;
 
+-- Rate-limit keys are HMACs produced by the trusted auth service. Raw IPs and emails
+-- never enter this table. Separate keys can enforce both per-source and per-ceremony limits.
+create table support_auth_rate_limits (
+  key_hash bytea primary key check (octet_length(key_hash) = 32),
+  window_started_at timestamptz not null,
+  attempts integer not null check (attempts >= 1),
+  updated_at timestamptz not null default now()
+);
+revoke all on support_auth_rate_limits from public, oasward_app, oasward_auth, oasward_support, oasward_support_auth, oasward_support_admin;
+grant all on support_auth_rate_limits to oasward_core;
+
+create function core.take_support_auth_attempt(p_key_hash bytea, p_limit integer, p_window_seconds integer)
+returns boolean
+language plpgsql security definer set search_path = core, pg_temp as $
+declare attempt_count integer;
+begin
+  if p_key_hash is null or octet_length(p_key_hash) <> 32
+     or p_limit is null or p_limit < 1 or p_limit > 100
+     or p_window_seconds is null or p_window_seconds < 30 or p_window_seconds > 3600 then
+    return false;
+  end if;
+  insert into support_auth_rate_limits as current_limit(key_hash, window_started_at, attempts, updated_at)
+  values(p_key_hash, now(), 1, now())
+  on conflict (key_hash) do update set
+    window_started_at = case
+      when current_limit.window_started_at <= now() - make_interval(secs => p_window_seconds) then now()
+      else current_limit.window_started_at end,
+    attempts = case
+      when current_limit.window_started_at <= now() - make_interval(secs => p_window_seconds) then 1
+      else current_limit.attempts + 1 end,
+    updated_at = now()
+  returning attempts into attempt_count;
+  return attempt_count <= p_limit;
+end $;
+
 create function core.support_operator_credential_guard() returns trigger
 language plpgsql set search_path = core, pg_temp as $$
 begin
@@ -256,6 +291,7 @@ begin
   return found;
 end $$;
 
+revoke all on function core.take_support_auth_attempt(bytea,integer,integer) from public, oasward_app, oasward_auth, oasward_support, oasward_support_admin;
 revoke all on function core.create_support_operator_invite(text,text,bytea,integer,uuid) from public, oasward_app, oasward_auth, oasward_support, oasward_support_auth;
 revoke all on function core.begin_support_registration(bytea,bytea) from public, oasward_app, oasward_auth, oasward_support, oasward_support_admin;
 revoke all on function core.complete_support_registration(bytea,uuid,bytea,text,bytea,bigint,text[],bytea) from public, oasward_app, oasward_auth, oasward_support, oasward_support_admin;
@@ -265,6 +301,7 @@ revoke all on function core.complete_support_login(uuid,bytea,text,bigint,bytea)
 revoke all on function core.read_support_session(uuid,bytea) from public, oasward_app, oasward_auth, oasward_support, oasward_support_admin;
 revoke all on function core.revoke_support_session(uuid,bytea) from public, oasward_app, oasward_auth, oasward_support, oasward_support_admin;
 
+grant execute on function core.take_support_auth_attempt(bytea,integer,integer) to oasward_support_auth;
 grant execute on function core.create_support_operator_invite(text,text,bytea,integer,uuid) to oasward_support_admin;
 grant execute on function core.begin_support_registration(bytea,bytea) to oasward_support_auth;
 grant execute on function core.complete_support_registration(bytea,uuid,bytea,text,bytea,bigint,text[],bytea) to oasward_support_auth;

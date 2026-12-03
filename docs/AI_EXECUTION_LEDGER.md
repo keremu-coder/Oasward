@@ -1,0 +1,9 @@
+# AI execution ledger
+
+Statuses: NOT_STARTED, IN_PROGRESS, BLOCKED, COMPLETED_VERIFIED, COMPLETED_PENDING_EXTERNAL_ACTION, NEEDS_REVIEW, REJECTED.
+
+Only COMPLETED_VERIFIED means the code and the relevant tests support that status. This file records assignments from the point it was created. It does not restate older work as if it had been re-run.
+
+| ID | Date | Owner | Issue or PR | Files | Objective | Status | Tests | Result | Remaining | Commit | Next |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| A-047-RACE | 2026-12-03 | Grok | PR #144 | `db/core/047_support_staff_admin.sql`, `db/tests/47_staff_status_race.sh`, `docs/security/platform-support-bootstrap-and-invitations.md` | Stop two staff administrators suspending each other at the same time and leaving nobody active. | NEEDS_REVIEW | `db/tests/47_support_staff_admin.sql` (existing, CI), `db/tests/47_staff_status_race.sh` (new). Postgres could not be installed in this session, so the new test was not run here. GitHub database job is the verification. | Lock every active operator in id order before a status change, then re-check the session. | Migration 047 is not applied to production. Do not apply it without founder approval. | See the commit on `support-staff-admin`. | Founder decision on applying 044–047 to production, then the customer-approved support-access gate. |

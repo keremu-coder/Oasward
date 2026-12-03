@@ -106,16 +106,23 @@ begin
   return done;
 end $$;
 
--- Suspend or revoke ANOTHER operator. You cannot do it to yourself, so at least one active operator always remains (you).
+-- Suspend or revoke ANOTHER operator. You cannot do it to yourself.
+-- Status changes lock every active operator first, in a fixed order. Two administrators cannot suspend each other
+-- at the same time and leave nobody who can sign in. A session that is no longer active is refused after the lock.
 create function core.staff_set_status(p_session uuid, p_token_hash bytea, p_target uuid, p_status text) returns boolean
 language plpgsql security definer set search_path = core, pg_temp as $$
-declare me uuid := core.support_staff_actor(p_session, p_token_hash, true); changed integer;
+declare me uuid; changed integer;
 begin
   if p_status not in ('suspended', 'revoked') then raise exception 'staff_status_invalid'; end if;
+  perform 1 from support_operators where status = 'active' order by id for update;
+  me := core.support_staff_actor(p_session, p_token_hash, true);
   if p_target is null or p_target = me then raise exception 'staff_cannot_change_self'; end if;
   update support_operators set status = p_status where id = p_target and status = 'active';
   get diagnostics changed = row_count;
   if changed = 0 then return false; end if;
+  if not exists (select 1 from support_operators where id = me and status = 'active') then
+    raise exception 'staff_session_invalid';
+  end if;
   insert into support_staff_events(actor_operator_id, kind, target_operator_id)
   values(me, case p_status when 'suspended' then 'operator_suspended' else 'operator_revoked' end, p_target);
   return true;

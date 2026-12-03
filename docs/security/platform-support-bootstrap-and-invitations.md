@@ -59,7 +59,7 @@ An administrator signed in to `/platform-support` can now see all staff, invite 
 
 Rules the database enforces (test `db/tests/47_support_staff_admin.sql`):
 
-- You cannot suspend or revoke yourself, so one active administrator always remains.
+- You cannot suspend or revoke yourself. Status changes lock every active operator first, in id order, then check the session again. Two administrators cannot suspend each other at the same time and leave nobody active (`db/tests/47_staff_status_race.sh`).
 - You cannot remove your last passkey, and you can hold at most five.
 - A suspended operator's sessions end at once, and the status cannot be changed again.
 - A passkey-adding challenge cannot be used to sign in, and an old or wrong challenge is refused.

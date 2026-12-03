@@ -1913,7 +1913,9 @@ function publicRow(item: Registration): RegistrationRow {
 
 async function registryOwner(request: Request): Promise<{ id: string } | null> {
   const person = await liveSeat(readCookie(request));
-  return person && person.role === "chairman" && person.id === "owner" ? { id: person.id } : null;
+  // Platform registration authority belongs to the signed install-owner identity,
+  // not to the chairman role of whichever customer workspace is selected.
+  return person && person.id === "owner" ? { id: person.id } : null;
 }
 
 /** Every registration, newest first, for the owner. The invitation key is never in it. */

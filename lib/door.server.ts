@@ -150,20 +150,15 @@ export function isOwner(person: { id: string } | null | undefined): boolean {
   return Boolean(person && person.id === "owner");
 }
 
-/** The legal owner of the active company. The install operator is not a customer owner. */
+/** The active company's owner: the group owner across its companies, or that company's chief executive within their own company. */
 export function isCompanyOwner(person: { id: string; role: string; company: string } | null | undefined): boolean {
   if (!person || person.role !== "chairman") return false;
-  return (person.id === "owner" && person.company === "home") || (person.id === CEO_ID && person.company !== "home");
+  return person.id === "owner" || (person.id === CEO_ID && person.company !== "home");
 }
 
-/** True when the install operator has selected a customer company. */
-export function isPlatformOperatorInCustomerCompany(person: { id: string; company: string } | null | undefined): boolean {
-  return Boolean(person && person.id === "owner" && person.company !== "home");
-}
-
-/** Resolve a seat's data scope. The platform operator is always confined to the platform workspace; a customer CEO is confined to their own company. */
-export function scopeOf(person: { id: string; company: string }): string {
-  return person.id === "owner" ? "home" : person.company;
+/** Which company a signed-in person's reads and writes belong to. The group owner follows the company they have open. Everyone else, the chief executive included, is tied to their own. */
+export function scopeOf(person: { id: string; company: string }): string | undefined {
+  return person.id === "owner" ? undefined : person.company;
 }
 
 async function doorList(company = "home"): Promise<DoorPerson[]> {
@@ -286,12 +281,8 @@ export async function liveSeat(token: string | null): Promise<{ id: string; name
     if ((parsed.v ?? 0) !== (gens.owner ?? 0)) return null;
     const group = await readGroup();
     const open = group.openBy.owner === "home" || group.companies.some((item) => item.id === group.openBy.owner) ? group.openBy.owner : "home";
-    if (open === "home") {
-      const book = await readBook("home");
-      return { id: "owner", name: book.seats.owner || "The owner", role: "chairman", company: "home" };
-    }
-    // Do not load customer company records into a platform-operator session.
-    return { id: "owner", name: "Oasward platform operator", role: "witness", company: open };
+    const book = await readBook(open || "home");
+    return { id: "owner", name: book.seats.owner || "The owner", role: "chairman", company: open || "home" };
   }
   const company = await heldCompany(parsed.co || "home");
   if (!company || (parsed.co && parsed.co !== company)) return null;
@@ -1133,13 +1124,8 @@ export async function eraseAccount(
   const person = await liveSeat(readCookie(request));
   if (!person) return { error: "Sign in on this device, then delete the seat.", status: 401 };
   if (word.trim().toUpperCase() !== "DELETE") return { error: "Type DELETE to confirm.", status: 400 };
-  if (isPlatformOperatorInCustomerCompany(person)) {
-    return { error: "Return to the Oasward platform workspace before deleting the platform account. Customer company data cannot be deleted from an operator session.", status: 403 };
-  }
-  if (book && !(person.id === "owner" && person.company === "home")) {
-    return { error: "Company records cannot be erased from a customer seat. Use the formal company offboarding process so evidence and retention controls remain intact.", status: 403 };
-  }
-  const scope = person.id === "owner" ? "home" : person.company;
+  if (book && !isOwner(person)) return { error: "Only the group owner can erase the company copy.", status: 403 };
+  const scope = isOwner(person) ? "home" : person.company;
   await exclusive(`erase:${scope}:${person.id}`, async () => {
     const codes = await readCodes(scope);
     if (codes[person.id]) {
@@ -1165,13 +1151,13 @@ export async function eraseAccount(
     if (changed) await writeSealed(STRIKES, strikes);
     await forgetSources(person.id, scope);
     await bumpGen(person.id, scope);
-    const company = await readBook(scope);
-    if (book && isCompanyOwner(person)) {
-      await writeCompany(emptyCompany(), scope);
+    const company = await readBook(isOwner(person) ? person.company : scope);
+    if (book && isOwner(person)) {
+      await writeCompany(emptyCompany(), person.company);
     } else if (company.seats[person.id]) {
       const seats = { ...company.seats };
       delete seats[person.id];
-      await writeCompany({ ...company, seats }, scope);
+      await writeCompany({ ...company, seats }, isOwner(person) ? person.company : scope);
     }
   });
   try {
@@ -1915,9 +1901,7 @@ function publicRow(item: Registration): RegistrationRow {
 
 async function registryOwner(request: Request): Promise<{ id: string } | null> {
   const person = await liveSeat(readCookie(request));
-  // Platform registration authority belongs to the signed install-owner identity,
-  // not to the chairman role of whichever customer workspace is selected.
-  return person && person.id === "owner" ? { id: person.id } : null;
+  return person && person.role === "chairman" && person.id === "owner" ? { id: person.id } : null;
 }
 
 /** Every registration, newest first, for the owner. The invitation key is never in it. */

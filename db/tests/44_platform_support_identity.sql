@@ -7,6 +7,7 @@ declare
   own uuid := (fixture->>'owner')::uuid;
   step uuid;
   grant_id uuid;
+  summary_grant_id uuid;
   operator_id uuid := gen_random_uuid();
   session_id uuid := gen_random_uuid();
   token_hash bytea := decode(repeat('ab', 32), 'hex');
@@ -19,7 +20,7 @@ begin
     'ordinary app cannot call the legacy caller-named staff audit function'
   );
   perform t.ok(
-    not has_function_privilege('oasward_app', 'core.authorize_support_access(uuid,uuid,uuid,bytea,text,text,text)', 'EXECUTE'),
+    not has_function_privilege('oasward_app', 'core.authorize_support_access(uuid,uuid,uuid,bytea,uuid,text,text,text)', 'EXECUTE'),
     'ordinary app cannot assert an Oasward support identity'
   );
   perform t.ok(
@@ -56,26 +57,38 @@ begin
   perform t.ok(grant_id is not null, 'customer owner consent is created through the existing authority flow');
 
   result := core.authorize_support_access(
-    tn, operator_id, session_id, token_hash, 'diagnostics',
+    tn, operator_id, session_id, token_hash, grant_id, 'diagnostics',
     'Investigate the reported dashboard loading problem', 'support-test-allow'
   );
   perform t.eq(result, true, 'active operator, fresh session and active owner grant allow the scoped access');
 
   result := core.authorize_support_access(
-    tn, operator_id, session_id, decode(repeat('cd', 32), 'hex'), 'diagnostics',
+    tn, operator_id, session_id, decode(repeat('cd', 32), 'hex'), grant_id, 'diagnostics',
     'Investigate the reported dashboard loading problem', 'support-test-wrong-token'
   );
   perform t.eq(result, false, 'a wrong session token hash is denied');
 
   result := core.authorize_support_access(
-    tn, operator_id, session_id, token_hash, 'raw_records',
+    tn, operator_id, session_id, token_hash, grant_id, 'raw_records',
     'Investigate the reported dashboard loading problem', 'support-test-bad-scope'
   );
   perform t.eq(result, false, 'unsupported scopes are denied');
 
+  step := core.record_step_up(tn, own, 'totp');
+  summary_grant_id := core.grant_support_access(
+    tn, own, 'read_summary', 'Test operator suspension enforcement', 2, step, 'support-test'
+  );
+
+  perform core.revoke_support_access(tn, own, grant_id, 'support-test-revoke');
+  result := core.authorize_support_access(
+    tn, operator_id, session_id, token_hash, grant_id, 'diagnostics',
+    'Investigate the reported dashboard loading problem', 'support-test-revoked-grant'
+  );
+  perform t.eq(result, false, 'revoked customer consent denies the next support access');
+
   update core.support_operators set status = 'suspended' where id = operator_id;
   result := core.authorize_support_access(
-    tn, operator_id, session_id, token_hash, 'diagnostics',
+    tn, operator_id, session_id, token_hash, summary_grant_id, 'read_summary',
     'Investigate the reported dashboard loading problem', 'support-test-suspended'
   );
   perform t.eq(result, false, 'suspended operators are denied');

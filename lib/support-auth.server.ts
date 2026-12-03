@@ -194,22 +194,20 @@ export async function supportRegistrationOptions(request: Request, inviteToken: 
     return { ok: false, status: 429, error: "Too many enrollment attempts. Try again later." };
   }
   const { rpID } = relyingParty();
-  const options = await withSupportAuth(async (db) => {
+  const invite = await withSupportAuth(async (db) => {
     const result = await db.query(
-      "select invite_id, email, display_name, challenge_id from core.begin_support_registration($1::bytea,$2::bytea)",
-      [inviteHash, Buffer.alloc(32)],
+      "select invite_id, email, display_name from core.read_support_invite($1::bytea)",
+      [inviteHash],
     );
     return result.rows[0] ?? null;
   });
-  // Replace the placeholder challenge with a real random WebAuthn challenge in a second
-  // begin call. The first call is intentionally not used to create a browser ceremony.
-  if (!options) return { ok: false, status: 400, error: "This invitation is invalid or has expired." };
+  if (!invite) return { ok: false, status: 400, error: "This invitation is invalid or has expired." };
   const generated = await generateRegistrationOptions({
     rpName: "Oasward",
     rpID,
-    userName: String(options.email),
-    userDisplayName: String(options.display_name),
-    userID: Buffer.from(String(options.invite_id).replace(/-/g, ""), "hex"),
+    userName: String(invite.email),
+    userDisplayName: String(invite.display_name),
+    userID: Buffer.from(String(invite.invite_id).replace(/-/g, ""), "hex"),
     attestationType: "none",
     authenticatorSelection: { residentKey: "required", userVerification: "required" },
   });
@@ -235,6 +233,9 @@ export async function supportRegistrationOptions(request: Request, inviteToken: 
 export async function supportRegistrationVerify(request: Request, response: RegistrationResponseJSON): Promise<AuthRouteResult> {
   const ceremony = openCeremony(request, "registration");
   if (!ceremony || !ceremony.inviteHash) return { ok: false, status: 401, error: "Restart the invitation enrollment." };
+  if (!(await rateAllowed(request, "registration-verify", ceremony.inviteHash))) {
+    return { ok: false, status: 429, error: "Too many enrollment attempts. Try again later." };
+  }
   const { origin, rpID } = relyingParty();
   const verified = await verifyRegistrationResponse({
     response,
@@ -263,13 +264,9 @@ export async function supportRegistrationVerify(request: Request, response: Regi
   if (!row) return { ok: false, status: 401, error: "The invitation could not be completed." };
   const token = session.token;
   const operatorId = String(row.operator_id);
-  const email = String((await withSupportAuth((db) => db.query(
-    "select email from core.support_operators where id = $1::uuid",
-    [operatorId],
-  ))).rows[0]?.email || "");
   return {
     ok: true,
-    operator: { id: operatorId, email, displayName: String(row.display_name) },
+    operator: { id: operatorId, email: String(row.email), displayName: String(row.display_name) },
     cookies: [issueSessionCookie(String(row.session_id), token), clearChallengeCookie()],
   };
 }
@@ -277,6 +274,9 @@ export async function supportRegistrationVerify(request: Request, response: Regi
 export async function supportLoginVerify(request: Request, response: AuthenticationResponseJSON): Promise<AuthRouteResult> {
   const ceremony = openCeremony(request, "login");
   if (!ceremony) return { ok: false, status: 401, error: "Restart sign-in and try again." };
+  if (!(await rateAllowed(request, "login-verify"))) {
+    return { ok: false, status: 429, error: "Too many sign-in attempts. Try again later." };
+  }
   const { origin, rpID } = relyingParty();
   const challengeHashBuffer = Buffer.from(ceremony.challengeHash, "base64url");
   const credentialResult = await withSupportAuth((db) => db.query(
@@ -306,13 +306,16 @@ export async function supportLoginVerify(request: Request, response: Authenticat
   const row = result.rows[0];
   if (!row) return { ok: false, status: 401, error: "The passkey could not be verified." };
   const operatorId = String(row.operator_id);
-  const identity = await withSupportAuth((db) => db.query(
-    "select email from core.support_operators where id = $1::uuid",
-    [operatorId],
-  ));
+  const prior = sessionFromRequest(request);
+  if (prior) {
+    await withSupportAuth((db) => db.query(
+      "select core.revoke_support_session($1::uuid,$2::bytea)",
+      [prior.id, sha256(prior.token)],
+    ));
+  }
   return {
     ok: true,
-    operator: { id: operatorId, email: String(identity.rows[0]?.email || ""), displayName: String(row.display_name) },
+    operator: { id: operatorId, email: String(row.email), displayName: String(row.display_name) },
     cookies: [issueSessionCookie(String(row.session_id), session.token), clearChallengeCookie()],
   };
 }

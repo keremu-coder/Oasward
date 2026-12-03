@@ -17,6 +17,9 @@ export async function GET(request: Request) {
   if (foreign) return foreign;
   const person = await liveSeat(readCookie(request));
   if (!person) return Response.json({ error: "Sign in as yourself." }, { status: 401 });
+  if (person.id === "owner" && person.company !== "home") {
+    return Response.json({ error: "Customer company records are not available to the Oasward platform operator. Use the company's approved support-access process." }, { status: 403 });
+  }
   const scope = scopeOf(person);
   try {
     const [company, storedLedger] = await Promise.all([readCompany(person.id, scope), readLedger(scope)]);
@@ -32,6 +35,9 @@ export const POST = serial(async (request: Request) => {
   if (foreign) return foreign;
   const person = await liveSeat(readCookie(request));
   if (!person) return Response.json({ error: "Sign in as yourself." }, { status: 401 });
+  if (person.id === "owner" && person.company !== "home") {
+    return Response.json({ error: "The Oasward platform operator cannot change a customer's ledger." }, { status: 403 });
+  }
   const next = (await request.json().catch(() => null)) as Ledger | null;
   if (!next) return Response.json({ error: "Nothing was sent." }, { status: 400 });
   const scope = scopeOf(person);
@@ -74,8 +80,11 @@ export const PUT = serial(async (request: Request) => {
   if (foreign) return foreign;
   const person = await liveSeat(readCookie(request));
   if (!person) return Response.json({ error: "Sign in as yourself." }, { status: 401 });
+  if (person.id === "owner" && person.company !== "home") {
+    return Response.json({ error: "The Oasward platform operator cannot restore or change a customer's ledger." }, { status: 403 });
+  }
   if (person.role !== "chairman") {
-    return Response.json({ error: "Only the owner can restore the sample. A decision cannot be wiped." }, { status: 403 });
+    return Response.json({ error: "Only the company owner can restore the sample. A decision cannot be wiped." }, { status: 403 });
   }
   try {
     return await exclusive("ledger", async () => {

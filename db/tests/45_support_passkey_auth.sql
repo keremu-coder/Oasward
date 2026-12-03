@@ -25,6 +25,17 @@ begin
     and not has_table_privilege('oasward_support_auth', 'core.support_operator_invites', 'SELECT')
     and not has_table_privilege('oasward_support_auth', 'core.support_auth_challenges', 'SELECT'),
     'support auth runtime cannot read credential, invitation or challenge tables directly');
+  perform t.ok(has_function_privilege('oasward_support_auth', 'core.take_support_auth_attempt(bytea,integer,integer)', 'EXECUTE'),
+    'support auth role can use the database-backed rate limiter');
+  perform t.ok(not has_function_privilege('oasward_app', 'core.take_support_auth_attempt(bytea,integer,integer)', 'EXECUTE'),
+    'ordinary application cannot consume or reset staff auth rate limits');
+  perform t.eq(core.take_support_auth_attempt(decode(repeat('ab', 32), 'hex'), 2, 600), true,
+    'first authentication attempt is within limit');
+  perform t.eq(core.take_support_auth_attempt(decode(repeat('ab', 32), 'hex'), 2, 600), true,
+    'second authentication attempt is within limit');
+  perform t.eq(core.take_support_auth_attempt(decode(repeat('ab', 32), 'hex'), 2, 600), false,
+    'third authentication attempt is rate limited');
+
   perform t.ok(not has_table_privilege('oasward_app', 'core.support_operator_credentials', 'SELECT'),
     'ordinary application cannot read staff passkeys');
 

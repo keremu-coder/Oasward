@@ -127,6 +127,8 @@ test("the install operator is not the customer owner while a customer company is
   assert.equal(companyRead.status, 403, "the operator cannot read customer company data");
   const ledger = await import("../app/api/ledger/route");
   assert.equal((await ledger.GET(req(token))).status, 403, "the operator cannot read the customer ledger");
+  const coreMe = await import("../app/api/core/me/route");
+  assert.equal((await coreMe.GET(req(token))).status, 403, "the operator is refused before customer core identity or records are loaded");
   const holds = await import("../app/api/core/holds/route");
   assert.equal((await holds.GET(req(token))).status, 403, "the operator cannot access customer holds");
   const support = await import("../app/api/support/access/route");

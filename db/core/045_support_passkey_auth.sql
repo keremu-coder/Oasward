@@ -144,7 +144,7 @@ begin
   if p_token_hash is null or octet_length(p_token_hash) <> 32 or p_challenge_hash is null or octet_length(p_challenge_hash) <> 32 then return; end if;
   select * into inv from support_operator_invites
    where token_hash = p_token_hash and accepted_at is null and expires_at > now() for update;
-  if not found or exists (select 1 from support_operators where email = inv.email) then return; end if;
+  if not found or exists (select 1 from support_operators so where so.email = inv.email) then return; end if;
   update support_auth_challenges set used_at = now()
    where invite_id = inv.id and purpose = 'registration' and used_at is null;
   insert into support_auth_challenges(challenge_hash, purpose, invite_id, expires_at)

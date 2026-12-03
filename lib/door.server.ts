@@ -1136,7 +1136,9 @@ export async function eraseAccount(
   if (isPlatformOperatorInCustomerCompany(person)) {
     return { error: "Return to the Oasward platform workspace before deleting the platform account. Customer company data cannot be deleted from an operator session.", status: 403 };
   }
-  if (book && !isCompanyOwner(person)) return { error: "Only this company's owner can erase the company copy.", status: 403 };
+  if (book && !(person.id === "owner" && person.company === "home")) {
+    return { error: "Company records cannot be erased from a customer seat. Use the formal company offboarding process so evidence and retention controls remain intact.", status: 403 };
+  }
   const scope = person.id === "owner" ? "home" : person.company;
   await exclusive(`erase:${scope}:${person.id}`, async () => {
     const codes = await readCodes(scope);

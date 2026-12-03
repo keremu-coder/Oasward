@@ -74,7 +74,17 @@ export async function POST(request: Request) {
     }
     const returned = await openCompany("home", person.id);
     if ("error" in returned) return Response.json({ error: returned.error }, { status: 400 });
-    return Response.json({ ok: true, workspace: "home" }, { headers: { "cache-control": "no-store" } });
+    const homeSeat = await liveSeat(readCookie(request));
+    if (!homeSeat || homeSeat.id !== "owner" || homeSeat.company !== "home") {
+      return Response.json({ error: "The platform workspace could not be restored. Sign in again." }, { status: 503 });
+    }
+    const [homeBook, homeLedger, homeGroup] = await Promise.all([readCompany(homeSeat.id), readLedger(), readGroup()]);
+    return Response.json({
+      company: hideInvoiceNumbers(homeBook, homeSeat.role),
+      ledger: homeLedger,
+      group: publicGroup(homeGroup, true),
+      workspace: "home",
+    }, { headers: { "cache-control": "no-store" } });
   }
   const scope = scopeOf(person);
   const hold = async <T>(job: () => Promise<T>): Promise<T> => {

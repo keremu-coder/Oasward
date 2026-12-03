@@ -6,7 +6,8 @@ import { retireSeat, sayWhy, whoAmI } from "./people.server";
 const T = "11111111-1111-4111-8111-111111111111";
 const OWNER = "22222222-2222-4222-8222-222222222222";
 const PERSON = "33333333-3333-4333-8333-333333333333";
-const company = { tenant: T, owner: OWNER };
+const company = { tenant: T, owner: OWNER, key: "co-12345678" };
+const home = { tenant: T, owner: OWNER, key: "home" };
 
 function fake(log: string[], failWith?: string): Pool {
   const client = {
@@ -25,7 +26,7 @@ function fake(log: string[], failWith?: string): Pool {
 test("the owner is never mapped through the seat door", async () => {
   const log: string[] = [];
   useCorePool(fake(log));
-  const me = await whoAmI(company, { id: "owner", name: "The owner", role: "chairman", companyKey: "home" });
+  const me = await whoAmI(home, { id: "owner", name: "The owner", role: "chairman", companyKey: "home" });
   assert.ok(!("error" in me) && me.identity === OWNER);
   assert.equal(log.some((line) => line.includes("legacy_person")), false);
 });
@@ -69,7 +70,7 @@ test("the group owner receives owner authority in each explicitly bound company"
 test("a chairman identity with an invalid company binding is refused", async () => {
   const log: string[] = [];
   useCorePool(fake(log));
-  const forged = await whoAmI(company, { id: "owner", name: "The owner", role: "chairman", companyKey: "not-a-company" });
+  const forged = await whoAmI(company, { id: "owner", name: "The owner", role: "chairman", companyKey: "co-87654321" });
   assert.ok("error" in forged);
   assert.equal(log.some((line) => line.includes("my_permissions")), false);
 });
@@ -80,4 +81,13 @@ test("an owner identity without an explicit company binding is refused", async (
   const unbound = await whoAmI(company, { id: "owner", name: "The owner", role: "chairman", companyKey: "" });
   assert.ok("error" in unbound);
   assert.equal(log.some((line) => line.includes("my_permissions") || line.includes("legacy_person")), false);
+});
+
+test("an owner binding for one company cannot be reused against another tenant", async () => {
+  const log: string[] = [];
+  useCorePool(fake(log));
+  const wrongTenant = { tenant: T, owner: OWNER, key: "co-87654321" };
+  const me = await whoAmI(wrongTenant, { id: "owner", name: "The owner", role: "chairman", companyKey: "co-12345678" });
+  assert.ok("error" in me);
+  assert.equal(log.some((line) => line.includes("my_permissions")), false);
 });

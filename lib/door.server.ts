@@ -150,7 +150,13 @@ export function isOwner(person: { id: string } | null | undefined): boolean {
   return Boolean(person && person.id === "owner");
 }
 
-/** Which company a signed-in person's reads and writes belong to. The owner follows the company they have open. Everyone else, the chief executive included, is tied to their own. */
+/** The active company's owner: the group owner across its companies, or that company's chief executive within their own company. */
+export function isCompanyOwner(person: { id: string; role: string; company: string } | null | undefined): boolean {
+  if (!person || person.role !== "chairman") return false;
+  return person.id === "owner" || (person.id === CEO_ID && person.company !== "home");
+}
+
+/** Which company a signed-in person's reads and writes belong to. The group owner follows the company they have open. Everyone else, the chief executive included, is tied to their own. */
 export function scopeOf(person: { id: string; company: string }): string | undefined {
   return person.id === "owner" ? undefined : person.company;
 }
@@ -1118,7 +1124,7 @@ export async function eraseAccount(
   const person = await liveSeat(readCookie(request));
   if (!person) return { error: "Sign in on this device, then delete the seat.", status: 401 };
   if (word.trim().toUpperCase() !== "DELETE") return { error: "Type DELETE to confirm.", status: 400 };
-  if (book && !isOwner(person)) return { error: "Only the owner can erase the company copy.", status: 403 };
+  if (book && !isOwner(person)) return { error: "Only the group owner can erase the company copy.", status: 403 };
   const scope = isOwner(person) ? "home" : person.company;
   await exclusive(`erase:${scope}:${person.id}`, async () => {
     const codes = await readCodes(scope);
@@ -1267,6 +1273,34 @@ export async function confirmOwnerPhone(digits: string): Promise<{ error: string
       await writeFactors(factors, "home");
     }
     await forgiven("alert", "owner", "", "home");
+    return { ok: true };
+  });
+}
+
+/** Verifies the active owner's own factor: the group owner's home factor, or the subsidiary CEO's company factor. */
+export async function confirmCompanyOwnerPhone(request: Request, digits: string): Promise<{ error: string; locked?: boolean } | { ok: true }> {
+  const person = await liveSeat(readCookie(request));
+  if (!person) return { error: "Sign in as yourself." };
+  if (!isCompanyOwner(person)) return { error: "Only this company's owner can approve this action." };
+  const scope = person.id === "owner" ? "home" : person.company;
+  return exclusive(`factors:${scope}`, async () => {
+    const source = clientSource(request);
+    const left = await lockedFor("alert", person.id, source, scope);
+    if (left > 0) return { error: tooMany(left), locked: true };
+    const factors = await readFactors(scope);
+    const factor = factors[person.id];
+    if (!factor) return { error: "Set up the six numbers for this owner account first." };
+    if (!totpMatches(factor.secret, digits)) {
+      const index = factor.backup.findIndex((hash) => codeMatches(hash, digits));
+      if (index < 0) {
+        await missed("alert", person.id, source, scope);
+        return { error: "Those six numbers do not match. Nothing was changed." };
+      }
+      factor.backup.splice(index, 1);
+      factors[person.id] = factor;
+      await writeFactors(factors, scope);
+    }
+    await forgiven("alert", person.id, source, scope);
     return { ok: true };
   });
 }

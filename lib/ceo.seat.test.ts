@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { totp } from "./totp";
 
 process.chdir(mkdtempSync(path.join(tmpdir(), "oasward-ceo-")));
 process.env.MAVREN_SESSION_SECRET = "h".repeat(40);
@@ -66,6 +67,11 @@ test("a company CEO sees only their company and cannot reach the install", async
   assert.equal(mine.status, 200);
   const body = await mine.json();
   assert.equal(body.person.id, "ceo");
+  const adopt = await import("../app/api/adopt/route");
+  const ownExport = await adopt.GET(req(token));
+  assert.equal(ownExport.status, 200, "the company's own CEO can export their own company records");
+  const eraseBook = await door.eraseAccount(req(token), "DELETE", true);
+  assert.ok("error" in eraseBook && eraseBook.status === 403, "a customer CEO cannot bypass the formal company offboarding and evidence-retention process");
 
   const ownerCode = await door.giveCode(req(token), "owner", "taken-over-99");
   assert.ok("error" in ownerCode, "the CEO cannot change the owner's code");
@@ -106,4 +112,57 @@ test("a chief executive changes their own code, and the owner can reset a lost o
   assert.ok("error" in (await door.resetCeoCode(owner, made.id, "not-the-code-1", "temp-code-5555")), "the owner code is typed again");
   assert.ok("error" in (await door.resetCeoCode(req(await door.issueSeat("ceo", started.companyId)), made.id, OWNER_CODE, "temp-code-5555")), "a chief executive cannot reset a code");
   assert.ok("error" in (await door.resetCeoCode(owner, "no-such-id", OWNER_CODE, "temp-code-5555")), "only a running company");
+});
+
+test("the group owner retains oversight across companies while the CEO stays company-bound", async () => {
+  const { door, started } = await startCompany("Estuary Industrial Ltd");
+  assert.ok(!("error" in await door.openCompany(started.companyId, "owner")));
+  const token = await door.issueSeat("owner");
+  const owner = await door.liveSeat(token);
+  assert.ok(owner);
+  assert.equal(owner!.id, "owner");
+  assert.equal(owner!.company, started.companyId);
+  assert.equal(owner!.role, "chairman");
+  assert.equal(door.isCompanyOwner(owner), true);
+  assert.equal(door.scopeOf(owner!), undefined);
+
+  const company = await import("../app/api/company/route");
+  assert.equal((await company.GET(req(token))).status, 200);
+  const ledger = await import("../app/api/ledger/route");
+  assert.equal((await ledger.GET(req(token))).status, 200);
+  const enter = await import("../app/api/enter/route");
+  assert.equal((await enter.GET(req(token))).status, 200);
+  const adopt = await import("../app/api/adopt/route");
+  assert.equal((await adopt.GET(req(token))).status, 200);
+
+  const ceoToken = await door.issueSeat("ceo", started.companyId);
+  const ceo = await door.liveSeat(ceoToken);
+  assert.ok(ceo);
+  assert.equal(door.isCompanyOwner(ceo), true);
+  assert.equal(door.scopeOf(ceo!), started.companyId);
+  assert.ok("error" in await door.openCompany("home", "ceo"));
+});
+
+test("group owner and subsidiary CEO prove their own separate owner factors", async () => {
+  const { door, started } = await startCompany("Harbour Energy Services Ltd");
+
+  const ownerSetup = await door.beginSignIn("owner", OWNER_CODE, "owner-phone", "home");
+  if ("error" in ownerSetup || ownerSetup.step !== "setup" || !ownerSetup.secret) throw new Error("group owner factor setup did not start");
+  const ownerWait = decodeURIComponent(ownerSetup.cookie.match(/mavren-wait=([^;]+)/)?.[1] ?? "");
+  const ownerFinished = await door.finishSignIn(ownerWait, totp(ownerSetup.secret));
+  assert.ok(!("error" in ownerFinished));
+
+  const ceoSetup = await door.beginSignIn("ceo", CEO_CODE, "ceo-phone", started.companyId);
+  if ("error" in ceoSetup || ceoSetup.step !== "setup" || !ceoSetup.secret) throw new Error("CEO factor setup did not start");
+  const ceoWait = decodeURIComponent(ceoSetup.cookie.match(/mavren-wait=([^;]+)/)?.[1] ?? "");
+  const ceoFinished = await door.finishSignIn(ceoWait, totp(ceoSetup.secret));
+  assert.ok(!("error" in ceoFinished));
+
+  const ceoRequest = req(await door.issueSeat("ceo", started.companyId));
+  const ownerCodeForCeo = await door.confirmCompanyOwnerPhone(ceoRequest, totp(ownerSetup.secret));
+  assert.ok("error" in ownerCodeForCeo, "the group owner's factor cannot stand in for the subsidiary CEO's factor");
+  assert.deepEqual(await door.confirmCompanyOwnerPhone(ceoRequest, totp(ceoSetup.secret)), { ok: true });
+
+  const groupOwnerRequest = req(await door.issueSeat("owner"));
+  assert.deepEqual(await door.confirmCompanyOwnerPhone(groupOwnerRequest, totp(ownerSetup.secret)), { ok: true });
 });

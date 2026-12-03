@@ -13,7 +13,7 @@ export async function GET(request: Request) {
   try {
     const book = await readCompany(person.id, scopeOf(person));
     const company = await coreOwner(person.company, book.name);
-    const me = await whoAmI(company, { id: person.id, name: person.name, role: person.role });
+    const me = await whoAmI(company, { id: person.id, name: person.name, role: person.role, companyKey: person.company });
     if ("error" in me) return Response.json({ error: me.error }, { status: 403 });
     return Response.json({ role: person.role, permissions: me.permissions, demo: me.demo }, { headers: { "cache-control": "no-store" } });
   } catch {

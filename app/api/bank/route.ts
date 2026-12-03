@@ -1,4 +1,4 @@
-import { alertCompany, confirmOwnerPhone, liveSeat, readBankLink, readCookie, refuseCrossSite, writeBankLink, isOwner, scopeOf } from "@/lib/door.server";
+import { alertCompany, confirmCompanyOwnerPhone, isCompanyOwner, liveSeat, readBankLink, readCookie, refuseCrossSite, writeBankLink, scopeOf } from "@/lib/door.server";
 import { feedReady, pullAccount, startLink } from "@/lib/feed.server";
 import { siteOrigin } from "@/lib/site";
 
@@ -16,7 +16,7 @@ export async function GET(request: Request) {
   if (foreign) return foreign;
   const person = await liveSeat(readCookie(request));
   if (!person) return Response.json({ error: "Sign in as yourself." }, { status: 401 });
-  if (!isOwner(person) && person.role !== "finance") return Response.json({ ready: false, linked: false });
+  if (!isCompanyOwner(person) && person.role !== "finance") return Response.json({ ready: false, linked: false });
   const link = await readBankLink(await alertCompany(person.id, scopeOf(person)));
   return Response.json({
     ready: feedReady(),
@@ -30,7 +30,7 @@ export async function POST(request: Request) {
   if (foreign) return foreign;
   const person = await liveSeat(readCookie(request));
   if (!person) return Response.json({ error: "Sign in as yourself." }, { status: 401 });
-  if (!isOwner(person) && person.role !== "finance") return Response.json({ error: "Only finance or the owner can bring the bank in." }, { status: 403 });
+  if (!isCompanyOwner(person) && person.role !== "finance") return Response.json({ error: "Only finance or this company's owner can bring the bank in." }, { status: 403 });
   const body = (await request.json().catch(() => null)) as { action?: string; email?: string; code?: string } | null;
   if (!body) return Response.json({ error: "Nothing was sent." }, { status: 400 });
   const company = await alertCompany(person.id, scopeOf(person));
@@ -42,8 +42,8 @@ export async function POST(request: Request) {
     if (pulled.account && pulled.account !== link.account) await writeBankLink({ id: link.id, account: pulled.account }, company);
     return Response.json({ ok: true, lines: pulled.ok, account: `····${pulled.account.slice(-4)}` });
   }
-  if (!isOwner(person)) return Response.json({ error: "Only the owner can link the bank." }, { status: 403 });
-  const confirmed = await confirmOwnerPhone(body.code ?? "");
+  if (!isCompanyOwner(person)) return Response.json({ error: "Only this company's owner can link the bank." }, { status: 403 });
+  const confirmed = await confirmCompanyOwnerPhone(request, body.code ?? "");
   if ("error" in confirmed) return Response.json({ error: confirmed.error }, { status: confirmed.locked ? 429 : 401 });
   const email = typeof body.email === "string" ? body.email.trim() : "";
   if (!email.includes("@") || email.length > 80) return Response.json({ error: "Write the email the bank knows." }, { status: 400 });

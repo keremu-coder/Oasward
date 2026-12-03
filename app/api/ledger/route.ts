@@ -75,7 +75,7 @@ export const PUT = serial(async (request: Request) => {
   const person = await liveSeat(readCookie(request));
   if (!person) return Response.json({ error: "Sign in as yourself." }, { status: 401 });
   if (person.role !== "chairman") {
-    return Response.json({ error: "Only the owner can restore the sample. A decision cannot be wiped." }, { status: 403 });
+    return Response.json({ error: "Only the company owner can restore the sample. A decision cannot be wiped." }, { status: 403 });
   }
   try {
     return await exclusive("ledger", async () => {

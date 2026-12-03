@@ -1,0 +1,40 @@
+# Platform support: first administrator, invitations and cleanup
+
+Status: written 2026-12-03 for migration 046 (committed, not applied to production). Everything below describes what the database enforces and what still has to be done by a person. It does not claim that an invitation screen exists. It does not.
+
+## What the database now enforces (tested in `db/tests/46_support_invite_controls.sql`)
+
+- The first invitation can be issued with no inviter only while no support operator has ever existed, and only if no other invitation is open. It is recorded as `bootstrap_issued`.
+- After one operator exists, every invitation must name an active operator. No inviter, an unknown inviter or a suspended inviter is refused.
+- An email that already belongs to staff, or already has an open invitation, gets one generic refusal (`support_invite_not_available`). The function does not say which of the two it was.
+- Only the SHA-256 hash of the token is stored. Expiry is 1 to 72 hours. Issuance takes a lock so two invitations cannot race.
+- Cancelling is by an active operator; it shortens the expiry to now. An expiry can be moved earlier, never later. An accepted invitation cannot change.
+- Every event (`issued`, `bootstrap_issued`, `accepted`, `cancelled`, `expired`) goes into `support_invite_events`. No runtime role can read, change or delete that table. Acceptance is recorded by a trigger, so application code cannot skip it.
+- `core.sweep_support_auth()` records expired invitations once, removes used or expired sign-in challenges and old rate-limit rows after a day, and never deletes an invitation.
+- Only the separate `oasward_support_admin` role can issue, cancel or sweep. The ordinary app, the customer sign-in role and the staff sign-in role cannot.
+
+## Creating the first administrator (not yet possible end to end)
+
+Who must authorise: the founder, in writing, naming the person and the email address. Nobody else.
+
+1. Founder approves applying migrations 044, 045 and 046 to production. They have not been applied.
+2. Founder creates a login-capable database role for the administrator tool, with a password stored only in the founder's password manager, and grants it `oasward_support_admin`. The migrations create no login role on purpose. I will not create or rotate credentials.
+3. The founder (or a person the founder names) generates a random token of at least 32 characters offline, hashes it with SHA-256, and calls `core.create_support_operator_invite(email, name, hash, 24, null)`. The token itself is given to the operator through a channel other than the one carrying the email address (for example in person).
+4. The operator opens the enrolment link on their own device and registers a passkey that requires user verification (Face ID, fingerprint or PIN).
+5. The founder checks `support_invite_events`: one `bootstrap_issued` and one `accepted`. If either is missing, or there is an `expired` before `accepted`, the process is repeated from step 3.
+
+The bootstrap path closes itself: after the first operator exists, a call with no inviter is refused.
+
+## Recovery and revocation
+
+- Lost device: the operator tells the founder. The founder suspends the operator (setting the status to `suspended` closes every open session at once), then invites the operator again from an active administrator.
+- Left the company or suspected misuse: set the status to `revoked`. Sessions close immediately. Credentials stay in the table as evidence.
+- If the only administrator is lost, there is no way back in through the application. Recovery is a founder-authorised database operation, recorded in writing. A second administrator should be invited as soon as the first exists so this never happens.
+
+## Still outstanding (not done, not claimed)
+
+1. No administrator-facing route or screen issues or cancels invitations, and nothing delivers the invitation by email. Today it is a database call by a trusted person.
+2. The staff sign-in connection (`OASWARD_SUPPORT_AUTH_URL`) and the administrator login role do not exist in production.
+3. The cleanup function needs a schedule (Supabase scheduled job or founder cron). Until then expired rows pile up harmlessly but are not recorded as expired.
+4. Rejected acceptances (wrong or expired token) are not written to the trail; only the rate limiter sees them.
+5. An independent review of 044 and 045 for security-definer and search-path issues is still to be done beyond what the existing tests check.

@@ -1,4 +1,4 @@
-import { liveSeat, readCookie, refuseCrossSite, isOwner } from "@/lib/door.server";
+import { isOwner, liveSeat, readCookie, refuseCrossSite } from "@/lib/door.server";
 import { supportReport } from "@/lib/diagnostics.server";
 
 // Owner-only. A report with counts and yes/no answers that the owner can send to Oasward support. It holds no customer content.

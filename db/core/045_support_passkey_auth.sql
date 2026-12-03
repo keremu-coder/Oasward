@@ -199,13 +199,16 @@ end $$;
 
 -- The credential ID comes from the signed WebAuthn assertion. Only the trusted server
 -- can call this function to obtain the public key needed to verify that assertion.
-create function core.get_support_credential(p_credential_id text)
+create function core.get_support_credential(p_challenge_id uuid, p_challenge_hash bytea, p_credential_id text)
 returns table(operator_id uuid, display_name text, public_key bytea, sign_count bigint, transports text[])
 language sql security definer set search_path = core, pg_temp as $$
   select o.id, o.display_name, c.public_key, c.sign_count, c.transports
   from support_operator_credentials c join support_operators o on o.id = c.operator_id
   where c.credential_id = p_credential_id and c.revoked_at is null and o.status = 'active'
-$$;
+    and exists (select 1 from support_auth_challenges ch
+      where ch.id = p_challenge_id and ch.challenge_hash = p_challenge_hash
+        and ch.purpose = 'login' and ch.used_at is null and ch.expires_at > now())
+$;
 
 -- The challenge is consumed and the sign counter advanced in the same transaction as
 -- session creation. Replaying a verified assertion cannot mint a second session.
@@ -257,7 +260,7 @@ revoke all on function core.create_support_operator_invite(text,text,bytea,integ
 revoke all on function core.begin_support_registration(bytea,bytea) from public, oasward_app, oasward_auth, oasward_support, oasward_support_admin;
 revoke all on function core.complete_support_registration(bytea,uuid,bytea,text,bytea,bigint,text[],bytea) from public, oasward_app, oasward_auth, oasward_support, oasward_support_admin;
 revoke all on function core.begin_support_login(bytea) from public, oasward_app, oasward_auth, oasward_support, oasward_support_admin;
-revoke all on function core.get_support_credential(text) from public, oasward_app, oasward_auth, oasward_support, oasward_support_admin;
+revoke all on function core.get_support_credential(uuid,bytea,text) from public, oasward_app, oasward_auth, oasward_support, oasward_support_admin;
 revoke all on function core.complete_support_login(uuid,bytea,text,bigint,bytea) from public, oasward_app, oasward_auth, oasward_support, oasward_support_admin;
 revoke all on function core.read_support_session(uuid,bytea) from public, oasward_app, oasward_auth, oasward_support, oasward_support_admin;
 revoke all on function core.revoke_support_session(uuid,bytea) from public, oasward_app, oasward_auth, oasward_support, oasward_support_admin;

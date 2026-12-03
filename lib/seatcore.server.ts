@@ -15,7 +15,7 @@ export async function seatCore(request: Request): Promise<{ ctx: SeatCore } | { 
   try {
     const book = await readCompany(person.id, scopeOf(person));
     const company = await coreOwner(person.company, book.name);
-    const me = await whoAmI(company, { id: person.id, name: person.name, role: person.role });
+    const me = await whoAmI(company, { id: person.id, name: person.name, role: person.role, companyKey: person.company });
     if ("error" in me) return { response: Response.json({ error: me.error }, { status: 403 }) };
     return { ctx: { company, key: person.company, me: me.identity, permissions: me.permissions, role: person.role } };
   } catch {

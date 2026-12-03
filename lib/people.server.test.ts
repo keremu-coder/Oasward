@@ -74,7 +74,7 @@ test("a chairman identity with an invalid company binding is refused", async () 
   assert.equal(log.some((line) => line.includes("my_permissions")), false);
 });
 
-test("an owner identity without an explicit home-company binding is refused", async () => {
+test("an owner identity without an explicit company binding is refused", async () => {
   const log: string[] = [];
   useCorePool(fake(log));
   const unbound = await whoAmI(company, { id: "owner", name: "The owner", role: "chairman", companyKey: "" });

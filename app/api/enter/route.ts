@@ -1,10 +1,13 @@
-import { beginSignIn, clientSource, endSignIn, doorState, isOwner, liveSeat, readCookie, refuseCrossSite } from "@/lib/door.server";
+import { beginSignIn, clientSource, endSignIn, doorState, isOwner, isPlatformOperatorInCustomerCompany, liveSeat, readCookie, refuseCrossSite } from "@/lib/door.server";
 import { serial } from "@/lib/store";
 
 export async function GET(request: Request) {
   const foreign = refuseCrossSite(request);
   if (foreign) return foreign;
   const person = await liveSeat(readCookie(request));
+  if (isPlatformOperatorInCustomerCompany(person)) {
+    return Response.json({ error: "The Oasward platform operator cannot inspect a customer's sign-in door or staff roster." }, { status: 403 });
+  }
   const asked = new URL(request.url).searchParams.get("company") || "home";
   const door = await doorState(Boolean(person), person?.company || asked, isOwner(person));
   const named = person ? door.people.find((item) => item.id === person.id) : null;

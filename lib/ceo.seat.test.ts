@@ -124,6 +124,7 @@ test("the install operator is not the customer owner while a customer company is
   assert.equal(operator!.role, "witness");
   assert.equal(door.isOwner(operator), true, "the install identity remains identifiable");
   assert.equal(door.isCompanyOwner(operator), false, "the operator is not this company's owner");
+  assert.equal(door.scopeOf(operator!), "home", "even an unguarded data read defaults to the platform workspace, never the selected customer");
 
   const enter = await import("../app/api/enter/route");
   assert.equal((await enter.GET(req(token))).status, 403, "the operator cannot inspect the customer sign-in door or staff roster");

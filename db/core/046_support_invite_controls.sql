@@ -122,4 +122,15 @@ revoke all on function core.sweep_support_auth() from public, oasward_app, oaswa
 grant execute on function core.cancel_support_operator_invite(uuid,uuid) to oasward_support_admin;
 grant execute on function core.sweep_support_auth() to oasward_support_admin;
 
+-- Defence in depth for the staff tables. No runtime role has table grants, so these were already unreachable; with row security on and no policy,
+-- an accidental future grant to a runtime role would still show nothing. The table owner (and the definer functions above) are not affected.
+alter table support_operators enable row level security;
+alter table support_operator_sessions enable row level security;
+alter table support_operator_credentials enable row level security;
+alter table support_operator_invites enable row level security;
+alter table support_auth_challenges enable row level security;
+alter table support_auth_rate_limits enable row level security;
+alter table support_invite_events enable row level security;
+revoke all on function core.close_support_sessions_on_operator_status() from public, oasward_app, oasward_auth, oasward_support, oasward_support_auth, oasward_support_admin;
+
 reset role;

@@ -38,3 +38,17 @@ The bootstrap path closes itself: after the first operator exists, a call with n
 3. The cleanup function needs a schedule (Supabase scheduled job or founder cron). Until then expired rows pile up harmlessly but are not recorded as expired.
 4. Rejected acceptances (wrong or expired token) are not written to the trail; only the rate limiter sees them.
 5. An independent review of 044 and 045 for security-definer and search-path issues is still to be done beyond what the existing tests check.
+
+## Review of migrations 044 and 045 (2026-12-03, local database with all migrations applied)
+
+Checked by query, not by reading alone:
+
+- Every `security definer` function in `core` has a fixed `search_path`. None lacks one.
+- No runtime role (`oasward_app`, `oasward_auth`, `oasward_support`, `oasward_support_auth`, `oasward_support_admin`) holds any privilege on any staff table.
+- The ordinary app and customer sign-in roles can run only the customer-consent functions (grant, revoke, list, check) and trigger functions that cannot be called directly. They cannot run any staff sign-in, invitation or session function.
+- Trigger functions that were still executable by everyone (`close_support_sessions_on_operator_status`) are now locked in 046. Row security is now also on for every staff table, so a mistaken future grant would still show nothing.
+- `core.authorize_support_access` checks operator active, session match, session unrevoked, authenticated within 10 minutes, unexpired, grant on the exact tenant and scope, and writes allowed and denied attempts to the tenant audit chain.
+
+Not built: nothing in the application calls `authorize_support_access` yet. There is no staff route that reads customer data, so staff cannot see customer data at all today. The `/platform-support` page covers sign-in and session only. When a read path is added, it must call the gate first and stop on false; that route needs its own tests.
+
+Not done: an independent person has not reviewed these functions. The queries above find configuration mistakes, not logic mistakes.

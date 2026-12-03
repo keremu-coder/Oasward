@@ -5,7 +5,7 @@ export async function POST(request: Request) {
   const foreign = refuseCrossSite(request);
   if (foreign) return foreign;
   const body = await request.json().catch(() => null) as { invitation?: string } | null;
-  if (!body?.invitation) return Response.json({ error: "The invitation is missing." }, { status: 400, headers: { "cache-control": "no-store" } });
+  if (typeof body?.invitation !== "string" || !body.invitation.trim()) return Response.json({ error: "The invitation is missing." }, { status: 400, headers: { "cache-control": "no-store" } });
   try {
     const result = await supportRegistrationOptions(request, body.invitation);
     if (!result.ok) return Response.json({ error: result.error }, { status: result.status, headers: { "cache-control": "no-store" } });

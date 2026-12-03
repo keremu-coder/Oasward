@@ -171,6 +171,17 @@ begin
   return invite_id;
 end $$;
 
+-- Returns invitation metadata only to the trusted auth service, after presenting the token hash.
+-- This lets the service create accurate WebAuthn user information without table access.
+create function core.read_support_invite(p_token_hash bytea)
+returns table(invite_id uuid, email text, display_name text)
+language sql security definer set search_path = core, pg_temp as $invite$
+  select i.id, i.email, i.display_name
+  from support_operator_invites i
+  where i.token_hash = p_token_hash and i.accepted_at is null and i.expires_at > now()
+    and not exists (select 1 from support_operators o where o.email = i.email)
+$invite$;
+
 -- A registration ceremony is possible only with a valid, unused invitation.
 create function core.begin_support_registration(p_token_hash bytea, p_challenge_hash bytea)
 returns table(invite_id uuid, email text, display_name text, challenge_id uuid)
@@ -193,8 +204,8 @@ end $$;
 create function core.complete_support_registration(
   p_invite_hash bytea, p_challenge_id uuid, p_challenge_hash bytea, p_credential_id text,
   p_public_key bytea, p_sign_count bigint, p_transports text[], p_session_hash bytea
-) returns table(operator_id uuid, session_id uuid, display_name text, expires_at timestamptz)
-language plpgsql security definer set search_path = core, pg_temp as $$
+) returns table(operator_id uuid, session_id uuid, email text, display_name text, expires_at timestamptz)
+language plpgsql security definer set search_path = core, pg_temp as $
 declare inv support_operator_invites; ch support_auth_challenges; op uuid; sess uuid; expiry timestamptz;
 begin
   select * into inv from support_operator_invites invrow
@@ -217,7 +228,7 @@ begin
   expiry := now() + interval '12 hours';
   insert into support_operator_sessions(operator_id, token_hash, authenticated_at, expires_at)
   values(op, p_session_hash, now(), expiry) returning id into sess;
-  return query select op, sess, inv.display_name, expiry;
+  return query select op, sess, inv.email, inv.display_name, expiry;
 end $$;
 
 -- Discoverable credentials avoid email-based account enumeration. Every active
@@ -249,8 +260,8 @@ $cred$;
 -- session creation. Replaying a verified assertion cannot mint a second session.
 create function core.complete_support_login(
   p_challenge_id uuid, p_challenge_hash bytea, p_credential_id text, p_new_sign_count bigint, p_session_hash bytea
-) returns table(operator_id uuid, session_id uuid, display_name text, expires_at timestamptz)
-language plpgsql security definer set search_path = core, pg_temp as $$
+) returns table(operator_id uuid, session_id uuid, email text, display_name text, expires_at timestamptz)
+language plpgsql security definer set search_path = core, pg_temp as $
 declare ch support_auth_challenges; op support_operators; cred support_operator_credentials; sess uuid; expiry timestamptz;
 begin
   select * into ch from support_auth_challenges chrow where chrow.id = p_challenge_id and chrow.challenge_hash = p_challenge_hash
@@ -271,7 +282,7 @@ begin
   expiry := now() + interval '12 hours';
   insert into support_operator_sessions(operator_id, token_hash, authenticated_at, expires_at)
     values(op.id, p_session_hash, now(), expiry) returning id into sess;
-  return query select op.id, sess, op.display_name, expiry;
+  return query select op.id, sess, op.email, op.display_name, expiry;
 end $$;
 
 create function core.read_support_session(p_session_id uuid, p_token_hash bytea)
@@ -293,6 +304,7 @@ end $$;
 
 revoke all on function core.take_support_auth_attempt(bytea,integer,integer) from public, oasward_app, oasward_auth, oasward_support, oasward_support_admin;
 revoke all on function core.create_support_operator_invite(text,text,bytea,integer,uuid) from public, oasward_app, oasward_auth, oasward_support, oasward_support_auth;
+revoke all on function core.read_support_invite(bytea) from public, oasward_app, oasward_auth, oasward_support, oasward_support_admin;
 revoke all on function core.begin_support_registration(bytea,bytea) from public, oasward_app, oasward_auth, oasward_support, oasward_support_admin;
 revoke all on function core.complete_support_registration(bytea,uuid,bytea,text,bytea,bigint,text[],bytea) from public, oasward_app, oasward_auth, oasward_support, oasward_support_admin;
 revoke all on function core.begin_support_login(bytea) from public, oasward_app, oasward_auth, oasward_support, oasward_support_admin;
@@ -303,6 +315,7 @@ revoke all on function core.revoke_support_session(uuid,bytea) from public, oasw
 
 grant execute on function core.take_support_auth_attempt(bytea,integer,integer) to oasward_support_auth;
 grant execute on function core.create_support_operator_invite(text,text,bytea,integer,uuid) to oasward_support_admin;
+grant execute on function core.read_support_invite(bytea) to oasward_support_auth;
 grant execute on function core.begin_support_registration(bytea,bytea) to oasward_support_auth;
 grant execute on function core.complete_support_registration(bytea,uuid,bytea,text,bytea,bigint,text[],bytea) to oasward_support_auth;
 grant execute on function core.begin_support_login(bytea) to oasward_support_auth;

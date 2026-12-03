@@ -148,12 +148,14 @@ test("group owner and subsidiary CEO prove their own separate owner factors", as
 
   const ownerSetup = await door.beginSignIn("owner", OWNER_CODE, "owner-phone", "home");
   if ("error" in ownerSetup || ownerSetup.step !== "setup" || !ownerSetup.secret) throw new Error("group owner factor setup did not start");
-  const ownerFinished = await door.finishSignIn(ownerSetup.cookie, totp(ownerSetup.secret));
+  const ownerWait = decodeURIComponent(ownerSetup.cookie.match(/mavren-wait=([^;]+)/)?.[1] ?? "");
+  const ownerFinished = await door.finishSignIn(ownerWait, totp(ownerSetup.secret));
   assert.ok(!("error" in ownerFinished));
 
   const ceoSetup = await door.beginSignIn("ceo", CEO_CODE, "ceo-phone", started.companyId);
   if ("error" in ceoSetup || ceoSetup.step !== "setup" || !ceoSetup.secret) throw new Error("CEO factor setup did not start");
-  const ceoFinished = await door.finishSignIn(ceoSetup.cookie, totp(ceoSetup.secret));
+  const ceoWait = decodeURIComponent(ceoSetup.cookie.match(/mavren-wait=([^;]+)/)?.[1] ?? "");
+  const ceoFinished = await door.finishSignIn(ceoWait, totp(ceoSetup.secret));
   assert.ok(!("error" in ceoFinished));
 
   const ceoRequest = req(await door.issueSeat("ceo", started.companyId));

@@ -13,8 +13,8 @@ export interface Pool extends Query {
   connect(): Promise<Query & { release(): void }>;
 }
 
-// Two logins, two powers. The app login decides holds and handles evidence. Only the auth login can record
-// that someone proved who they are, so a bug in the app cannot invent a fresh authentication.
+// Separate logins, separate powers. The app login handles customer work. The customer-auth login records
+// customer step-up proof. The support-auth login can use only the platform staff authentication RPCs.
 type Login = "app" | "auth" | "supportAuth";
 const ENV: Record<Login, string> = { app: "OASWARD_CORE_URL", auth: "OASWARD_CORE_AUTH_URL", supportAuth: "OASWARD_SUPPORT_AUTH_URL" };
 const pools: Partial<Record<Login, Pool>> = {};

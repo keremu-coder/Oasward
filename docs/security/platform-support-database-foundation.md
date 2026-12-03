@@ -8,7 +8,7 @@ The customer application connects as `oasward_app`. The existing `core.record_su
 
 Platform support must not reuse customer owner or CEO identities. A customer grant is necessary but not sufficient: every support read must also prove that the operator and their session are active.
 
-The current repository does not contain the canonical migration history for the live `core` schema. The live database reports migrations through `043_mismatch_resolution`, but those migration files are not present in the inspected repository paths. Do not create a competing migration sequence or apply SQL until the canonical migration source and deployment process are located.
+The canonical migration source has now been located: `db/core/001_foundation.sql` through `db/core/043_mismatch_resolution.sql`. The live database's 43 migration records align with this ordered migration series. `db/test.sh` applies these SQL files in order to a throwaway PostgreSQL database and runs `db/tests/*.sql`; `db/journey.sh` also creates a throwaway database and applies the same sequence before exercising route handlers. The next implementation must add migration 044 to `db/core/` and matching coverage to `db/tests/`, then run the existing isolated database test harness. Never apply this migration to production without explicit approval.
 
 ## Target database boundary
 
@@ -147,15 +147,14 @@ Do not simply revoke its `oasward_app` execute grant in isolation: existing supp
 
 ## Migration and release sequence
 
-1. Locate the canonical source of migrations that produced the live 43 migration records. Confirm its repository path, migration runner and schema tracking table.
-2. Compare the proposed objects against the live schema and migration history. Resolve naming, ownership and extension dependencies.
-3. Add one forward-only migration to that canonical sequence. Include explicit grants and revokes. Do not include passwords, tokens or production identifiers.
-4. Add a rollback plan that disables the support role and functions without deleting audit evidence. Do not drop audit tables as a rollback shortcut.
-5. Apply first to an isolated staging project with production-equivalent roles and RLS.
-6. Test denied cross-tenant access, wrong grant ID, wrong scope, expired grant, revoked grant, suspended operator, expired session and session revocation.
-7. Verify `oasward_app` cannot read support tables, create an operator, mint a support session or record a fabricated operator access.
-8. Only after a separate support service exists, provision the login credential directly into that service's secret store. Do not expose it to the customer-facing app.
-9. Production migration and secret provisioning require explicit approval. No production change is authorized by this document.
+1. Add migration `db/core/044_platform_support.sql` after reviewing the live role and function grants.
+2. Add `db/tests/44_platform_support.sql` and use the existing `db/test.sh` harness against a throwaway PostgreSQL database.
+3. Add journey coverage only after a separate support service and its authentication flow exist.
+4. Include a rollback plan that disables the support role and functions without deleting audit evidence. Do not drop audit tables as a rollback shortcut.
+5. Test denied cross-tenant access, wrong grant ID, wrong scope, expired grant, revoked grant, suspended operator, expired session and session revocation.
+6. Verify `oasward_app` cannot read support tables, create an operator, mint a support session or record a fabricated operator access.
+7. Only after a separate support service exists, provision the login credential directly into that service's secret store. Do not expose it to the customer-facing app.
+8. Production migration and secret provisioning require explicit approval. No production change is authorized by this document.
 
 ## Current safety status
 

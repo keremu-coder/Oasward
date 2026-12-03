@@ -53,7 +53,7 @@ begin
 
   select * into login_row from core.begin_support_login(bad_hash);
   perform t.ok(login_row.challenge_id is not null, 'login starts without asking for an email address');
-  select * into session_row from core.get_support_credential('credential-test-001');
+  select * into session_row from core.get_support_credential(login_row.challenge_id, bad_hash, 'credential-test-001');
   perform t.eq(session_row.operator_id, registered.operator_id, 'discoverable credential resolves its own operator');
   perform t.eq(session_row.sign_count, 0, 'credential lookup supplies the stored authenticator counter');
 

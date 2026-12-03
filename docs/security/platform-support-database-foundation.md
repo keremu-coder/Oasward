@@ -1,165 +1,73 @@
 # Platform support database security foundation
 
-Status: design and migration specification only. Not applied to any database.
+Status: migration 044 is committed on the isolated support-access branch. It has not been applied to production.
 
-## Why this boundary is separate
+## Confirmed starting point
 
-The customer application connects as `oasward_app`. The existing `core.record_support_access` function accepts a free-text staff name and is executable by `oasward_app`. That does not establish an Oasward operator's identity.
+The live database has 43 migrations, and their records match the repository's ordered `db/core/001_*.sql` through `db/core/043_*.sql` sequence.
 
-Platform support must not reuse customer owner or CEO identities. A customer grant is necessary but not sufficient: every support read must also prove that the operator and their session are active.
+The existing customer consent flow remains authoritative:
 
-The canonical migration source has now been located: `db/core/001_foundation.sql` through `db/core/043_mismatch_resolution.sql`. The live database's 43 migration records align with this ordered migration series. `db/test.sh` applies these SQL files in order to a throwaway PostgreSQL database and runs `db/tests/*.sql`; `db/journey.sh` also creates a throwaway database and applies the same sequence before exercising route handlers. The next implementation must add migration 044 to `db/core/` and matching coverage to `db/tests/`, then run the existing isolated database test harness. Never apply this migration to production without explicit approval.
+- Only an active customer owner can grant or revoke support access.
+- The grant is limited to `diagnostics` or `read_summary`.
+- The grant expires within 24 hours.
+- The grant can be revoked.
+- The owner must complete fresh authentication to create a grant.
 
-## Target database boundary
+The former `core.record_support_access` function accepted a free-text staff name. It did not prove that the named person was an Oasward employee.
 
-Create a dedicated `platform_support` schema. Keep it separate from customer identities and customer business tables.
+## Migration 044
 
-Create a dedicated database role named `oasward_support` with these properties:
+The implementation uses the existing private `core` schema and adds:
 
-- No superuser, database creation, role creation, replication or RLS bypass.
-- No membership in `oasward_app`, `oasward_auth`, `oasward_core` or `service_role`.
-- No direct read access to customer business tables.
-- No direct insert, update or delete access to support audit records.
-- Initially `NOLOGIN`. Enable login only when a separate support service has been deployed and its credential can be stored only in that service's secret store.
-- Never put the support database URL in the customer-facing Oasward application runtime.
+- `core.support_operators`: stable operator UUID, normalized email, display name and active/suspended/revoked state.
+- `core.support_operator_sessions`: operator-bound session ID, SHA-256 token hash, authentication time, expiry and revocation.
+- `core.authorize_support_access`: one database authorization gate for each support read.
 
-The role must not be granted to the existing application roles. The support service must have its own deployment boundary and database credential.
+The authorization gate requires all of the following:
 
-## Proposed tables
+1. The operator exists and is active.
+2. The session belongs to that operator.
+3. The presented token hash matches the stored hash.
+4. The session is not revoked or expired.
+5. The operator authenticated within the last 10 minutes.
+6. The customer has an active, unrevoked grant for the exact tenant and requested scope.
+7. The requested scope is one of the two existing consent scopes.
+8. The request includes a purpose between 5 and 300 characters.
 
-The following objects are the migration design. Names and constraints must be reconciled against the canonical migration history before they become an executable migration.
+The gate records both allowed and denied attempts in the tenant audit chain. It returns `false` on an authorization denial. The caller must stop before reading customer data unless it receives `true`.
 
-```sql
-create schema if not exists platform_support;
+The old caller-named `core.record_support_access` function is no longer executable by the ordinary app, auth or support roles.
 
-create table platform_support.operators (
-  id uuid primary key default gen_random_uuid(),
-  email text not null unique,
-  display_name text not null,
-  status text not null check (status in ('active', 'suspended')),
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
-);
+## Database role boundary
 
-create table platform_support.credentials (
-  id uuid primary key default gen_random_uuid(),
-  operator_id uuid not null references platform_support.operators(id),
-  credential_id text not null unique,
-  public_key bytea not null,
-  sign_count bigint not null default 0 check (sign_count >= 0),
-  transports text[] not null default '{}',
-  created_at timestamptz not null default now(),
-  last_used_at timestamptz
-);
+Migration 044 creates `oasward_support` as a `NOLOGIN` role and grants it only the new authorization function.
 
-create table platform_support.sessions (
-  token_hash bytea primary key check (octet_length(token_hash) = 32),
-  operator_id uuid not null references platform_support.operators(id),
-  created_at timestamptz not null default now(),
-  expires_at timestamptz not null,
-  revoked_at timestamptz,
-  last_seen_at timestamptz,
-  check (expires_at > created_at)
-);
+- `oasward_app` cannot execute the authorization function.
+- `oasward_app` cannot read support operator or session tables.
+- `oasward_support` cannot read those tables directly.
+- No existing role is made a member of `oasward_support`.
+- No login credential or secret is created.
 
-create table platform_support.access_events (
-  id uuid primary key default gen_random_uuid(),
-  operator_id uuid references platform_support.operators(id),
-  tenant_id uuid,
-  grant_id uuid,
-  requested_scope text not null,
-  action text not null,
-  outcome text not null check (outcome in ('allowed', 'denied')),
-  reason_code text not null,
-  request_id text,
-  occurred_at timestamptz not null default now()
-);
+The identity and session tables are reserved for a future trusted authentication/bootstrap service. That service must be separately designed, deployed and provisioned. The current migration intentionally does not create a staff login or pretend that staff authentication is already operational.
 
-create index platform_support_sessions_operator_idx
-  on platform_support.sessions(operator_id, expires_at);
+## Required support request sequence
 
-create index platform_support_access_events_tenant_idx
-  on platform_support.access_events(tenant_id, occurred_at desc);
+1. Authenticate the employee through a separate Oasward support authentication service.
+2. Resolve operator and session identifiers from verified server-side state, never browser-supplied identity claims.
+3. Hash the opaque session token with SHA-256 on the server.
+4. Resolve the exact customer tenant and approved grant.
+5. Call `core.authorize_support_access` using a separately provisioned connection that assumes `oasward_support`.
+6. Stop immediately unless the function returns `true`.
+7. Perform only the read permitted by that scope.
+8. Repeat authorization for every request and every distinct customer-data read.
 
-create index platform_support_access_events_operator_idx
-  on platform_support.access_events(operator_id, occurred_at desc);
+The future service must not receive access to customer mutation, payment release, owner impersonation, arbitrary SQL, raw secrets or cross-tenant search.
 
-alter table platform_support.operators enable row level security;
-alter table platform_support.credentials enable row level security;
-alter table platform_support.sessions enable row level security;
-alter table platform_support.access_events enable row level security;
+## Verification status
 
-revoke all on schema platform_support from public, anon, authenticated,
-  oasward_app, oasward_auth, oasward_core, service_role;
-revoke all on all tables in schema platform_support from public, anon,
-  authenticated, oasward_app, oasward_auth, oasward_core, service_role;
-revoke all on all sequences in schema platform_support from public, anon,
-  authenticated, oasward_app, oasward_auth, oasward_core, service_role;
+The migration and SQL test are included in the repository's ordered `db/core/` and `db/tests/` paths. The repository's isolated database suite is `bash db/test.sh`.
 
--- This role is a boundary placeholder until the isolated support service is ready.
-do $$
-begin
-  if not exists (select 1 from pg_roles where rolname = 'oasward_support') then
-    create role oasward_support nologin nosuperuser nocreatedb nocreaterole
-      noreplication nobypassrls;
-  end if;
-end
-$$;
+The suite has not been run in this environment. Do not treat the branch as production-ready until the isolated PostgreSQL suite and CI pass, and the separate support authentication/bootstrap service has been implemented and reviewed.
 
-grant usage on schema platform_support to oasward_support;
-```
-
-Do not grant table privileges to `oasward_support`. The eventual service should use narrowly scoped database functions. Those functions must validate operator status, session hash, exact tenant, exact customer grant, allowed scope, grant expiry and revocation on every request, then append an audit event. They must not accept a display name as identity.
-
-## Authorization contract for every support read
-
-A support read is allowed only when all conditions hold:
-
-1. The request arrives at the isolated support service.
-2. The opaque session token hashes to a live, unrevoked database session.
-3. The session belongs to an active operator.
-4. The named customer grant belongs to the exact tenant in the request.
-5. The grant has started, has not expired and has not been revoked.
-6. The requested scope exactly matches the grant scope.
-7. The requested action is on the allowlist for that scope.
-8. The database records the decision before any customer data is returned.
-
-Only these initial scopes are in scope:
-
-- `diagnostics`
-- `read_summary`
-
-No raw records, customer secrets, credentials, payment actions, owner impersonation, customer mutation, arbitrary SQL or cross-tenant search.
-
-A failed check must deny the read and record a denial event. Revocation must affect the next request, not merely the next login. Audit rows must not be editable or deletable by the support service.
-
-## Existing function containment
-
-The existing `core.record_support_access(uuid,text,text,text,text)` function accepts a caller-supplied staff label. It is not a platform operator authentication mechanism.
-
-Do not simply revoke its `oasward_app` execute grant in isolation: existing support routes may depend on it, and an uncoordinated revoke could break a live customer workflow. Before changing it:
-
-1. Locate every call site in the current branch and deployed application.
-2. Replace the old path with the new operator-session authorization path.
-3. Add tests proving the customer application cannot invoke the new support authorization functions.
-4. Revoke the old execute grants from `PUBLIC`, `oasward_app`, `oasward_auth` and `oasward_core` as appropriate to the final call graph.
-5. Confirm the customer owner grant/revoke functions still work through their intended customer application path.
-
-## Migration and release sequence
-
-1. Add migration `db/core/044_platform_support.sql` after reviewing the live role and function grants.
-2. Add `db/tests/44_platform_support.sql` and use the existing `db/test.sh` harness against a throwaway PostgreSQL database.
-3. Add journey coverage only after a separate support service and its authentication flow exist.
-4. Include a rollback plan that disables the support role and functions without deleting audit evidence. Do not drop audit tables as a rollback shortcut.
-5. Test denied cross-tenant access, wrong grant ID, wrong scope, expired grant, revoked grant, suspended operator, expired session and session revocation.
-6. Verify `oasward_app` cannot read support tables, create an operator, mint a support session or record a fabricated operator access.
-7. Only after a separate support service exists, provision the login credential directly into that service's secret store. Do not expose it to the customer-facing app.
-8. Production migration and secret provisioning require explicit approval. No production change is authorized by this document.
-
-## Current safety status
-
-- No production SQL has been applied.
-- No database role or credential has been created.
-- No customer grant or audit record has been changed.
-- No production secret or deployment has been changed.
-- This document is not an executable migration.
+No production SQL, database role, credential, secret, deployment or customer data was changed.

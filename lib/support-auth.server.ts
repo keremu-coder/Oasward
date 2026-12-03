@@ -11,7 +11,7 @@ import { withSupportAuth } from "@/lib/core.server";
 import { siteOrigin } from "@/lib/site";
 
 const CHALLENGE_COOKIE = "oasward-support-challenge";
-const SESSION_COOKIE = "oasward-support-session";
+const SESSION_COOKIE = process.env.NODE_ENV === "production" ? "__Host-oasward-support-session" : "oasward-support-session";
 const CHALLENGE_SECONDS = 5 * 60;
 const SESSION_SECONDS = 12 * 60 * 60;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

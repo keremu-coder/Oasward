@@ -161,7 +161,7 @@ async function createSessionHash(): Promise<{ token: string; hash: Buffer }> {
 export type AuthRouteResult =
   | { ok: true; options: unknown; cookie: string }
   | { ok: true; operator: { id: string; email: string; displayName: string }; cookies: string[] }
-  | { ok: true; session: { id: string; email: string; displayName: string; expiresAt: string } }
+  | { ok: true; session: { id: string; email: string; displayName: string; authenticatedAt: string; expiresAt: string } }
   | { ok: true; cookies: string[] }
   | { ok: false; status: number; error: string };
 
@@ -334,6 +334,7 @@ export async function supportSession(request: Request): Promise<AuthRouteResult>
       id: String(row.operator_id),
       email: String(row.email),
       displayName: String(row.display_name),
+      authenticatedAt: new Date(String(row.authenticated_at)).toISOString(),
       expiresAt: new Date(String(row.expires_at)).toISOString(),
     },
   };

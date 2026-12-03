@@ -25,7 +25,7 @@ function fake(log: string[], failWith?: string): Pool {
 test("the owner is never mapped through the seat door", async () => {
   const log: string[] = [];
   useCorePool(fake(log));
-  const me = await whoAmI(company, { id: "owner", name: "The owner", role: "chairman" });
+  const me = await whoAmI(company, { id: "owner", name: "The owner", role: "chairman", companyKey: "home" });
   assert.ok(!("error" in me) && me.identity === OWNER);
   assert.equal(log.some((line) => line.includes("legacy_person")), false);
 });
@@ -33,14 +33,14 @@ test("the owner is never mapped through the seat door", async () => {
 test("another seat gets its own identity and role-based permissions", async () => {
   const log: string[] = [];
   useCorePool(fake(log));
-  const me = await whoAmI(company, { id: "site1", name: "Emeka", role: "site" });
+  const me = await whoAmI(company, { id: "site1", name: "Emeka", role: "site", companyKey: "co-12345678" });
   assert.ok(!("error" in me) && me.identity === PERSON && me.permissions.includes("goods.receive"));
   assert.ok(log.some((line) => line.includes("legacy_person") && line.includes('"site1"')));
 });
 
 test("refusals are plain sentences with no database text", async () => {
   useCorePool(fake([], "role_changed: this seat changed role; the owner must retire it"));
-  const out = await whoAmI(company, { id: "fin1", name: "Amaka", role: "finance" });
+  const out = await whoAmI(company, { id: "fin1", name: "Amaka", role: "finance", companyKey: "co-12345678" });
   assert.ok("error" in out && /changed role/.test(out.error) && !/role_changed/.test(out.error));
   assert.match(sayWhy(new Error("odd at 10.0.0.1")), /Nothing was changed/);
   useCorePool(fake([]));
@@ -72,4 +72,12 @@ test("a chairman seat without a verified home-owner or customer-CEO scope is ref
   const forged = await whoAmI(company, { id: "owner", name: "Oasward platform operator", role: "chairman", companyKey: "co-12345678" });
   assert.ok("error" in forged);
   assert.equal(log.some((line) => line.includes("my_permissions")), false);
+});
+
+test("an owner identity without an explicit home-company binding is refused", async () => {
+  const log: string[] = [];
+  useCorePool(fake(log));
+  const unbound = await whoAmI(company, { id: "owner", name: "The owner", role: "chairman", companyKey: "" });
+  assert.ok("error" in unbound);
+  assert.equal(log.some((line) => line.includes("my_permissions") || line.includes("legacy_person")), false);
 });

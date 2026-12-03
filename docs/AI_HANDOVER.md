@@ -14,7 +14,7 @@ The screen and the API were not changed. Suspended operators already lose their 
 
 - Do not reopen the rate-limit, TLS, or account-number findings unless the code has regressed. They are recorded in `docs/OASWARD_CRITICAL_GAP_REGISTER.md`.
 - Do not apply migration 047, or 044–046, to production from an AI session. The founder has not approved that.
-- Do not merge #144 until the database job is green on the commit that adds the lock.
+- Do not merge #144 until the database job is green on the commit that fixes the race test (the first version had an ambiguous `id` in its SQL; fixed, passes locally).
 
 ## Next assignment
 

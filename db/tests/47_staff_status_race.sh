@@ -31,7 +31,7 @@ if [[ "$ready" != 1 ]]; then
   exit 1
 fi
 set +e
-out=$(psql -v ON_ERROR_STOP=1 -c "set lock_timeout = '1s'; select core.staff_set_status((select id from core.support_operator_sessions s join core.support_operators o on o.id = s.operator_id where o.email = 'race-b@example.invalid'), decode(repeat('b1', 32), 'hex'), (select id from core.support_operators where email = 'race-a@example.invalid'), 'suspended');" 2>&1)
+out=$(psql -v ON_ERROR_STOP=1 -c "set lock_timeout = '1s'; select core.staff_set_status((select s.id from core.support_operator_sessions s join core.support_operators o on o.id = s.operator_id where o.email = 'race-b@example.invalid'), decode(repeat('b1', 32), 'hex'), (select id from core.support_operators where email = 'race-a@example.invalid'), 'suspended');" 2>&1)
 code=$?
 set -e
 wait "$holder" || true

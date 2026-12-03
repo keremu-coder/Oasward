@@ -41,7 +41,7 @@ export const POST = serial(async (request: Request) => {
   if ("error" in proof) return Response.json({ error: proof.error }, { status: proof.locked ? 429 : 401 });
   const result = await allowSupport(found.who, clean);
   if ("error" in result) return Response.json({ error: result.error }, { status: 400 });
-  return Response.json({ ok: true });
+  return Response.json({ ok: true, id: result.id }, { headers: { "cache-control": "no-store" } });
 });
 
 export const DELETE = serial(async (request: Request) => {

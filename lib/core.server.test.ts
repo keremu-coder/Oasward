@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { releaseHold, useCorePool, verifyChain, withTenant, type Pool } from "./core.server";
+import { releaseHold, useCorePool, verifyChain, withSupportAuth, withTenant, type Pool } from "./core.server";
 
 const T = "11111111-1111-4111-8111-111111111111";
 
@@ -51,6 +51,21 @@ test("recording a fresh authentication uses the auth login, never the app login"
   await recordStepUp(T, T, "passkey");
   assert.deepEqual(app, []);
   assert.equal(auth.includes("commit"), true);
+});
+
+test("platform support authentication uses its own connection without tenant context", async () => {
+  const app: string[] = [];
+  const customerAuth: string[] = [];
+  const supportAuth: string[] = [];
+  useCorePool(fake(app));
+  useCorePool(fake(customerAuth), "auth");
+  useCorePool(fake(supportAuth), "supportAuth");
+  await withSupportAuth(async (db) => {
+    await db.query("select core.begin_support_login($1::bytea)", [Buffer.alloc(32)]);
+  });
+  assert.deepEqual(app, []);
+  assert.deepEqual(customerAuth, []);
+  assert.deepEqual(supportAuth, ["begin", "select", "commit", "release"]);
 });
 
 test("the health check names each login and flags row security that is not working", async () => {

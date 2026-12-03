@@ -1,6 +1,6 @@
 # Platform support database security foundation
 
-Status: migration 044 is committed on the isolated support-access branch. It has not been applied to production.
+Status: migrations 044 and 045 are committed on the isolated support-access branch. Neither migration has been applied to production.
 
 ## Confirmed starting point
 
@@ -16,58 +16,72 @@ The existing customer consent flow remains authoritative:
 
 The former `core.record_support_access` function accepted a free-text staff name. It did not prove that the named person was an Oasward employee.
 
-## Migration 044
+## Migration 044: customer-consent enforcement
 
-The implementation uses the existing private `core` schema and adds:
+Migration 044 adds:
 
 - `core.support_operators`: stable operator UUID, normalized email, display name and active/suspended/revoked state.
 - `core.support_operator_sessions`: operator-bound session ID, SHA-256 token hash, authentication time, expiry and revocation.
 - `core.authorize_support_access`: one database authorization gate for each support read.
 
-The authorization gate requires all of the following:
+The authorization gate requires an active operator, matching operator/session/token hash, unexpired and unrevoked session, authentication within the last 10 minutes, and an active owner-approved grant for the exact tenant and scope. Only the existing `diagnostics` and `read_summary` scopes are allowed.
 
-1. The operator exists and is active.
-2. The session belongs to that operator.
-3. The presented token hash matches the stored hash.
-4. The session is not revoked or expired.
-5. The operator authenticated within the last 10 minutes.
-6. The customer has an active, unrevoked grant for the exact tenant and requested scope.
-7. The requested scope is one of the two existing consent scopes.
-8. The request includes a purpose between 5 and 300 characters.
+The gate records allowed and denied attempts in the tenant audit chain. The caller must stop before reading customer data unless the gate returns true.
 
-The gate records both allowed and denied attempts in the tenant audit chain. It returns `false` on an authorization denial. The caller must stop before reading customer data unless it receives `true`.
+The old caller-named `core.record_support_access` function is no longer executable by the ordinary app, customer-auth or support roles.
 
-The old caller-named `core.record_support_access` function is no longer executable by the ordinary app, auth or support roles.
+## Migration 045: separate staff authentication
 
-## Database role boundary
+Migration 045 adds:
 
-Migration 044 creates `oasward_support` as a `NOLOGIN` role and grants it only the new authorization function.
+- Staff passkey credential storage, separate from customer credentials.
+- Single-use, five-minute registration and login challenges.
+- Hashed invitation tokens and challenge values.
+- Atomic challenge consumption, authenticator counter advancement and session creation.
+- Discoverable passkey login, which does not require email lookup.
+- Twelve-hour session maximum and session revocation.
+- Automatic session closure when an operator is suspended or revoked.
+- HMAC-keyed database rate limiting.
+- `oasward_support_auth` and `oasward_support_admin` as separate NOLOGIN roles with narrow function grants.
 
-- `oasward_app` cannot execute the authorization function.
-- `oasward_app` cannot read support operator or session tables.
-- `oasward_support` cannot read those tables directly.
-- No existing role is made a member of `oasward_support`.
-- No login credential or secret is created.
+Neither role has direct access to credential, invitation, challenge or rate-limit tables. No login-capable database role or credential is created by the migration.
 
-The identity and session tables are reserved for a future trusted authentication/bootstrap service. That service must be separately designed, deployed and provisioned. The current migration intentionally does not create a staff login or pretend that staff authentication is already operational.
+## Application support authentication
+
+The isolated branch now includes:
+
+- A separate `OASWARD_SUPPORT_AUTH_URL` database connection.
+- Server-side WebAuthn registration and discoverable login routes.
+- Challenge, origin, RP-ID and user-verification checks.
+- Signed five-minute ceremony cookies.
+- Secure, HttpOnly, SameSite=Strict session cookies.
+- Session inspection, logout and re-authentication rotation.
+- Rate limits for login and enrollment.
+- A private `/platform-support` workspace.
+
+The workspace does not expose customer records. Customer-data read APIs are not implemented yet.
 
 ## Required support request sequence
 
-1. Authenticate the employee through a separate Oasward support authentication service.
+1. Authenticate the employee through the separate staff passkey service.
 2. Resolve operator and session identifiers from verified server-side state, never browser-supplied identity claims.
-3. Hash the opaque session token with SHA-256 on the server.
-4. Resolve the exact customer tenant and approved grant.
-5. Call `core.authorize_support_access` using a separately provisioned connection that assumes `oasward_support`.
-6. Stop immediately unless the function returns `true`.
-7. Perform only the read permitted by that scope.
+3. Hash the opaque session token on the server.
+4. Resolve the exact customer tenant and owner-approved grant.
+5. Call `core.authorize_support_access` through the separately provisioned `oasward_support` connection.
+6. Stop immediately unless the function returns true.
+7. Perform only the read permitted by that grant.
 8. Repeat authorization for every request and every distinct customer-data read.
 
-The future service must not receive access to customer mutation, payment release, owner impersonation, arbitrary SQL, raw secrets or cross-tenant search.
+The future support data-access service must not receive access to customer mutation, payment release, owner impersonation, arbitrary SQL, raw secrets or cross-tenant search.
 
-## Verification status
+## Remaining work and production boundary
 
-The migration and SQL test are included in the repository's ordered `db/core/` and `db/tests/` paths. The repository's isolated database suite is `bash db/test.sh`.
+- Bootstrap the first Oasward platform administrator through a controlled procedure.
+- Implement administrator-only invitation issuance and delivery.
+- Provision the dedicated support-auth database login and required server secrets only after explicit approval.
+- Implement the separate support data-access connection and narrowly scoped customer diagnostics/read-summary handlers.
+- Complete the full browser and security tests.
 
-The suite has not been run in this environment. Do not treat the branch as production-ready until the isolated PostgreSQL suite and CI pass, and the separate support authentication/bootstrap service has been implemented and reviewed.
+The migrations are not production-ready until the full CI suite passes and the remaining bootstrap and customer-data boundaries are reviewed.
 
 No production SQL, database role, credential, secret, deployment or customer data was changed.

@@ -15,6 +15,8 @@ Migration 044 establishes the separate Oasward platform-support identity boundar
 Migration 045 adds the separate staff authentication data model and restricted database interface.
 
 - Passkey public keys and authenticator counters are stored separately from customer credentials.
+- Staff login uses discoverable passkeys, so the login flow does not ask for an email address or reveal whether an account exists. Enrollment must require a resident credential and user verification.
+- Login credential lookup is bound to a live, unused challenge.
 - Registration requires an unexpired, single-use invitation.
 - Registration and login challenges expire after five minutes and can be consumed only once.
 - Challenge values and session tokens are stored only as SHA-256 hashes.
@@ -24,6 +26,7 @@ Migration 045 adds the separate staff authentication data model and restricted d
 - Credential, invitation and challenge records cannot be deleted or rewritten.
 - `oasward_support_auth` is a NOLOGIN group role with access only to authentication functions.
 - `oasward_support_admin` is a separate NOLOGIN group role that can issue invitations.
+- A database-backed rate limiter accepts only HMAC-derived keys. The database never stores raw email addresses or IP addresses for rate limiting.
 - Neither role has direct table access. Neither is granted to the ordinary app, customer auth, or support data-access roles.
 
 ## Runtime contract

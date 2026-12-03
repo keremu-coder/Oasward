@@ -20,9 +20,6 @@ export async function GET(request: Request) {
   if (foreign) return foreign;
   const person = await liveSeat(readCookie(request));
   if (!person) return Response.json({ error: "Sign in as yourself." }, { status: 401 });
-  if (person.id === "owner" && person.company !== "home") {
-    return Response.json({ error: "Customer company records are not available to the Oasward platform operator. Use the company's approved support-access process." }, { status: 403 });
-  }
   const scope = scopeOf(person);
   const [company, brief, trial] = await Promise.all([
     readCompany(person.id, scope),
@@ -68,24 +65,6 @@ export async function POST(request: Request) {
     checkVendor?: string;
   } | null;
   if (!body) return Response.json({ error: "Nothing was sent." }, { status: 400 });
-  if (person.id === "owner" && person.company !== "home") {
-    if (body.open !== "home") {
-      return Response.json({ error: "The Oasward platform operator may only return to the platform workspace from a customer company. Customer records and actions require the company's own CEO." }, { status: 403 });
-    }
-    const returned = await openCompany("home", person.id);
-    if ("error" in returned) return Response.json({ error: returned.error }, { status: 400 });
-    const homeSeat = await liveSeat(readCookie(request));
-    if (!homeSeat || homeSeat.id !== "owner" || homeSeat.company !== "home") {
-      return Response.json({ error: "The platform workspace could not be restored. Sign in again." }, { status: 503 });
-    }
-    const [homeBook, homeLedger, homeGroup] = await Promise.all([readCompany(homeSeat.id), readLedger(), readGroup()]);
-    return Response.json({
-      company: hideInvoiceNumbers(homeBook, homeSeat.role),
-      ledger: homeLedger,
-      group: publicGroup(homeGroup, true),
-      workspace: "home",
-    }, { headers: { "cache-control": "no-store" } });
-  }
   const scope = scopeOf(person);
   const hold = async <T>(job: () => Promise<T>): Promise<T> => {
     const shared = store();

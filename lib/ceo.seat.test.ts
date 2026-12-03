@@ -66,6 +66,8 @@ test("a company CEO sees only their company and cannot reach the install", async
   assert.equal(mine.status, 200);
   const body = await mine.json();
   assert.equal(body.person.id, "ceo");
+  const eraseBook = await door.eraseAccount(req(token), "DELETE", true);
+  assert.ok("error" in eraseBook && eraseBook.status === 403, "a customer CEO cannot bypass the formal company offboarding and evidence-retention process");
 
   const ownerCode = await door.giveCode(req(token), "owner", "taken-over-99");
   assert.ok("error" in ownerCode, "the CEO cannot change the owner's code");

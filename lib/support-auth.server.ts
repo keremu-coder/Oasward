@@ -319,7 +319,7 @@ export async function supportLoginVerify(request: Request, response: Authenticat
     await withSupportAuth((db) => db.query(
       "select core.revoke_support_session($1::uuid,$2::bytea)",
       [prior.id, sha256(prior.token)],
-    ));
+    )).catch(() => undefined);
   }
   return {
     ok: true,

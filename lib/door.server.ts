@@ -693,6 +693,16 @@ export async function addCompany(name: string): Promise<{ ok: true } | { error: 
 
 export async function openCompany(id: string, personId = "owner"): Promise<{ ok: true } | { error: string }> {
   if (personId !== "owner") return { error: "Only the owner moves between companies." };
+  // The install owner can read every company on the install. Each time they move into a company that is not their own home book,
+  // the company's own audit trail gets a line, which that company's chief executive can read. If the line cannot be kept, the company is not opened.
+  const before = await readGroup().catch(() => null);
+  if (before && id !== "home" && before.companies.some((item) => item.id === id) && (before.openBy?.[personId] ?? before.open) !== id) {
+    try {
+      await recordInAudit("The install owner opened this company's books.", id);
+    } catch {
+      return { error: "The record of this visit could not be kept, so the company was not opened." };
+    }
+  }
   try {
     await exclusive("ledger", async () => {
       await exclusive("group", async () => {

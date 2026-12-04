@@ -166,3 +166,17 @@ test("group owner and subsidiary CEO prove their own separate owner factors", as
   const groupOwnerRequest = req(await door.issueSeat("owner"));
   assert.deepEqual(await door.confirmCompanyOwnerPhone(groupOwnerRequest, totp(ownerSetup.secret)), { ok: true });
 });
+
+test("when the install owner opens a company, that company's own audit trail records it, and opening it again changes nothing", async () => {
+  const { door, started } = await startCompany("Marina Freight Ltd");
+  const trail = async () => (await import("./door.server")).readLedger(started.companyId).then((ledger) => ledger.audit);
+  const visits = (items: { text: string }[]) => items.filter((item) => item.text === "The install owner opened this company's books.").length;
+  assert.ok(!("error" in await door.openCompany("home", "owner")));
+  assert.equal(visits(await trail()), 0, "opening the owner's own home book writes nothing in the company");
+  assert.ok(!("error" in await door.openCompany(started.companyId, "owner")));
+  assert.equal(visits(await trail()), 1, "the company's trail has the visit");
+  assert.ok(!("error" in await door.openCompany(started.companyId, "owner")));
+  assert.equal(visits(await trail()), 1, "asking to open the company that is already open adds no second line");
+  const { trailBroken } = await import("./chain");
+  assert.equal(trailBroken(await trail()), false, "the trail is still one unbroken chain");
+});

@@ -148,5 +148,7 @@ jobs:
       - run: npm ci
       - name: Signed-in purchase journey (real route handlers, real signed cookies, real Postgres)
         run: bash db/journey.sh
-      - name: Restore drill (dump, restore into an empty database, compare, verify audit chains)
+      - name: Restore drill (dump, restore into an empty database, compare counts and content hashes, verify audit chains)
         run: bash db/restore_drill.sh
+      - name: Fraud detection measurement (labelled scenarios; fails if detection falls or false alarms rise)
+        run: bash db/measure/run.sh

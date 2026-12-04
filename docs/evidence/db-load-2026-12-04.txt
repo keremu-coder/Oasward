@@ -1,0 +1,27 @@
+preparing 7 companies x 120 invoices (committed); 6 for the spread run and one for the one-company run...
+prepared in 6 s: 840 invoices
+
+== spread over 6 companies: 1 client(s), 120 payments through request, approval, instruction and bank submission
+number of transactions actually processed: 120/120
+number of failed transactions: 0 (0.000%)
+latency average = 4.144 ms
+tps = 241.333610 (without initial connection time)
+
+== spread over 6 companies: 8 client(s), 600 payments through request, approval, instruction and bank submission
+number of transactions actually processed: 600/600
+number of failed transactions: 0 (0.000%)
+latency average = 30.591 ms
+tps = 261.511063 (without initial connection time)
+
+== all on ONE company: 8 client(s), 120 payments through request, approval, instruction and bank submission
+number of transactions actually processed: 120/120
+number of failed transactions: 0 (0.000%)
+latency average = 31.793 ms
+tps = 251.630883 (without initial connection time)
+
+== Books check
+payments=840 submitted=840 invoices_with_payment=840
+invoices_with_more_than_one_payment=0
+duplicate_bank_references=0
+broken_audit_chains=0
+ok   load: books consistent after concurrent payments

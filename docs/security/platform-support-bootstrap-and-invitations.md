@@ -75,3 +75,11 @@ Still not built: customer-support access (staff reading a customer's diagnostics
 ## Scheduled cleanup (migration 049)
 
 `core.sweep_support_auth_scheduled()` runs the same cleanup as `sweep_support_auth` (records expired invitations once; removes used or old sign-in challenges and rate-limit rows; never deletes invitations or the audit trails) and returns counts only. The staff sign-in login can run it; the original function stays with the support administrator role only. `GET /api/cron/support-sweep` calls it once a day (03:17 UTC, `vercel.json`). The route answers 401 unless `Authorization: Bearer <CRON_SECRET>` matches exactly (Vercel sends this itself when `CRON_SECRET` is set; a secret shorter than 32 characters is refused). To turn it on in production: apply migration 049, set `CRON_SECRET` (32 or more random characters), redeploy. Until then the route refuses everyone and nothing is cleaned.
+
+## Invitation by email
+
+An administrator can tick "Email the invitation to this person". The server makes the token as before (random 32 bytes, only the sha256 is stored), then emails a link of the form `/platform-support#invite=<token>`. The token is after the `#`, so browsers never send it to any server and it does not appear in access logs. The support page reads it once, puts it in the invitation field and removes it from the address bar and history entry.
+
+If the email cannot be sent, the invitation still exists and the token is shown once to the administrator, who can hand it over another way or cancel it. When the email is sent, the token is not returned to the administrator's browser at all.
+
+Limits, stated plainly: email is not a private channel. Whoever opens the link first can register a passkey, so keep the time short and cancel unused invitations. The first-admin bootstrap stays manual and is unchanged.

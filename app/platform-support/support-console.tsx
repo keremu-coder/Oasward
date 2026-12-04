@@ -20,6 +20,14 @@ async function readJson(response: Response): Promise<Record<string, unknown>> {
 export default function SupportConsole() {
   const [session, setSession] = useState<Session | null>(null);
   const [invitation, setInvitation] = useState("");
+  useEffect(() => {
+    // An emailed link carries the token after "#". Take it, then remove it from the address bar and history entry.
+    const hit = /^#invite=([A-Za-z0-9_-]{20,100})$/.exec(window.location.hash);
+    if (hit) {
+      setInvitation(hit[1]);
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    }
+  }, []);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");

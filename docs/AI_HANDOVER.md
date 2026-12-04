@@ -47,3 +47,7 @@ Account-number sealing is ON in production and all 12 existing values are sealed
 ## Next assignment
 
 After the founder approves applying 044–047, the next code assignment is the customer-approved support-access gate: a staff read of customer diagnostics must call `core.authorize_support_access` and stop when it returns false. That route does not exist yet. See the end of `docs/security/platform-support-bootstrap-and-invitations.md`.
+
+## A-INVITE-MAIL: staff invitation email
+
+Added `mailTo` (subject-carrying mail door), `lib/support-invite-mail.ts`, `staffInvite` sendEmail flag, a checkbox in the staff panel, and `#invite=` handling in the support console. To verify after deploy: invite a second admin with the box ticked, confirm the mail arrives and the link pre-fills the invitation field, and that the address bar is cleared. Open: no mail has yet been sent from production for this feature.

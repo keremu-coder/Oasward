@@ -20,7 +20,7 @@ export async function POST(request: Request) {
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body || typeof body.action !== "string") return Response.json({ error: "Say what to do." }, { status: 400, headers: NO_STORE });
   switch (body.action) {
-    case "invite": return answer(await staffInvite(request, { email: body.email, displayName: body.displayName, hours: body.hours }));
+    case "invite": return answer(await staffInvite(request, { email: body.email, displayName: body.displayName, hours: body.hours, sendEmail: body.sendEmail }));
     case "cancel": return answer(await staffCancelInvite(request, body.id));
     case "status": return answer(await staffSetStatus(request, body.id, body.status));
     case "remove_passkey": return answer(await staffRevokePasskey(request, body.credentialId));

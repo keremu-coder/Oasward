@@ -1,0 +1,1 @@
+ok   restore drill: dump took .151322479 s, restore took .841665037 s; 505 rows in 80 core tables restored identically (row counts AND a content hash per table); a truncated backup is refused; 1 tenant audit chains verify; audit log still append-only

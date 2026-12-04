@@ -29,6 +29,15 @@ Started 2026-12-02. This register is built finding by finding. A row is only "Cl
 
 Limits: these tests prove the database rules, not a bank. A connector, an outbox with retry, and bank-side idempotency are still to be built and tested before any real money moves.
 
+## Added 2026-12-04: store plan, fraud measurement, restore and load evidence
+
+| ID | Status |
+|---|---|
+| C-LOCK | Plan written: `docs/security/legacy-store-migration-plan.md` (16 record kinds, 4 phases, dual write then shadow read then flag cut-over). Still **open**: nothing moved; the real lease cost is unmeasured; Phase 1 needs the founder's approval. |
+| C-DETECT-MEASURE | Harness built (`db/measure/run.sh`, in CI). On the synthetic set: 7 of 7 ordinary and 1 of 8 evasion fraud variants detected; look-alikes flagged 6 of 9; ordinary suppliers flagged 7 of 60 (mid-size) and 1 of 60 (small). **Open:** no real-world accuracy exists; insider flags unmeasured; migration 050 (one evasion closed) not applied to production. |
+| C-RESTORE | Drill now checks content hashes and refuses a truncated dump (`db/restore_drill.sh`). **Open:** the production backup has not been restored into an isolated project by me, and no recovery time is recorded for production. |
+| C-LOAD | Database payment path measured at about 240 to 260 payments per second on a 2-core test machine (`db/measure/load.sh`). **Open:** no production-like or hosted-database load test; the legacy lease remains the known limit. |
+
 ## Not yet examined (no claim made)
 
 Payment outbox and a real bank connector (none exists, so no money moves); evidence object storage and delivery origin; per-tenant bank adapters; multi-currency; Nigerian tax rules; supplier verification sources; subscription billing; ERP integrations; POS and cash control; mobile readiness; legal register. Each will get a row with the same fields when examined.

@@ -127,17 +127,21 @@ export class SupabaseStore implements Store {
     // A change inside a change (one request calling another step) already holds the lease.
     if (held.getStore()) return job();
     const token = randomUUID();
-    const until = Date.now() + this.patienceMs;
+    const began = Date.now();
+    const until = began + this.patienceMs;
     for (;;) {
       const got = await this.send("rpc/mavren_acquire", { method: "POST", body: JSON.stringify({ p_token: token, p_seconds: this.leaseSeconds }) });
       if (got === true) break;
       if (Date.now() > until) throw new Error("Mavren is busy with another change. Try again in a moment.");
       await wait(40 + Math.floor(Math.random() * 80));
     }
+    const got = Date.now();
     try {
       return await held.run({ seen: new Map() }, job);
     } finally {
       await this.send("rpc/mavren_release", { method: "POST", body: JSON.stringify({ p_token: token }) }).catch(() => undefined);
+      // Timing only, no record names or contents. This is how the real cost of the one shared lease is measured.
+      console.info(JSON.stringify({ event: "mavren_lease", waitMs: got - began, holdMs: Date.now() - got }));
     }
   }
 }

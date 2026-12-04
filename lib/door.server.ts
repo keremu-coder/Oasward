@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "crypto";
 import { BRAND } from "@/lib/brand";
 import { siteOrigin } from "./site";
@@ -309,8 +310,16 @@ function personFrom(id: string) {
   return { id: person.id, name: person.name, role: person.role };
 }
 
+/**
+ * A short stand-in for the caller's address, used by the sign-in counters. Only addresses the hosting proxy wrote are trusted:
+ * x-real-ip, else the LAST x-forwarded-for entry (the one the proxy appended). Anything before that is the caller's own claim
+ * and is ignored, so adding fake addresses to the header cannot dodge a lock. Not an address at all counts as "unknown".
+ */
 export function clientSource(request: Request): string {
-  const raw = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || request.headers.get("x-real-ip") || "unknown";
+  const real = request.headers.get("x-real-ip")?.trim() ?? "";
+  const listed = (request.headers.get("x-forwarded-for") ?? "").split(",").map((part) => part.trim()).filter(Boolean);
+  const last = listed.length > 0 ? listed[listed.length - 1] : "";
+  const raw = isIP(real) ? real : isIP(last) ? last : "unknown";
   return createHash("sha256").update(raw).digest("hex").slice(0, 12);
 }
 

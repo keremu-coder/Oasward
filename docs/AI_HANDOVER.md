@@ -24,6 +24,10 @@ Branch `support-access-gate`. Migration 048 adds `core.support_company_summary`,
 
 Branch `per-company-lock`. No behaviour change: the lease logs wait and hold times. `scripts/lease-bench.mjs` is a simulation, not a measurement. Per-company sharding was rejected as unsafe; see C-LOCK in the critical gap register. Do not shard the lease. Move flows to the core database instead.
 
+## A-PAY-ONCE (payments)
+
+Tests only. The core payment path is exactly-once under 4 real concurrency scenarios. No bank connector exists, so no money moves. A future connector needs an outbox, retry and a bank-side idempotency key (the payment id). See the payment section of the critical gap register.
+
 ## Next assignment
 
 After the founder approves applying 044–047, the next code assignment is the customer-approved support-access gate: a staff read of customer diagnostics must call `core.authorize_support_access` and stop when it returns false. That route does not exist yet. See the end of `docs/security/platform-support-bootstrap-and-invitations.md`.

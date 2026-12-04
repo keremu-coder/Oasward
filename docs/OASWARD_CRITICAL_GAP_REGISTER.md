@@ -18,9 +18,20 @@ Started 2026-12-02. This register is built finding by finding. A row is only "Cl
 | C-OWNER-SCOPE | Platform operator and customer owner authority are not clearly separated | `isOwner()` in `lib/door.server.ts` is true only for the install owner (id `owner`), who acts across companies; a company's chief executive is tied to one company. The adviser's warning against simply changing this to `role === "chairman"` is right: that would give every company's chairman cross-company reach. | Partly: the install owner does have cross-company reach by design. Written rules for support access, recovery, deletion and ownership transfer are not yet in the code or docs. | P0 for multi-customer operation | **Open.** Needs a design: separate platform-operator actions (audited, time-limited, customer-visible) from customer-owner actions. Not changed yet. | Decide the support-access and recovery policy |
 | C-IP | Rate limiting trusts `X-Forwarded-For` | `lib/door.server.ts` takes the first `x-forwarded-for` value. On Vercel the platform sets this header, which limits the risk there; behind any other proxy a caller could pick their own. | In code: yes. Exploitable on Vercel: believed no, not tested. | P2 | **Open.** Make the trusted-proxy rule explicit and test it. | Verify Vercel rate-limit rules (screenshot) |
 
+## Payment exactly-once (examined 2026-12-04)
+
+| ID | Question | Finding | Evidence |
+|---|---|---|---|
+| P-ONCE-CORE | Can the core database pay or confirm the same payment twice? | **No, under the tested concurrency.** One payment per invoice (`unique (invoice_id)`), row lock plus a state trigger on every step, a unique bank reference per company, callbacks keyed on (provider, event id) with body hash. | `db/tests/49_payment_race.sh`: two submissions with different references (one wins, one reference); two confirmations (one wins, one audit event); two payment requests for one invoice (one payment); one callback delivered 8 times at once (one record, 7 duplicates counted) then applied 8 times at once (one confirmation). Run locally and in CI. |
+| P-ONCE-LEGACY | Can a legacy release be replayed or removed from the browser? | Release-then-reject is refused (existing test). Replay and wipe covered by a new test in `lib/author.test.ts`; passed in CI. Release in the legacy path is a recorded decision, not a bank transfer. | `lib/author.test.ts` |
+| P-NO-CONNECTOR | Does any code send money to a bank? | **No.** `submit_payment_to_bank` records a step. No connector exists. Real payment execution stays off (founder rule). | Code read: `db/core/006_payments.sql`, `041_bank_callbacks.sql`. |
+| P-REPLAY-UX | A retried submit with the same reference | Safe but unfriendly: it is refused as out of order, not answered with the first result. A future connector must send the payment id as its idempotency key to the bank and treat that refusal as already done. | Design note for the connector; not built. |
+
+Limits: these tests prove the database rules, not a bank. A connector, an outbox with retry, and bank-side idempotency are still to be built and tested before any real money moves.
+
 ## Not yet examined (no claim made)
 
-Payment exactly-once and outbox; evidence object storage and delivery origin; per-tenant bank adapters; multi-currency; Nigerian tax rules; supplier verification sources; subscription billing; ERP integrations; POS and cash control; mobile readiness; legal register. Each will get a row with the same fields when examined.
+Payment outbox and a real bank connector (none exists, so no money moves); evidence object storage and delivery origin; per-tenant bank adapters; multi-currency; Nigerian tax rules; supplier verification sources; subscription billing; ERP integrations; POS and cash control; mobile readiness; legal register. Each will get a row with the same fields when examined.
 
 ## Rules followed
 

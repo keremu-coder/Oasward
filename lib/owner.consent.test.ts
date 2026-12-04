@@ -28,7 +28,7 @@ async function startCompany(name: string) {
   if ("error" in ok) throw new Error(ok.error);
   const started = await door.startRegisteredCompany(owner, made.id);
   if ("error" in started) throw new Error(started.error);
-  return { door, started };
+  return { door, started, made };
 }
 
 const trail = async (company: string) => (await import("./door.server")).readLedger(company).then((ledger) => ledger.audit.map((item) => item.text));
@@ -105,5 +105,19 @@ test("the chief executive can take the permission back at once, and one company'
     const { trailBroken } = await import("./chain");
     assert.equal(trailBroken((await door.readLedger(first.started.companyId)).audit), false, "the trail is still one unbroken chain");
     assert.ok("error" in await door.revokeOwnerAccess({ id: "owner", company: first.started.companyId }), "only the chief executive can take it back");
+  } finally { delete process.env.MAVREN_OWNER_CONSENT; }
+});
+
+ test("required customer consent cannot be bypassed by replacing the CEO code", async () => {
+  const { door, started, made } = await startCompany("Identity Boundary Ltd");
+  const original = await door.issueSeat("ceo", started.companyId);
+  const owner = req(await door.issueSeat("owner"));
+  process.env.MAVREN_OWNER_CONSENT = "required";
+  try {
+    assert.equal(await door.ownerMayEnter(started.companyId), false);
+    const reset = await door.resetCeoCode(owner, made.id, OWNER_CODE, "operator-takeover-25");
+    assert.ok("error" in reset, "support consent is not authority to replace customer identity");
+    assert.ok(await door.liveSeat(original), "the CEO session stays valid");
+    assert.ok(!("error" in await door.beginSignIn("ceo", CEO_CODE, "ceo-phone", started.companyId)), "the CEO code is unchanged");
   } finally { delete process.env.MAVREN_OWNER_CONSENT; }
 });

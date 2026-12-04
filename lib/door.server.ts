@@ -1058,6 +1058,7 @@ export async function giveCode(request: Request, id: string, code: string): Prom
   // A company's chief executive can give codes to the people of their own company. Nobody but the owner can touch the owner's code.
   if (id === "owner" && !isOwner(person)) return { error: "Only the owner can change the owner's code." };
   // The chief executive's own code is set by the chief executive at registration. The install owner may reset it, and the company's record says so.
+  if (id === CEO_ID && ownerConsentRequired()) return { error: "Customer consent does not allow the install owner to replace the chief executive's identity." };
   if (id === CEO_ID && !isOwner(person)) return { error: "The chief executive's code is changed by the owner of the install." };
   const scope = id === "owner" ? "home" : person.company;
   const target = await personById(id, scope);
@@ -1100,6 +1101,7 @@ export async function changeOwnCode(request: Request, current: string, next: str
 export function resetCeoCode(request: Request, id: string, ownerCode: string, temporary: string): Promise<{ error: string; locked?: boolean } | { ok: true }> {
   return exclusive("attempt:registry", async () => {
     if (!(await registryOwner(request))) return { error: "Only the owner of this install can reset a chief executive's code." };
+    if (ownerConsentRequired()) return { error: "The install owner cannot reset a customer's chief executive code in customer-consent mode. The chief executive must use their own recovery process." };
     const book = await readRegistry();
     const item = book.items.find((row) => row.id === id);
     if (!item || item.status !== "live" || !item.companyId) return { error: "That company is not running." };

@@ -16,7 +16,7 @@ Written 2026-12-04 from the code (`lib/door.server.ts`, `app/api/*`). It states 
 | Action | Install owner | Company CEO | Other seats | Platform staff |
 |---|---|---|---|---|
 | Add a company to the install | Yes | No | No | No |
-| Open another company's books | Yes (now recorded in that company's trail) | No | No | No |
+| Open another company's books | Yes; with the consent setting on, only while that company's chief executive has allowed it (recorded in its trail) | No | No | No |
 | Read own company's books | Yes | Yes | By role | No |
 | Change the owner's code | Yes | No | No | No |
 | Reset the CEO's code | Yes (company record says so) | Own code only | No | No |
@@ -33,15 +33,21 @@ Written 2026-12-04 from the code (`lib/door.server.ts`, `app/api/*`). It states 
 
 When the install owner moves into a company that is not their own home book, that company's own audit trail now gets the line "The install owner opened this company's books." The company's chief executive can read it. If the line cannot be written, the company is not opened. Asking to open a company that is already open adds nothing. Opening the home book writes nothing.
 
-## The decision this document cannot make for you
+## Owner consent gate (founder decision: shared install)
 
-The install owner reads every company on the install and the customer's own permission is not asked. That is correct for a holding group that owns its companies. It is not correct if the install owner is Oasward itself and the companies are unrelated customers, because then it bypasses the consent gate built in migrations 044 to 048.
+The founder chose a shared install, so the install owner seat must not read a customer company on its own. This is built, and switched on with `MAVREN_OWNER_CONSENT=required`. It is **off by default**, so a group that owns its companies behaves exactly as before. Turn it on in production only when unrelated customers share the install, and only after the checks listed in the handover.
 
-Two ways to settle it, both for the founder:
-1. **One install per customer group.** The owner seat belongs to the customer. Oasward staff use only the consent-gated staff route.
-2. **Shared install, with the owner seat held by Oasward.** Then opening a customer company must need that customer's grant, like the staff route does. That is a larger change and needs its own plan and tests.
+With it on:
+- The owner can open a company only while that company's chief executive has allowed it, for 1 to 72 hours. The owner cannot allow it, and no other seat can.
+- The grant is written in the company's own audit trail before it takes effect; taking it back is also written.
+- The chief executive can take it back at any moment. The owner is moved to the home book on the owner's very next request (every request checks), and again when the time simply runs out.
+- A company that has not allowed it shows in the owner's list by name only: no counts, no figures.
+- If the permission record cannot be read, that counts as no permission.
+- The owner's own home book is never gated. One company's permission opens no other company.
 
-Until one is chosen, the owner's visits are at least recorded in each company's trail.
+Tests: `lib/owner.consent.test.ts` (3 tests: off-by-default, grant/expiry/removal, revoke and company separation). The existing visit-recording test still holds.
+
+What it does not do: platform staff reading customer counts still go only through the support route (migrations 044 to 049). The company's name stays on the owner's list because the owner adds it.
 
 ## Not covered here
 

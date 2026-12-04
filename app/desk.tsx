@@ -8,6 +8,7 @@ import { BankPanel, Centre } from "./centre";
 import { RecoveryPanel } from "./recovery-panel";
 import { RegistryPanel } from "./registry-panel";
 import { CeoCodePanel } from "./ceo-code-panel";
+import { OwnerAccessPanel } from "./owner-access-panel";
 import {
   DEPARTMENTS,
   HISTORY,
@@ -2760,6 +2761,7 @@ export function RecordView({
       {canRead ? <RecoveryPanel /> : null}
       {canRead ? <RegistryPanel /> : null}
       {canRead ? <CeoCodePanel /> : null}
+      {canRead ? <OwnerAccessPanel /> : null}
       {canRead ? (
         <div className="actions">
           <p>Add the next person to the company that is open. They take finance, procurement, site, the gate, or witness. They are not a second owner. {seatsUsed} of {seatsIncluded} chairs are in use here. This code does not open another company.</p>

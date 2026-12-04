@@ -282,8 +282,14 @@ export async function liveSeat(token: string | null): Promise<{ id: string; name
     if ((parsed.v ?? 0) !== (gens.owner ?? 0)) return null;
     const group = await readGroup();
     const open = group.openBy.owner === "home" || group.companies.some((item) => item.id === group.openBy.owner) ? group.openBy.owner : "home";
-    const book = await readBook(open || "home");
-    return { id: "owner", name: book.seats.owner || "The owner", role: "chairman", company: open || "home" };
+    let place = open || "home";
+    if (place !== "home" && !(await ownerMayEnter(place))) {
+      // The company's permission ended or was taken back. Move the owner home before anything is read; if that cannot be done, refuse.
+      try { await sendOwnerHome(place); } catch { return null; }
+      place = "home";
+    }
+    const book = await readBook(place);
+    return { id: "owner", name: book.seats.owner || "The owner", role: "chairman", company: place };
   }
   const company = await heldCompany(parsed.co || "home");
   if (!company || (parsed.co && parsed.co !== company)) return null;
@@ -581,7 +587,7 @@ export async function readGroup(): Promise<GroupFile> {
   return { open, openBy, companies, ...(started ? { started } : {}) };
 }
 
-export type GroupRow = { id: string; name: string; open: boolean; live: boolean; bills: number; waiting: number; sealed: string[] };
+export type GroupRow = { id: string; name: string; open: boolean; live: boolean; bills: number; waiting: number; sealed: string[]; locked?: boolean };
 
 function brief(id: string, name: string, open: boolean, company: CompanyBook, ledger: Ledger): GroupRow {
   const payments = company.payments ?? [];
@@ -631,6 +637,11 @@ export async function groupBrief(): Promise<GroupRow[]> {
   const home = await quietHome();
   const rows: GroupRow[] = [brief("home", home.company.name, group.open === "home", home.company, home.ledger)];
   for (const item of group.companies) {
+    if (!(await ownerMayEnter(item.id))) {
+      // No permission from that company: its name is on the install list, nothing from its books is.
+      rows.push({ id: item.id, name: item.name, open: false, live: false, bills: 0, waiting: 0, sealed: [], locked: true });
+      continue;
+    }
     try {
       const packed = await readPacked(item.id);
       rows.push(brief(item.id, packed.company.name || item.name, group.open === item.id, packed.company, packed.ledger));
@@ -700,8 +711,77 @@ export async function addCompany(name: string): Promise<{ ok: true } | { error: 
   return { ok: true };
 }
 
+const OWNER_ACCESS = path.join(process.cwd(), "data", "owner-access.json");
+export type OwnerAccess = { by: string; at: number; until: number };
+
+/** MAVREN_OWNER_CONSENT=required: the install owner may open a company only while that company's chief executive has allowed it. Off by default, so a group that owns its companies is unchanged. */
+export function ownerConsentRequired(): boolean {
+  return process.env.MAVREN_OWNER_CONSENT === "required";
+}
+
+export async function ownerAccessFor(company: string, now = Date.now()): Promise<OwnerAccess | null> {
+  if (company === "home" || !companyIdOk(company)) return null;
+  const raw = await readSealed<unknown>(scopePath(OWNER_ACCESS, company), null);
+  if (!raw || typeof raw !== "object") return null;
+  const item = raw as { by?: unknown; at?: unknown; until?: unknown };
+  if (typeof item.by !== "string" || typeof item.at !== "number" || typeof item.until !== "number") return null;
+  return item.until > now ? { by: item.by, at: item.at, until: item.until } : null;
+}
+
+/** True when the owner may be inside this company right now. A record that cannot be read counts as no permission. */
+export async function ownerMayEnter(company: string): Promise<boolean> {
+  if (!ownerConsentRequired() || company === "home") return true;
+  return (await ownerAccessFor(company).catch(() => null)) !== null;
+}
+
+async function sendOwnerHome(company: string): Promise<void> {
+  await exclusive("ledger", async () => {
+    await exclusive("group", async () => {
+      const group = await readGroup();
+      let changed = false;
+      if (group.openBy.owner === company) { group.openBy = { ...group.openBy, owner: "home" }; changed = true; }
+      if (group.open === company) { group.open = "home"; changed = true; }
+      if (changed) await writeGroup(group);
+    });
+  });
+}
+
+function chiefOf(person: { id: string; company: string }): string | null {
+  return person.id === CEO_ID && person.company !== "home" && companyIdOk(person.company) ? person.company : null;
+}
+
+/** Only that company's chief executive. The permission is for 1 to 72 hours, is written in the company's own trail first, and can be taken back at any time. */
+export async function grantOwnerAccess(person: { id: string; company: string }, hours: unknown): Promise<{ ok: true; until: number } | { error: string }> {
+  const company = chiefOf(person);
+  if (!company) return { error: "Only the company's chief executive can allow that." };
+  if (typeof hours !== "number" || !Number.isInteger(hours) || hours < 1 || hours > 72) return { error: "Choose between 1 and 72 hours." };
+  const now = Date.now();
+  const until = now + hours * 3_600_000;
+  try {
+    await recordInAudit(`The chief executive allowed the install owner to open this company's books for ${hours} ${hours === 1 ? "hour" : "hours"}.`, company);
+    await exclusive(`owner-access:${company}`, () => writeSealed(scopePath(OWNER_ACCESS, company), { by: person.id, at: now, until }));
+  } catch {
+    return { error: "That was not saved. Nothing was changed." };
+  }
+  return { ok: true, until };
+}
+
+export async function revokeOwnerAccess(person: { id: string; company: string }): Promise<{ ok: true } | { error: string }> {
+  const company = chiefOf(person);
+  if (!company) return { error: "Only the company's chief executive can take that back." };
+  try {
+    await exclusive(`owner-access:${company}`, () => writeSealed(scopePath(OWNER_ACCESS, company), null));
+    await sendOwnerHome(company);
+  } catch {
+    return { error: "That was not saved. Try again." };
+  }
+  await recordInAudit("The chief executive took back the install owner's access to this company's books.", company).catch(() => undefined);
+  return { ok: true };
+}
+
 export async function openCompany(id: string, personId = "owner"): Promise<{ ok: true } | { error: string }> {
   if (personId !== "owner") return { error: "Only the owner moves between companies." };
+  if (id !== "home" && !(await ownerMayEnter(id))) return { error: "That company has not allowed the install owner in. Its chief executive can allow it for a limited time." };
   // The install owner can read every company on the install. Each time they move into a company that is not their own home book,
   // the company's own audit trail gets a line, which that company's chief executive can read. If the line cannot be kept, the company is not opened.
   const before = await readGroup().catch(() => null);

@@ -36,6 +36,10 @@ Tests only. The core payment path is exactly-once under 4 real concurrency scena
 
 `clientSource` now trusts only `x-real-ip` or the last `x-forwarded-for` entry, validated as an address. See `lib/source.test.ts`.
 
+## A-SWEEP
+
+Migration 049, a daily cron route and a test. NOT live until 049 is applied to production and `CRON_SECRET` is set. See the bootstrap document.
+
 ## Next assignment
 
 After the founder approves applying 044–047, the next code assignment is the customer-approved support-access gate: a staff read of customer diagnostics must call `core.authorize_support_access` and stop when it returns false. That route does not exist yet. See the end of `docs/security/platform-support-bootstrap-and-invitations.md`.

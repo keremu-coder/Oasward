@@ -194,3 +194,25 @@ test("a gate counter can file counts and nothing else", () => {
   const note: Ledger = { ...prev, reports: [{ id: "x", at: TODAY, body: "a long enough note here", receipt: "" }, ...prev.reports] };
   assert.ok("error" in authorChange(prev, note, "counter", TODAY, COUNTERS[0].name));
 });
+
+test("sending the same release again keeps the first date and name, and a release cannot be taken back from the browser", () => {
+  const prev = open("chairman");
+  const bill = billFor("chairman");
+  const released = ok(
+    authorChange(prev, { ...prev, released: { ...prev.released, [bill.id]: { at: TODAY, by: "chairman", override: false, reason: "first" } } }, "chairman", TODAY),
+  );
+  // The same release arriving again later (a retry or a stale tab) must not rewrite who released it or when.
+  const replay = authorChange(
+    released,
+    { ...released, released: { ...released.released, [bill.id]: { at: "2030-01-01", by: "chairman", override: false, reason: "second" } } },
+    "chairman",
+    "2026-11-20",
+  );
+  if ("ok" in replay) {
+    assert.equal(replay.ok.released[bill.id].at, TODAY, "the first release date stays");
+    assert.equal(replay.ok.released[bill.id].reason, "first", "the first reason stays");
+  }
+  // A ledger sent without the release must not remove it.
+  const wiped = authorChange(released, { ...released, released: {} }, "chairman", "2026-11-20");
+  if ("ok" in wiped) assert.ok(wiped.ok.released[bill.id], "a decision cannot be wiped");
+});

@@ -51,3 +51,9 @@ After the founder approves applying 044–047, the next code assignment is the c
 ## A-INVITE-MAIL: staff invitation email
 
 Added `mailTo` (subject-carrying mail door), `lib/support-invite-mail.ts`, `staffInvite` sendEmail flag, a checkbox in the staff panel, and `#invite=` handling in the support console. To verify after deploy: invite a second admin with the box ticked, confirm the mail arrives and the link pre-fills the invitation field, and that the address bar is cleared. Open: no mail has yet been sent from production for this feature.
+
+## A-OWNER-CONSENT: owner consent gate
+
+Built: grant/revoke by the company's chief executive (`grantOwnerAccess`, `revokeOwnerAccess` in `lib/door.server.ts`), enforcement in `openCompany`, `liveSeat` (moves the owner home when permission ends) and `groupBrief` (no figures for a company that has not allowed it), API field `ownerAccess` on `/api/company`, and `app/owner-access-panel.tsx` shown to the chief executive only when the setting is on. Storage is a sealed per-company record `owner-access-<company>.json`; no database migration.
+
+Before switching it on in production (`MAVREN_OWNER_CONSENT=required` in Vercel Production, then redeploy): (1) every existing company's chief executive must know to allow access when the founder needs in, otherwise the founder is locked out of them by design; (2) try it on one test company first: grant, open, revoke, confirm the owner is moved home; (3) confirm the audit lines appear in that company's trail.

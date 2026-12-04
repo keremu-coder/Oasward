@@ -1,5 +1,5 @@
 import { randomBytes } from "crypto";
-import { addCompany, alertCompany, doorPeople, groupBrief, isOwner, liveSeat, openCompany, publicGroup, readCompany, readCookie, readGroup, refuseCrossSite, registryRequired, scopeOf, trialView, writeCompany, writeLedger, type CompanyBook } from "@/lib/door.server";
+import { addCompany, alertCompany, doorPeople, grantOwnerAccess, groupBrief, isOwner, liveSeat, openCompany, ownerAccessFor, ownerConsentRequired, revokeOwnerAccess, publicGroup, readCompany, readCookie, readGroup, refuseCrossSite, registryRequired, scopeOf, trialView, writeCompany, writeLedger, type CompanyBook } from "@/lib/door.server";
 import { tellIfNew } from "@/lib/alert.server";
 import { ceoAlerts } from "@/lib/centre";
 import { exclusive } from "@/lib/exclusive";
@@ -26,7 +26,8 @@ export async function GET(request: Request) {
     isOwner(person) ? groupBrief() : Promise.resolve([]),
     isOwner(person) ? trialView().then((view) => view.sentence) : Promise.resolve(""),
   ]);
-  return Response.json({ company: hideInvoiceNumbers(company, person.role), group: publicGroup(await readGroup(), isOwner(person)), brief, trial });
+  const access = person.id === "ceo" ? { required: ownerConsentRequired(), until: (await ownerAccessFor(person.company).catch(() => null))?.until ?? null } : undefined;
+  return Response.json({ company: hideInvoiceNumbers(company, person.role), group: publicGroup(await readGroup(), isOwner(person)), brief, trial, ...(access ? { ownerAccess: access } : {}) });
 }
 
 export async function POST(request: Request) {
@@ -61,6 +62,7 @@ export async function POST(request: Request) {
     watch?: boolean;
     newCompany?: string;
     open?: string;
+    ownerAccess?: { hours?: unknown; revoke?: unknown };
     invoices?: string;
     checkVendor?: string;
   } | null;
@@ -70,6 +72,12 @@ export async function POST(request: Request) {
     const shared = store();
     return shared.critical ? shared.critical(job) : job();
   };
+  if (body.ownerAccess && typeof body.ownerAccess === "object") {
+    // The chief executive allows, or takes back, the install owner's access to this company. Nobody else can.
+    const done = body.ownerAccess.revoke === true ? await revokeOwnerAccess(person) : await grantOwnerAccess(person, body.ownerAccess.hours);
+    if ("error" in done) return Response.json({ error: done.error }, { status: 403 });
+    return Response.json({ ownerAccess: { required: ownerConsentRequired(), until: "until" in done ? done.until : null } });
+  }
   if (typeof body.checkVendor === "string") {
     if (person.role !== "chairman" && person.role !== "finance") {
       return Response.json({ error: "Only the owner or finance can ask the public register." }, { status: 403 });

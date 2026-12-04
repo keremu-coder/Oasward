@@ -40,6 +40,10 @@ Tests only. The core payment path is exactly-once under 4 real concurrency scena
 
 Migration 049, a daily cron route and a test. NOT live until 049 is applied to production and `CRON_SECRET` is set. See the bootstrap document.
 
+## A-ACCT-SEAL (live)
+
+Account-number sealing is ON in production and all 12 existing values are sealed. Do not rotate or remove `OASWARD_ACCOUNT_KEY`. If it is lost, sealed numbers must be re-entered. A first real write of a new account number through the app has not been observed yet: watch the runtime errors the first time a supplier account is added.
+
 ## Next assignment
 
 After the founder approves applying 044–047, the next code assignment is the customer-approved support-access gate: a staff read of customer diagnostics must call `core.authorize_support_access` and stop when it returns false. That route does not exist yet. See the end of `docs/security/platform-support-bootstrap-and-invitations.md`.

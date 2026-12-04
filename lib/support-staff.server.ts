@@ -1,7 +1,9 @@
 import { randomBytes } from "node:crypto";
 import { generateRegistrationOptions, verifyRegistrationResponse } from "@simplewebauthn/server";
 import type { RegistrationResponseJSON } from "@simplewebauthn/server";
+import { mailTo } from "@/lib/alert.server";
 import { withSupportAuth } from "@/lib/core.server";
+import { inviteEmail } from "@/lib/support-invite-mail";
 import {
   CHALLENGE_SECONDS, UUID, clearChallengeCookie, openCeremony, rateAllowed, relyingParty,
   sealCeremony, sessionFromRequest, setChallengeCookie, sha256,
@@ -48,19 +50,25 @@ export async function staffOverview(request: Request): Promise<StaffResult<unkno
   } catch (error) { return refusal(error); }
 }
 
-export async function staffInvite(request: Request, input: { email: unknown; displayName: unknown; hours: unknown }): Promise<StaffResult<{ token: string; expiresInHours: number }>> {
+export async function staffInvite(request: Request, input: { email: unknown; displayName: unknown; hours: unknown; sendEmail?: unknown }): Promise<StaffResult<{ token?: string; emailed: boolean; expiresInHours: number }>> {
   const who = actor(request);
   if (!who) return NO_SESSION;
   const email = typeof input.email === "string" ? input.email.trim() : "";
   const name = typeof input.displayName === "string" ? input.displayName.trim() : "";
   const hours = Number.isInteger(input.hours) ? Number(input.hours) : 24;
   if (!(await rateAllowed(request, "staff-invite", who.id))) return { ok: false, status: 429, error: "Too many invitations. Try again later." };
-  // The token is made here, shown once to the administrator, and only its hash is kept.
+  // The token is made here and only its hash is kept. It is either emailed to the invited person or shown once to the administrator.
   const token = randomBytes(32).toString("base64url");
   try {
     await withSupportAuth((db) => db.query("select core.staff_invite($1::uuid,$2::bytea,$3::text,$4::text,$5::bytea,$6::integer)", [who.id, who.hash, email, name, sha256(token), hours]));
-    return { ok: true, value: { token, expiresInHours: hours } };
   } catch (error) { return refusal(error); }
+  if (input.sendEmail === true) {
+    const message = inviteEmail({ origin: process.env.MAVREN_ORIGIN || "https://oasward.com", token, name, hours });
+    const sent = await mailTo(email.toLowerCase(), message.subject, message.text).catch(() => ({ error: "The mail was not sent." }));
+    // Sent: the token stays out of the reply. Not sent: the invitation exists, so show the token once so it can be handed over another way.
+    if ("ok" in sent) return { ok: true, value: { emailed: true, expiresInHours: hours } };
+  }
+  return { ok: true, value: { token, emailed: false, expiresInHours: hours } };
 }
 
 export async function staffCancelInvite(request: Request, id: unknown): Promise<StaffResult<boolean>> {

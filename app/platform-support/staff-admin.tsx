@@ -30,6 +30,7 @@ export default function StaffAdmin({ onNeedPasskey }: { onNeedPasskey: () => voi
   const [name, setName] = useState("");
   const [hours, setHours] = useState("24");
   const [token, setToken] = useState("");
+  const [sendEmail, setSendEmail] = useState(true);
 
   const load = useCallback(async () => {
     const response = await fetch("/api/support-auth/staff", { cache: "no-store", credentials: "same-origin" });
@@ -52,7 +53,16 @@ export default function StaffAdmin({ onNeedPasskey }: { onNeedPasskey: () => voi
         if (body.stale === true) onNeedPasskey();
         return false;
       }
-      if (payload.action === "invite") setToken(String((body.value as { token?: string } | undefined)?.token || ""));
+      if (payload.action === "invite") {
+        const value = body.value as { token?: string; emailed?: boolean } | undefined;
+        setToken(String(value?.token || ""));
+        if (payload.sendEmail === true && value?.emailed !== true) {
+          setMessage("The invitation was made, but the email could not be sent. Give the token below to that person another way, or cancel the invitation.");
+          await load();
+          return true;
+        }
+        if (value?.emailed === true) { setMessage("Invitation emailed. It works once and stops after the time you chose."); await load(); return true; }
+      }
       setMessage(done);
       await load();
       return true;
@@ -61,7 +71,7 @@ export default function StaffAdmin({ onNeedPasskey }: { onNeedPasskey: () => voi
 
   async function invite() {
     setToken("");
-    const ok = await change({ action: "invite", email, displayName: name, hours: Number(hours) }, "Invitation made. Give the token to that person now; it is shown once.");
+    const ok = await change({ action: "invite", email, displayName: name, hours: Number(hours), sendEmail }, "Invitation made. Give the token to that person now; it is shown once.");
     if (ok) { setEmail(""); setName(""); }
   }
 
@@ -127,7 +137,12 @@ export default function StaffAdmin({ onNeedPasskey }: { onNeedPasskey: () => voi
         <select id="invite-hours" value={hours} onChange={(event) => setHours(event.target.value)} style={field}>
           <option value="1">1 hour</option><option value="24">24 hours</option><option value="72">72 hours</option>
         </select>
-        <button className="ghost" disabled={busy || !email.trim() || !name.trim()} onClick={invite} style={{ marginTop: 12 }}>Make invitation</button>
+        <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 12, fontSize: 14 }}>
+          <input type="checkbox" checked={sendEmail} onChange={(event) => setSendEmail(event.target.checked)} />
+          Email the invitation to this person
+        </label>
+        <p className="fine">Email is not a private channel. Whoever opens the link first can register, so keep the time short and cancel anything unused. Untick this to show the token here instead and hand it over in person.</p>
+        <button className="ghost" disabled={busy || !email.trim() || !name.trim()} onClick={invite} style={{ marginTop: 12 }}>{sendEmail ? "Send invitation" : "Make invitation"}</button>
         {token && (
           <div role="status" style={{ marginTop: 14, padding: 12, borderRadius: 12, background: "var(--tray)" }}>
             <strong>Invitation token (shown once)</strong>

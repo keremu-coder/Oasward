@@ -37,7 +37,7 @@ export async function sendPush(endpoint: string, pem: string, raw: string, reque
   return response.ok ? "ok" : "fail";
 }
 
-async function sendMail(to: string, text: string, request: typeof fetch): Promise<{ ok: true } | { error: string }> {
+async function sendMail(to: string, text: string, request: typeof fetch, subject = "Oasward"): Promise<{ ok: true } | { error: string }> {
   const key = process.env.OASWARD_MAIL_KEY;
   const from = mailFrom();
   if (!key || !from) return { error: "Mail is not connected on this server." };
@@ -45,12 +45,12 @@ async function sendMail(to: string, text: string, request: typeof fetch): Promis
     ? await request("https://api.resend.com/emails", {
         method: "POST",
         headers: { Authorization: `Bearer ${key}`, "content-type": "application/json" },
-        body: JSON.stringify({ from: `${from.name} <${from.email}>`, to: [to], subject: "Oasward", text }),
+        body: JSON.stringify({ from: `${from.name} <${from.email}>`, to: [to], subject, text }),
       }).catch(() => null)
     : await request("https://api.brevo.com/v3/smtp/email", {
         method: "POST",
         headers: { "api-key": key, "content-type": "application/json" },
-        body: JSON.stringify({ sender: { email: from.email, name: from.name }, to: [{ email: to }], subject: "Oasward", textContent: text }),
+        body: JSON.stringify({ sender: { email: from.email, name: from.name }, to: [{ email: to }], subject, textContent: text }),
       }).catch(() => null);
   if (!response) return { error: "The mail service did not answer." };
   if (response.ok) return { ok: true };
@@ -83,6 +83,11 @@ export function mailLimit(): string | null {
   if (!from) return null;
   if (from.email.endsWith("@resend.dev")) return "This from-address can mail only the Resend account. A company address will not get a red bill until you change it.";
   return null;
+}
+
+/** One plain message with a subject, for staff mail. Returns an answer, never throws. */
+export async function mailTo(to: string, subject: string, text: string, request: typeof fetch = fetch): Promise<{ ok: true } | { error: string }> {
+  return sendMail(to, text, request, subject);
 }
 
 export async function tryMail(to: string): Promise<{ ok: true } | { error: string }> {

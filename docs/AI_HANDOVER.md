@@ -65,3 +65,7 @@ Read `docs/security/legacy-store-migration-plan.md`, `docs/security/fraud-detect
 ## A-DETECT-WIDER (2026-12-05)
 
 `db/core/051_detection_wider.sql` replaces `core.supplier_flags` again (it builds on 050; apply 050 then 051) and adds `core.detect_value`. Same flag names. The harness baseline (`db/measure/fraud_baseline.txt`) was moved on purpose to the new numbers, so CI now guards the wider rules. The decision for the founder is in `docs/security/fraud-detection-measurement.md`: take 050 and 051, take only part, or keep today's rules. Do not apply either to production without that decision and a restore drill.
+
+## A-CUMULATIVE (2026-12-05)
+
+`db/core/052_cumulative_approval.sql` adds `procurement_policy.cumulative_window_days` (default 7), `core.supplier_exposure`, and replaces `decide_purchase_order` and `approve_payment` (copied from 025 with the cumulative check added). Apply order if the founder agrees: 050, 051, 052. Each is independent in effect; 052 is the one that adds friction for real users. Founder decision recorded in `docs/security/fraud-detection-measurement.md`.

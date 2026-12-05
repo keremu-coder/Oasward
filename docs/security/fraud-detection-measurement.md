@@ -34,12 +34,26 @@ By pattern after 051 (detected of scenarios): account swap 2/2, shared account 2
 - `near_duplicate_invoice`: under 0.1 percent apart within 45 days (was 14) for invoices of at least a twentieth of the limit; or under 1 percent apart within 7 days for invoices of at least a tenth of the limit. Tiny invoices are left alone on purpose.
 - Flag names are unchanged, so screens and explanations keep working. Detail wording for the two explainable flags (`repeated_invoice_amount`, `shared_bank_account`) is unchanged, so existing explanations still match.
 
-## Still missed on purpose (and why)
+## Closing the gaps with a control instead of a flag (migration 052)
 
-- **Invoices at 780k** (below the 80 percent band): lowering the band again moves toward ordinary invoice sizes and floods people with questions.
-- **Amounts 2 percent apart:** ordinary invoices differ by that much constantly.
-- **Two uneven pieces (450k and 800k in a day):** an uneven pair is indistinguishable from two ordinary invoices without more context (same order, same goods, same requester). The real fix is order-level and requester-level evidence, not a wider amount rule.
-- **Foreign-currency invoices with no confirmed rate:** cannot be valued. A payment in that currency is refused until a rate is confirmed, so the exposure is at payment time, not invoice time.
+Detection can never close every way of cutting a purchase into pieces. So migration `db/core/052_cumulative_approval.sql` changes the approval limit itself: when an order or a payment is approved, the same supplier's other orders (or payments) from the last 7 days are added to it (`cumulative_window_days`, 0 turns it off, at most 31). If the total reaches the senior approval limit, only the owner or a director may approve, exactly as for one large order. Pieces still waiting count, so approving the first piece already sees the others. Rejected or cancelled pieces do not count.
+
+Proved in `db/tests/53_cumulative_control.sql`, through the real functions:
+- orders of 450k and 800k to one supplier: finance is refused on both, even after one is approved; a director may approve; a single small order to another supplier is still approved by finance; with the window set to 0 the old behaviour returns exactly; pieces older than the window and rejected pieces do not count;
+- payments of 450k and 800k to one supplier: finance is refused on both, the owner can approve;
+- a second invoice for an order already invoiced in full, 2 percent higher: it never became a payment request.
+
+This closes, as a control, the three evasions that detection cannot (two uneven pieces, pieces spread over days, six small pieces) for every amount pattern whose total reaches the limit inside the window. The cost is **friction, not false alarms**: a regular big supplier will need the owner or a director more often. It changes what existing companies must do the day it is applied, so it needs the founder's approval before production.
+
+## Still not closed (stated plainly)
+
+- **Splitting across several suppliers** that have different bank accounts and no declared link: neither detection nor the cumulative control sees it. A shell supplier is caught only if it shares an account, changed account, or has a declared link.
+- **Pieces spread over more than the window** (31 days at most): by then they are separate purchases.
+- **Totals that stay under the limit:** by definition within what the policy lets finance approve alone; lowering that is a business choice.
+- **Invoices at 780k** (below the 80 percent band): lowering the band again moves toward ordinary sizes and floods people with questions. These do not avoid any approval, so they are not a control gap.
+- **Amounts 2 percent apart:** ordinary invoices differ by that much constantly; the order cap and the match stop the duplicate being paid.
+- **Foreign-currency invoices with no confirmed rate:** cannot be valued; a payment in that currency is refused until a rate is confirmed.
+- **Insider flags** (workers, payroll, stock, assets) are not measured by this harness yet.
 
 No rule set will "detect all". Each missed shape above is a decision about how many ordinary suppliers a person will be asked about.
 

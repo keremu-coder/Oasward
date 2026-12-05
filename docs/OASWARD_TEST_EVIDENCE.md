@@ -30,3 +30,7 @@ Not done: production backup restore, hosted-database load test, insider-flag mea
 ## A-DETECT-WIDER (2026-12-05)
 
 Local, Postgres 16: `bash db/test.sh` gave 54 ok lines and no FAIL (new `52_detection_wider.sql`). `bash db/measure/run.sh`: `fraud_scenarios=18 detected=15 evasion_scenarios=11 evasion_detected=8 legit_lookalikes=9 legit_flagged=5 background_mid=60 background_mid_flagged=10 background_small=60 background_small_flagged=6`. Raw: `docs/evidence/fraud-eval-2026-12-05.txt`. Not done: any real-company measurement; production application.
+
+## A-CUMULATIVE (2026-12-05)
+
+Local, Postgres 16: `bash db/test.sh` gave 55 ok lines and no FAIL (new `53_cumulative_control.sql`; the 54 earlier tests are unchanged and pass with 052 in place). Not done: production application; a measurement of how often real companies would be asked for the owner or a director.

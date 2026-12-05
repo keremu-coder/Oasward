@@ -45,15 +45,24 @@ export function sslFor(env: Record<string, string | undefined> = process.env) {
   return { rejectUnauthorized: false };
 }
 
+/** Driver URL options must not override the explicit certificate policy. */
+export function databaseOptions(connectionString: string, env: Record<string, string | undefined> = process.env) {
+  const url = new URL(connectionString);
+  if (url.protocol !== "postgres:" && url.protocol !== "postgresql:") throw new Error("The database URL must use postgres or postgresql.");
+  for (const key of [...url.searchParams.keys()]) {
+    if (/^ssl/i.test(key) || ["uselibpqcompat", "host", "hostaddr"].includes(key.toLowerCase())) url.searchParams.delete(key);
+  }
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+  return { connectionString: url.toString(), ssl: local ? false as const : sslFor(env) };
+}
+
 async function database(login: Login): Promise<Pool> {
   const have = pools[login];
   if (have) return have;
   const url = process.env[ENV[login]];
   if (!url) throw new Error(`${ENV[login]} is not set. The core database is switched off.`);
   const { default: pg } = await import("pg");
-  // A database on this same machine (tests, CI) does not offer encryption; every other address must be reached over a verified or at least encrypted link.
-  const local = /@(localhost|127\.0\.0\.1)(:|\/|$)/.test(url);
-  const made = new pg.Pool({ connectionString: url, max: 5, ssl: local ? false : sslFor() }) as unknown as Pool;
+  const made = new pg.Pool({ ...databaseOptions(url), max: 5 }) as unknown as Pool;
   pools[login] = made;
   return made;
 }

@@ -1324,9 +1324,9 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
 
   if (locked) {
     return (
-      <main className="shell">
-        <p className="mark">{BRAND}</p>
-        <form className="locks" onSubmit={unlockDevice}>
+      <main className="shell welcome">
+        <header className="welcome-head"><p className="mark">{BRAND}</p></header>
+        <form className="locks rise" onSubmit={unlockDevice}>
           <p className="seat-copy">This device keeps a protected copy of your data so it works with no signal. Enter the PIN for this device to open it.</p>
           <div className="actions">
             <PasswordInput
@@ -1354,9 +1354,9 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
 
   if (person && !pinReady && !isUnlocked()) {
     return (
-      <main className="shell">
-        <p className="mark">{BRAND}</p>
-        <form className="locks" onSubmit={choosePin}>
+      <main className="shell welcome">
+        <header className="welcome-head"><p className="mark">{BRAND}</p></header>
+        <form className="locks rise" onSubmit={choosePin}>
           <p className="seat-copy">Choose a PIN for this device. It seals the copy of your data kept here, so a lost or borrowed phone shows nothing. It is never sent to the server. Six to twelve digits.</p>
           <div className="actions">
             <PasswordInput
@@ -1537,7 +1537,7 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
               <button type="submit" className="primary" disabled={sending}>
                 {sending ? "Working..." : "Next"}
               </button>
-              <button type="button" onClick={() => setStep("recover")}>
+              <button type="button" className="quiet-link" onClick={() => setStep("recover")}>
                 The phone is gone and I do not remember the code
               </button>
             </div>

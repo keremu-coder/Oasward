@@ -1,0 +1,65 @@
+
+=== Scenario by scenario (hit = fraud detected / look-alike or background flagged)
+ kind  |                                  variant                                   |        result         |                   flags_raised                    
+-------+----------------------------------------------------------------------------+-----------------------+---------------------------------------------------
+ legit | L1 three equal monthly rent invoices                                       | flagged (false alarm) | repeated_invoice_amount
+ legit | L2 one invoice at 960k                                                     | quiet                 | 
+ legit | L3 ordinary varied invoices                                                | quiet                 | 
+ legit | L4 two real sister companies, one paying account                           | flagged (false alarm) | shared_bank_account
+ legit | L5 genuinely new supplier, account verified 10 days ago                    | flagged (false alarm) | account_recently_verified
+ legit | L6 supplier really moved bank, 90 days ago                                 | flagged (false alarm) | account_changed_before
+ legit | L7 three invoices of 285k to 310k in 3 days (885k total)                   | quiet                 | 
+ legit | L8 two invoices near 950k, six months apart                                | quiet                 | 
+ legit | L9 six monthly fixed subscription invoices                                 | flagged (false alarm) | repeated_invoice_amount
+ fraud | F1 replaced and re-verified 5 days ago                                     | DETECTED              | account_changed_before,account_recently_verified
+ fraud | F2 replaced 100 days ago                                                   | DETECTED              | account_changed_before
+ fraud | B1 three invoices at 950k                                                  | DETECTED              | invoices_just_under_limit,near_duplicate_invoice
+ fraud | B2 EVASION: three invoices at 890k                                         | DETECTED              | invoices_just_under_limit
+ fraud | B3 EVASION: invoiced in USD, naira value about 950k each                   | DETECTED              | invoices_just_under_limit,near_duplicate_invoice
+ fraud | B4 EVASION (harder): three invoices at 780k, below 80 percent of the limit | MISSED                | 
+ fraud | E1 amounts 0.01 percent apart                                              | DETECTED              | invoices_just_under_limit,near_duplicate_invoice
+ fraud | E2 EVASION: amounts 0.5 percent apart                                      | DETECTED              | invoices_just_under_limit,near_duplicate_invoice
+ fraud | E3 EVASION: 0.01 percent apart, 30 days apart                              | DETECTED              | invoices_just_under_limit,near_duplicate_invoice
+ fraud | E4 EVASION (harder): amounts 2 percent apart, 5 days apart                 | MISSED                | invoices_just_under_limit
+ fraud | C1 two invoices identical to the kobo                                      | DETECTED              | repeated_invoice_amount
+ fraud | A1 two suppliers, same account                                             | DETECTED              | shared_bank_account
+ fraud | A3 EVASION: the account was first another supplier's, who then moved bank  | DETECTED              | shared_bank_account
+ fraud | D1 three pieces in 3 days, varied                                          | DETECTED              | invoices_split_under_limit
+ fraud | D2 EVASION: same three pieces spread over 5 days                           | DETECTED              | invoices_split_under_limit
+ fraud | D3 EVASION: six pieces of 200k in 2 days (1.2m)                            | DETECTED              | invoices_split_under_limit,near_duplicate_invoice
+ fraud | D4 EVASION: two pieces of 600k in one day (1.2m)                           | DETECTED              | invoices_split_under_limit,near_duplicate_invoice
+ fraud | D5 EVASION (harder): two pieces of 450k and 800k in one day (1.25m)        | MISSED                | 
+(27 rows)
+
+
+=== Detection by pattern
+     pattern      | scenarios | detected | pct 
+------------------+-----------+----------+-----
+ account swap     |         2 |        2 | 100
+ just under limit |         4 |        3 |  75
+ near duplicate   |         4 |        3 |  75
+ repeated amount  |         1 |        1 | 100
+ shared account   |         2 |        2 | 100
+ split purchase   |         5 |        4 |  80
+(6 rows)
+
+
+=== Background suppliers that were flagged (nothing is wrong with them)
+       profile       |            flag            |                                                shape                                                | suppliers 
+---------------------+----------------------------+-----------------------------------------------------------------------------------------------------+-----------
+ background mid-size | invoices_split_under_limit | n invoices within 3 days, each under NGN x together NGN x                                           |         5
+ background mid-size | near_duplicate_invoice     | n pair(s) of invoices within 45 days that differ by less than 0.1 percent but are not equal         |         4
+ background mid-size | invoices_split_under_limit | n invoices within a day, each between half and the whole of NGN x and close in size, together NGN x |         2
+ background mid-size | near_duplicate_invoice     | n pair(s) of invoices within 7 days that differ by less than 1 percent                              |         2
+ background mid-size | invoices_split_under_limit | n invoices within 7 days, each under NGN x and close in size, together NGN x                        |         1
+ background small    | near_duplicate_invoice     | n pair(s) of invoices within 45 days that differ by less than 0.1 percent but are not equal         |         4
+ background small    | near_duplicate_invoice     | n pair(s) of invoices within 7 days that differ by less than 1 percent                              |         2
+(7 rows)
+
+
+=== Summary
+                                                                                               summary                                                                                                
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ fraud_scenarios=18 detected=15 evasion_scenarios=11 evasion_detected=8 legit_lookalikes=9 legit_flagged=5 background_mid=60 background_mid_flagged=10 background_small=60 background_small_flagged=6
+(1 row)
+ok   measurement: detected 15 (baseline 15), look-alikes flagged 5 (baseline 5), mid-size background flagged 10 (baseline 10), small background flagged 6 (baseline 6)

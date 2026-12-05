@@ -1,1 +1,1 @@
-fraud_scenarios=15,detected=8,evasion_scenarios=8,evasion_detected=1,legit_lookalikes=9,legit_flagged=6,background_mid=60,background_mid_flagged=7,background_small=60,background_small_flagged=1
+fraud_scenarios=18,detected=15,evasion_scenarios=11,evasion_detected=8,legit_lookalikes=9,legit_flagged=5,background_mid=60,background_mid_flagged=10,background_small=60,background_small_flagged=6

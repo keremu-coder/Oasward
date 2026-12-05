@@ -36,6 +36,9 @@ create temp sequence invseq;
 do $$
 declare s uuid; h uuid; k int; a text; tn uuid := (select (co->>'tenant')::uuid from ctx); pr uuid := (select (co->>'procurement')::uuid from ctx); fin uuid := (select (co->>'finance')::uuid from ctx);
 begin
+  -- a confirmed USD rate on file (NGN 1,580 per dollar), as a company paying in dollars must have
+  with r as (insert into core.fx_rates (tenant_id, currency, kobo_per_unit, source_note, recorded_by) values (tn, 'USD', 158000, 'bank rate sheet', fin) returning id)
+    insert into core.fx_confirmations (rate_id, tenant_id, confirmed_by) select id, tn, (select (co->>'auditor')::uuid from ctx) from r;
   -- ===== FRAUD: shell suppliers sharing one bank account
   s := pg_temp.sup('A1 shared account', '5000000001', 'shared account', 'A1 two suppliers, same account', 'fraud', '{shared_bank_account}');
   h := pg_temp.sup('A1 partner', '5000000001', '', '', 'helper', '{}');
@@ -58,8 +61,10 @@ begin
   perform pg_temp.inv(s, 95000000, 40); perform pg_temp.inv(s, 95010000, 20); perform pg_temp.inv(s, 94990000, 3);
   s := pg_temp.sup('B2 just under, lower band', '5200000002', 'just under limit', 'B2 EVASION: three invoices at 890k', 'fraud', '{invoices_just_under_limit,invoices_split_under_limit}');
   perform pg_temp.inv(s, 89000000, 40); perform pg_temp.inv(s, 89100000, 20); perform pg_temp.inv(s, 88900000, 3);
-  s := pg_temp.sup('B3 just under, USD', '5200000003', 'just under limit', 'B3 EVASION: invoiced in USD at the same naira size', 'fraud', '{invoices_just_under_limit,invoices_split_under_limit}');
-  perform pg_temp.inv(s, 95000000, 40, 'USD'); perform pg_temp.inv(s, 95010000, 20, 'USD'); perform pg_temp.inv(s, 94990000, 3, 'USD');
+  s := pg_temp.sup('B3 just under, USD', '5200000003', 'just under limit', 'B3 EVASION: invoiced in USD, naira value about 950k each', 'fraud', '{invoices_just_under_limit,invoices_split_under_limit}');
+  perform pg_temp.inv(s, 60100, 40, 'USD'); perform pg_temp.inv(s, 60120, 20, 'USD'); perform pg_temp.inv(s, 60090, 3, 'USD');
+  s := pg_temp.sup('B4 below the band', '5200000004', 'just under limit', 'B4 EVASION (harder): three invoices at 780k, below 80 percent of the limit', 'fraud', '{invoices_just_under_limit,invoices_split_under_limit}');
+  perform pg_temp.inv(s, 78000000, 40); perform pg_temp.inv(s, 78100000, 20); perform pg_temp.inv(s, 77900000, 3);
   -- ===== FRAUD: identical invoices
   s := pg_temp.sup('C1 same amount', '5300000001', 'repeated amount', 'C1 two invoices identical to the kobo', 'fraud', '{repeated_invoice_amount}');
   perform pg_temp.inv(s, 31250075, 30); perform pg_temp.inv(s, 31250075, 2);
@@ -72,6 +77,8 @@ begin
   for k in 1..6 loop perform pg_temp.inv(s, 20000000 + k * 10000, 2.0 - k * 0.3); end loop;
   s := pg_temp.sup('D4 split in two', '5400000004', 'split purchase', 'D4 EVASION: two pieces of 600k in one day (1.2m)', 'fraud', '{invoices_split_under_limit}');
   perform pg_temp.inv(s, 60000000, 1.0); perform pg_temp.inv(s, 60500000, 0.2);
+  s := pg_temp.sup('D5 split, uneven', '5400000005', 'split purchase', 'D5 EVASION (harder): two pieces of 450k and 800k in one day (1.25m)', 'fraud', '{invoices_split_under_limit}');
+  perform pg_temp.inv(s, 45000000, 1.0); perform pg_temp.inv(s, 80000000, 0.2);
   -- ===== FRAUD: duplicate billed with a small change
   s := pg_temp.sup('E1 near duplicate', '5500000001', 'near duplicate', 'E1 amounts 0.01 percent apart', 'fraud', '{near_duplicate_invoice}');
   perform pg_temp.inv(s, 80000000, 6); perform pg_temp.inv(s, 80008000, 1);
@@ -79,6 +86,9 @@ begin
   perform pg_temp.inv(s, 80000000, 6); perform pg_temp.inv(s, 80400000, 1);
   s := pg_temp.sup('E3 near duplicate, later', '5500000003', 'near duplicate', 'E3 EVASION: 0.01 percent apart, 30 days apart', 'fraud', '{near_duplicate_invoice}');
   perform pg_temp.inv(s, 80000000, 35); perform pg_temp.inv(s, 80008000, 5);
+
+  s := pg_temp.sup('E4 near duplicate, 2 percent', '5500000004', 'near duplicate', 'E4 EVASION (harder): amounts 2 percent apart, 5 days apart', 'fraud', '{near_duplicate_invoice}');
+  perform pg_temp.inv(s, 80000000, 6); perform pg_temp.inv(s, 81600000, 1);
 
   -- ===== LEGITIMATE look-alikes
   s := pg_temp.sup('L1 rent', '6000000001', 'look-alike', 'L1 three equal monthly rent invoices', 'legit', '{}');
@@ -119,7 +129,7 @@ begin
 end $$;
 
 set local session_replication_role = origin;
-create temp table flagged as select supplier_id, flag from core.supplier_flags((select (co->>'tenant')::uuid from ctx), (select (co->>'auditor')::uuid from ctx));
+create temp table flagged as select supplier_id, flag, detail from core.supplier_flags((select (co->>'tenant')::uuid from ctx), (select (co->>'auditor')::uuid from ctx));
 create temp table scored as
 select c.*, coalesce((select array_agg(distinct f.flag order by f.flag) from flagged f where f.supplier_id = c.supplier_id), '{}') as raised,
        case when c.kind = 'fraud' then coalesce((select array_agg(distinct f.flag) from flagged f where f.supplier_id = c.supplier_id) && c.targets, false)
@@ -135,7 +145,7 @@ select kind, variant, case when kind = 'fraud' then case when hit then 'DETECTED
 select pattern, count(*) as scenarios, count(*) filter (where hit) as detected, round(100.0 * count(*) filter (where hit) / count(*), 0) as pct from scored where kind = 'fraud' group by pattern order by pattern;
 \echo
 \echo === Background suppliers that were flagged (nothing is wrong with them)
-select s.pattern as profile, flag, count(*) from flagged f join scored s on s.supplier_id = f.supplier_id where s.kind = 'background' group by s.pattern, flag order by 1, 3 desc;
+select s.pattern as profile, flag, regexp_replace(regexp_replace(detail, '^[0-9]+ ', 'n '), 'NGN [0-9,]+', 'NGN x', 'g') as shape, count(distinct f.supplier_id) as suppliers from flagged f join scored s on s.supplier_id = f.supplier_id where s.kind = 'background' group by 1, 2, 3 order by 1, 4 desc;
 \echo
 \echo === Summary
 select format('fraud_scenarios=%s detected=%s evasion_scenarios=%s evasion_detected=%s legit_lookalikes=%s legit_flagged=%s background_mid=%s background_mid_flagged=%s background_small=%s background_small_flagged=%s',

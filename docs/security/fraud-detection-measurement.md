@@ -9,32 +9,39 @@ Run: `bash db/measure/run.sh` (needs a throwaway Postgres). It builds a database
 - The false-alarm figures depend on assumed invoice sizes. Two profiles are shown. Neither is measured from a real company.
 - Only `core.supplier_flags` is covered. The insider flags (workers, payroll, stock counts, assets: `core.insider_flags`) are **not** measured here.
 
-## Results (after migration 050)
+## Results (migrations 050 and 051 applied to a test database; neither is applied to production)
 
-| Measure | Result |
-|---|---|
-| Fraud scenarios in the set | 15 (7 ordinary, 8 evasion) |
-| Ordinary variants detected | **7 of 7** |
-| Evasion variants detected | **1 of 8** |
-| Legitimate look-alikes (9) that were still flagged | 6 of 9 |
-| Ordinary suppliers flagged, mid-size invoices (NGN 50k to 800k) | 7 of 60 (11.7%) |
-| Ordinary suppliers flagged, small invoices (NGN 5k to 200k) | 1 of 60 (1.7%) |
+The set grew from 15 to 18 fraud variants: three "harder" evasions were added so the score does not flatter the rules. Raw output: `docs/evidence/fraud-eval-2026-12-05.txt` (earlier run, rules as in production today: `docs/evidence/fraud-eval-2026-12-04.txt`).
 
-By pattern (detected of scenarios): account swap 2/2, shared account 2/2, repeated amount 1/1, just under limit 1/3, near duplicate 1/3, split purchase 1/4.
+| Measure | Production rules today | After 050 and 051 |
+|---|---|---|
+| The 15 original fraud variants detected | 7 of 15 | **15 of 15** (7 of 7 ordinary, 8 of 8 evasion) |
+| The 3 harder evasions detected | 0 of 3 | 0 of 3 (stated below) |
+| Legitimate look-alikes (9) flagged anyway | 6 of 9 | 5 of 9 |
+| Ordinary suppliers flagged, mid-size invoices (NGN 50k to 800k) | 7 of 60 (11.7%) | **10 of 60 (16.7%)** |
+| Ordinary suppliers flagged, small invoices (NGN 5k to 200k) | 1 of 60 (1.7%) | **6 of 60 (10.0%)** |
 
-Before migration 050 the same set gave 7 of 15 detected (0 of 8 evasion).
+By pattern after 051 (detected of scenarios): account swap 2/2, shared account 2/2, repeated amount 1/1, just under limit 3/4, near duplicate 3/4, split purchase 4/5.
 
-## What the evasions show (still missed)
+**This is a trade.** Catching more costs more false alarms: each widened rule speaks up about ordinary suppliers more often. The false-alarm figures depend on the assumed invoice sizes and are not measured from a real company. The founder must decide whether 10% of ordinary suppliers raising a question is acceptable; the alternative is to keep today's rules, or to take only part of 051.
 
-- **Just under the limit:** invoices at 890k (below the 90% band) and invoices in another currency (the rule counts only the company's base currency).
-- **Near duplicate:** amounts 0.5% apart (threshold is 0.1%), or 30 days apart (window is 14 days).
-- **Split purchase:** pieces spread over 5 days (window is 3 days), six small pieces (each under a quarter of the limit), or two pieces (three are required).
+## What 050 and 051 change
 
-## What changed
+- `shared_bank_account`: also fires when a supplier's current account was earlier another supplier's account (050).
+- Sizes are judged by **value in the company's currency** using the latest confirmed exchange rate of any age (new `core.detect_value`). Foreign-currency invoices with **no** confirmed rate are not guessed at.
+- `invoices_just_under_limit`: band is 80 percent up to the limit (was 90), and the invoices must lie within 90 days of each other. A big regular supplier with two invoices months apart is now quiet.
+- `invoices_split_under_limit`: four shapes: (A) 3 or more within 3 days, each at least a quarter of the limit [as before]; (B) 2 within a day, each at least half the limit, sizes within 5 percent; (C) 3 or more within 7 days, each at least a quarter of the limit, sizes within 10 percent; (D) 5 or more within 3 days, each at least a tenth of the limit, sizes within 10 percent.
+- `near_duplicate_invoice`: under 0.1 percent apart within 45 days (was 14) for invoices of at least a twentieth of the limit; or under 1 percent apart within 7 days for invoices of at least a tenth of the limit. Tiny invoices are left alone on purpose.
+- Flag names are unchanged, so screens and explanations keep working. Detail wording for the two explainable flags (`repeated_invoice_amount`, `shared_bank_account`) is unchanged, so existing explanations still match.
 
-Migration `db/core/050_detection_evasion.sql` (not applied to production; needs the founder's approval): a supplier whose current bank account was earlier another supplier's account is now flagged under the existing `shared_bank_account` name. Measured effect: +1 evasion detected, **no** new false alarm in any group. Tested in `db/tests/51_detection_evasion.sql`.
+## Still missed on purpose (and why)
 
-**Tried and not shipped:** flagging two large invoices inside one day catches the two-piece split but raised false alarms on mid-size ordinary suppliers from 5 to 11 of 60. That cost is too high to accept without real invoice-size data, so it waits.
+- **Invoices at 780k** (below the 80 percent band): lowering the band again moves toward ordinary invoice sizes and floods people with questions.
+- **Amounts 2 percent apart:** ordinary invoices differ by that much constantly.
+- **Two uneven pieces (450k and 800k in a day):** an uneven pair is indistinguishable from two ordinary invoices without more context (same order, same goods, same requester). The real fix is order-level and requester-level evidence, not a wider amount rule.
+- **Foreign-currency invoices with no confirmed rate:** cannot be valued. A payment in that currency is refused until a rate is confirmed, so the exposure is at payment time, not invoice time.
+
+No rule set will "detect all". Each missed shape above is a decision about how many ordinary suppliers a person will be asked about.
 
 ## Known false alarms (by design today)
 

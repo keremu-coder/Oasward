@@ -61,3 +61,7 @@ Before switching it on in production (`MAVREN_OWNER_CONSENT=required` in Vercel 
 ## A-STORE-PLAN, A-FRAUD-MEASURE, A-RESTORE-LOAD (2026-12-04)
 
 Read `docs/security/legacy-store-migration-plan.md`, `docs/security/fraud-detection-measurement.md` and `docs/security/restore-and-load-evidence.md`. Run `bash db/measure/run.sh` (also in CI), `bash db/restore_drill.sh` and `bash db/measure/load.sh` (needs pgbench; not in CI). Migration 050 is in the repo and passes all 53 database tests locally, but is not applied to production: it needs the founder's approval. Next engineering step: Phase 1 of the store plan (sign-in counters) after real lease timings are read from production logs.
+
+## A-DETECT-WIDER (2026-12-05)
+
+`db/core/051_detection_wider.sql` replaces `core.supplier_flags` again (it builds on 050; apply 050 then 051) and adds `core.detect_value`. Same flag names. The harness baseline (`db/measure/fraud_baseline.txt`) was moved on purpose to the new numbers, so CI now guards the wider rules. The decision for the founder is in `docs/security/fraud-detection-measurement.md`: take 050 and 051, take only part, or keep today's rules. Do not apply either to production without that decision and a restore drill.

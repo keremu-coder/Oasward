@@ -26,3 +26,7 @@ Commands run locally against Postgres 16 (PGHOST=localhost PGUSER=postgres):
 - `TENANTS=6 PER=120 CLIENTS=8 bash db/measure/load.sh`: 840 payments, books consistent. Raw: `docs/evidence/db-load-2026-12-04.txt`.
 
 Not done: production backup restore, hosted-database load test, insider-flag measurement, a real-world accuracy figure.
+
+## A-DETECT-WIDER (2026-12-05)
+
+Local, Postgres 16: `bash db/test.sh` gave 54 ok lines and no FAIL (new `52_detection_wider.sql`). `bash db/measure/run.sh`: `fraud_scenarios=18 detected=15 evasion_scenarios=11 evasion_detected=8 legit_lookalikes=9 legit_flagged=5 background_mid=60 background_mid_flagged=10 background_small=60 background_small_flagged=6`. Raw: `docs/evidence/fraud-eval-2026-12-05.txt`. Not done: any real-company measurement; production application.

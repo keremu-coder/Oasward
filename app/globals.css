@@ -1028,3 +1028,32 @@ button.quiet-link { background: transparent; border: 0; color: var(--accent); fo
 
 .audit-plain li { display: block; }
 .field-label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+
+/* Polish: the first screens a person sees. One calm lockup, centred, then a sign-in that reads top to bottom. */
+.shell.splash { min-height: 100svh; min-height: 100dvh; padding-top: 0; padding-bottom: 0; gap: 22px; text-align: center; align-content: center; }
+.splash .mark { flex-direction: column; gap: 18px; font-size: 40px; letter-spacing: -0.035em; animation: splash-rise 0.6s ease both; }
+.splash .mark::before { width: 68px; height: 68px; box-shadow: 0 14px 44px -12px color-mix(in srgb, var(--accent) 55%, transparent); animation: orb-breathe 2.6s ease-in-out infinite; }
+.splash .splash-line { font-size: 12.5px; font-weight: 600; letter-spacing: 0.22em; animation: splash-pulse 1.8s ease-in-out infinite; }
+.splash .splash-line::after { content: ""; display: block; width: 88px; height: 3px; margin: 16px auto 0; border-radius: 3px; background: linear-gradient(90deg, transparent, var(--accent), transparent); background-size: 200% 100%; animation: splash-slide 1.5s linear infinite; }
+@keyframes splash-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes orb-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.06); } }
+@keyframes splash-slide { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+@media (prefers-reduced-motion: reduce) { .splash .mark, .splash .mark::before, .splash .splash-line, .splash .splash-line::after { animation: none; } }
+
+.welcome { padding-top: max(36px, calc(env(safe-area-inset-top) + 16px)); }
+.welcome-head { padding: 6px 4px 8px; display: grid; gap: 4px; }
+.welcome .mark { font-size: 34px; gap: 12px; }
+.welcome .mark::before { width: 36px; height: 36px; box-shadow: 0 8px 26px -10px color-mix(in srgb, var(--accent) 60%, transparent); }
+.welcome .tagline { margin: 6px 0 0 48px; max-width: 24em; font-size: 15px; line-height: 1.5; color: var(--soft); }
+.welcome .locks { margin-top: 22px; padding: 24px 22px; }
+.welcome .step-title { font-size: 26px; margin-bottom: 10px; }
+.welcome .seat-copy { margin-bottom: 18px; }
+.welcome .locks .actions { gap: 12px; }
+.locks .field > span { margin-bottom: 2px; }
+.locks select { appearance: none; -webkit-appearance: none; padding-right: 44px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16' fill='none' stroke='%238a93a6' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 6l4.5 4.5L12.5 6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 16px center; }
+.locks .actions button.quiet-link { width: auto; justify-self: center; padding: 8px 12px; font-size: 14.5px; line-height: 1.4; text-align: center; min-height: 44px; }
+.welcome .legal { margin-top: 30px; }
+.welcome .rise, .welcome-head { animation: splash-rise 0.45s ease both; }
+.welcome .locks.rise { animation-delay: 0.08s; }
+@media (prefers-reduced-motion: reduce) { .welcome .rise, .welcome-head { animation: none; } }
+@media (min-width: 640px) { .welcome { padding-top: 64px; } .welcome-head { justify-items: center; text-align: center; } .welcome .tagline { margin-left: 0; } .welcome .locks, .welcome .legal { max-width: 520px; margin-left: auto; margin-right: auto; } }

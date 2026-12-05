@@ -6,6 +6,7 @@ import { withTenant } from "./core.server";
 import { plainCause } from "./shadow.server";
 import type { Owner } from "./support.server";
 import { scanFile, type Verdict } from "./scan.server";
+import { serial } from "./store";
 
 export const MAX_BYTES = 2_500_000;
 export const MIME: Record<string, string> = { "application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png" };
@@ -58,7 +59,7 @@ export function cleanUpload(input: Omit<Upload, "bytes"> & { size: number }): { 
   return { type, subjectType, subjectRef, name, mime };
 }
 
-export async function uploadDocument(company: Owner, key: string, me: string, input: Upload, vault?: Vault): Promise<{ ok: true; id: string; scan: string } | { error: string }> {
+export async function uploadDocument(company: Owner, key: string, me: string, input: Upload, vault?: Vault, scanner?: (bytes: Buffer, demo: boolean) => Promise<Verdict | null>): Promise<{ ok: true; id: string; scan: string } | { error: string }> {
   const clean = cleanUpload({ ...input, size: input.bytes.length });
   if ("error" in clean) return clean;
   if (!looksLike(clean.mime, input.bytes)) return { error: "That file is not really a " + MIME[clean.mime].toUpperCase() + ". Choose the right file." };
@@ -66,13 +67,16 @@ export async function uploadDocument(company: Owner, key: string, me: string, in
   const doc = randomUUID();
   const sha = createHash("sha256").update(input.bytes).digest();
   try {
-    await docs.write(key, doc, { name: clean.name, mime: clean.mime, data: input.bytes.toString("base64") });
-    const id = await withTenant(company.tenant, async (db) => {
-      const out = await db.query("select core.submit_evidence($1::uuid,$2::uuid,$3::uuid,$4,$5,$6,$7,$8,$9,now(),$10,$11,$12) as id",
-        [company.tenant, me, null, clean.subjectType, clean.subjectRef, clean.type, "uploaded from a seat", "sealed:" + doc, sha, null, "", "documents-screen"]);
-      return String(out.rows[0].id);
-    });
-    const scan = await scanAndRecord(company, id, input.bytes);
+    const id = await serial(async () => {
+      await docs.write(key, doc, { name: clean.name, mime: clean.mime, data: input.bytes.toString("base64") });
+      return withTenant(company.tenant, async (db) => {
+        const out = await db.query("select core.submit_evidence($1::uuid,$2::uuid,$3::uuid,$4,$5,$6,$7,$8,$9,now(),$10,$11,$12) as id",
+          [company.tenant, me, null, clean.subjectType, clean.subjectRef, clean.type, "uploaded from a seat", "sealed:" + doc, sha, null, "", "documents-screen"]);
+        return String(out.rows[0].id);
+      });
+    })();
+    // The persisted file remains quarantined while the scanner answers; no legacy lease is held during external I/O.
+    const scan = await scanAndRecord(company, id, input.bytes, scanner);
     if (scan === "infected") return { error: "This file was blocked: the virus scanner found a threat in it. It was kept aside and cannot be opened. Ask for a clean copy." };
     return { ok: true, id, scan };
   } catch (error) {

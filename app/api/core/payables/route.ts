@@ -1,7 +1,6 @@
 import { approvePayment, confirmFromRail, confirmPayment, sendThroughRail, instructPayment, matchInvoice, overview, reconcilePayment, recordBankReference, resolveMismatch, rejectPayment, requestPayment, submitInvoice } from "@/lib/payables.server";
 import { whoAmI } from "@/lib/people.server";
 import { seatCore } from "@/lib/seatcore.server";
-import { serial } from "@/lib/store";
 
 // Any signed-in seat. Invoices, the three-way match and payments. The database decides who may do what and that each step is a different person.
 export async function GET(request: Request) {
@@ -14,7 +13,7 @@ export async function GET(request: Request) {
   }
 }
 
-export const POST = serial(async (request: Request) => {
+export async function POST(request: Request) {
   const found = await seatCore(request);
   if ("response" in found) return found.response;
   const { company, key, me, permissions } = found.ctx;
@@ -59,4 +58,4 @@ export const POST = serial(async (request: Request) => {
   }
   if ("error" in result) return Response.json({ error: result.error }, { status: 400 });
   return Response.json({ ok: true, state: "state" in result ? result.state : undefined });
-});
+}

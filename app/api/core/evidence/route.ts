@@ -1,6 +1,5 @@
 import { listDocuments, openDocument, rescanDocument, reviewDocument, uploadDocument, verifyAccount } from "@/lib/evidence.server";
 import { seatCore } from "@/lib/seatcore.server";
-import { serial } from "@/lib/store";
 
 // Any signed-in seat. Upload a document, list the documents of one subject, open one (recorded), check it, or use accepted bank proof to verify an account.
 export async function GET(request: Request) {
@@ -23,7 +22,7 @@ export async function GET(request: Request) {
   }
 }
 
-export const POST = serial(async (request: Request) => {
+export async function POST(request: Request) {
   const found = await seatCore(request);
   if ("response" in found) return found.response;
   const { company, key, me } = found.ctx;
@@ -34,9 +33,9 @@ export const POST = serial(async (request: Request) => {
   const result = await uploadDocument(company, key, me, { type: form.get("type"), subjectType: form.get("subjectType"), subjectRef: form.get("subjectRef"), name: file.name, mime: file.type, bytes: Buffer.from(await file.arrayBuffer()) });
   if ("error" in result) return Response.json({ error: result.error }, { status: 400 });
   return Response.json({ ok: true, id: result.id, scan: result.scan });
-});
+}
 
-export const PUT = serial(async (request: Request) => {
+export async function PUT(request: Request) {
   const found = await seatCore(request);
   if ("response" in found) return found.response;
   const { company, key, me } = found.ctx;
@@ -49,4 +48,4 @@ export const PUT = serial(async (request: Request) => {
   const result = body?.action === "verifyAccount" ? await verifyAccount(company, me, String(body.account ?? "")) : await reviewDocument(company, me, String(body?.id ?? ""), body?.decision, body?.note);
   if ("error" in result) return Response.json({ error: result.error }, { status: 400 });
   return Response.json({ ok: true });
-});
+}

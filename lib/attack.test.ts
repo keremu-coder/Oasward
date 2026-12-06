@@ -104,7 +104,7 @@ test("a signed-in gate does not learn the other companies, and a bank code witho
   assert.equal(JSON.stringify(body).includes("Harbour"), false);
   assert.equal(body.group?.openBy, undefined);
   const ownerToken = await issueSeat("owner");
-  const stolen = await bankBack(new Request("https://evil.example/api/bank/back?code=abcdefghijklmnop&state=not-the-ticket-1", {
+  const stolen = await bankBack(new Request("https://evil.example/api/bank/back?code=abcdefghijklmnop&state=not-the-ticket-1&go=1", {
     headers: { cookie: `mavren-seat=${encodeURIComponent(ownerToken)}` },
   }));
   assert.equal(stolen.status, 302);

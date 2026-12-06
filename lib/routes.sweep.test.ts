@@ -32,7 +32,7 @@ test("no route does anything for a caller who is not signed in", async () => {
     for (const method of METHODS) {
       const handler = mod[method];
       if (typeof handler !== "function") continue;
-      const request = new Request(`http://localhost/api/${name}`, {
+      const request = new Request(`http://localhost/api/${name}?go=1`, {
         method,
         headers: { origin: "http://localhost", host: "localhost", "content-type": "application/json" },
         body: method === "GET" ? undefined : "{}",

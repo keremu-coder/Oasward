@@ -226,9 +226,20 @@ export async function sendThroughRail(company: Owner, system: string, id: unknow
   if ("error" in found) return found;
   const { mode } = await railOf(company);
   const rail = railFor(mode === "simulated");
-  const sent = await rail.send(found.instruction);
-  if ("error" in sent) return sent;
-  return recordBankReference(company, system, id, sent.reference, sender);
+  if (mode === "live") {
+    if (!sender) return { error: "A signed-in sender is required before contacting the bank." };
+    try {
+      const reserved = await withTenant(company.tenant, async (db) => (await db.query("select core.claim_bank_dispatch($1::uuid,$2::uuid,$3::uuid,$4::uuid) as claimed", [company.tenant, system, String(id), sender])).rows[0]?.claimed === true);
+      if (!reserved) return { error: "A transfer was already attempted. Check its outcome with the bank; automatic resend is blocked." };
+    } catch {
+      return { error: "The transfer could not be reserved safely. This request did not contact the bank." };
+    }
+  }
+  const sent = await rail.send(found.instruction).catch(() => ({ error: "The transfer outcome is unknown." }));
+  if ("error" in sent) return mode === "live" ? { error: "The transfer outcome is unknown and may have been accepted. Check the bank before another payment; automatic resend is blocked." } : sent;
+  const saved = await recordBankReference(company, system, id, sent.reference, sender);
+  if ("error" in saved && mode === "live") return { error: `The bank returned reference ${sent.reference}, but Oasward could not save it. Check that transfer with the bank; do not pay again.` };
+  return saved;
 }
 
 /** Confirms a sent payment from the rail's own figures, not typed ones. The person confirming must still be a different person from the sender. */

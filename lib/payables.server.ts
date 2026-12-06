@@ -16,6 +16,7 @@ const text = (value: unknown, max: number) => String(value ?? "").trim().slice(0
 const WORDS: Record<string, string> = {
   permission_denied: "Your seat cannot do this step.",
   separation_of_duties: "A different person must do this step.",
+  sender_required: "Say who is sending this payment.",
   order_not_found: "That order was not found.",
   invoice_not_found: "That invoice was not found.",
   invoice_not_matched: "Match the invoice first.",
@@ -162,13 +163,24 @@ export async function senderMayAct(company: Owner, me: string, id: unknown): Pro
   }
 }
 
-/** Recorded by the company's `system` identity, because only that identity may record a bank submission. The route checks the caller may instruct payments. */
-export async function recordBankReference(company: Owner, system: string, id: unknown, reference: unknown): Promise<Done> {
+/**
+ * Recorded by the company's `system` identity, because only that identity may record a bank submission. The human sender goes with it, so the
+ * database can refuse the requester and the approver and can name the sender in the audit line. Before migration 053 is applied the database has
+ * only the older form, which cannot see the sender; the route's own check (senderMayAct) is then the only fence, and that is the only case in which we fall back.
+ */
+export async function recordBankReference(company: Owner, system: string, id: unknown, reference: unknown, sender?: string): Promise<Done> {
   const bad = needPayment(id);
   if (bad) return bad;
   const ref = text(reference, 60);
   if (ref.length < 6) return { error: WORDS.bank_reference_required };
-  return call(company, "select core.submit_payment_to_bank($1::uuid,$2::uuid,$3::uuid,$4,$5) as id", [company.tenant, system, String(id), ref, "payables-screen"]);
+  if (!sender) return call(company, "select core.submit_payment_to_bank($1::uuid,$2::uuid,$3::uuid,$4,$5) as id", [company.tenant, system, String(id), ref, "payables-screen"]);
+  try {
+    await withTenant(company.tenant, async (db) => { await db.query("select core.submit_payment_to_bank($1::uuid,$2::uuid,$3::uuid,$4,$5,$6::uuid) as id", [company.tenant, system, String(id), ref, "payables-screen", sender]); });
+    return { ok: true };
+  } catch (error) {
+    if ((error as { code?: string })?.code === "42883") return call(company, "select core.submit_payment_to_bank($1::uuid,$2::uuid,$3::uuid,$4,$5) as id", [company.tenant, system, String(id), ref, "payables-screen"]);
+    return { error: sayWhy(error) };
+  }
 }
 
 export async function confirmPayment(company: Owner, me: string, id: unknown, input: { naira: unknown; accountNo: unknown }): Promise<Done> {
@@ -207,7 +219,7 @@ async function instructionFor(company: Owner, id: string, want: "INSTRUCTED" | "
 }
 
 /** Sends an instructed payment through the company's rail and records the reference the rail returns. A real company with no bank connected is told so. */
-export async function sendThroughRail(company: Owner, system: string, id: unknown): Promise<Done> {
+export async function sendThroughRail(company: Owner, system: string, id: unknown, sender?: string): Promise<Done> {
   const bad = needPayment(id);
   if (bad) return bad;
   const found = await instructionFor(company, String(id), "INSTRUCTED");
@@ -216,7 +228,7 @@ export async function sendThroughRail(company: Owner, system: string, id: unknow
   const rail = railFor(mode === "simulated");
   const sent = await rail.send(found.instruction);
   if ("error" in sent) return sent;
-  return recordBankReference(company, system, id, sent.reference);
+  return recordBankReference(company, system, id, sent.reference, sender);
 }
 
 /** Confirms a sent payment from the rail's own figures, not typed ones. The person confirming must still be a different person from the sender. */

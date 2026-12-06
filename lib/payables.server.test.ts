@@ -105,3 +105,48 @@ test("the person who requested or approved a payment may not send it or record i
   useCorePool(pool(null));
   assert.ok("error" in (await senderMayAct(company, OTHER, P)), "unknown payment refused");
 });
+
+test("the sender goes to the database with the system identity, and the older form is used only when the database does not have the new one", async () => {
+  const SENDER = "99999999-9999-4999-8999-999999999999";
+  const run = async (hasSix: boolean) => {
+    const seen: string[] = [];
+    const client = {
+      async query(text: string, values?: unknown[]): Promise<{ rows: Record<string, unknown>[] }> {
+        if (text.includes("core.submit_payment_to_bank")) {
+          seen.push(`${(values ?? []).length}`);
+          if (!hasSix && (values ?? []).length === 6) throw Object.assign(new Error("function does not exist"), { code: "42883" });
+        }
+        return { rows: [{ id: P }] };
+      },
+      release() {},
+    };
+    useCorePool({ query: client.query, connect: async () => client });
+    const done = await recordBankReference(company, SYS, P, "BNK-000777", SENDER);
+    return { done, seen };
+  };
+  const after = await run(true);
+  assert.deepEqual(after.seen, ["6"]);
+  assert.ok("ok" in after.done);
+  const before = await run(false);
+  assert.deepEqual(before.seen, ["6", "5"]);
+  assert.ok("ok" in before.done);
+});
+
+test("a refusal from the database on the new form is shown, never retried on the older form", async () => {
+  const SENDER = "99999999-9999-4999-8999-999999999999";
+  const seen: string[] = [];
+  const client = {
+    async query(text: string, values?: unknown[]): Promise<{ rows: Record<string, unknown>[] }> {
+      if (text.includes("core.submit_payment_to_bank")) {
+        seen.push(`${(values ?? []).length}`);
+        throw new Error("separation_of_duties: the requester and the approver cannot send the payment");
+      }
+      return { rows: [{ id: P }] };
+    },
+    release() {},
+  };
+  useCorePool({ query: client.query, connect: async () => client });
+  const done = await recordBankReference(company, SYS, P, "BNK-000778", SENDER);
+  assert.ok("error" in done);
+  assert.deepEqual(seen, ["6"]);
+});

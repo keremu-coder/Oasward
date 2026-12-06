@@ -34,3 +34,10 @@ Local, Postgres 16: `bash db/test.sh` gave 54 ok lines and no FAIL (new `52_dete
 ## A-CUMULATIVE (2026-12-05)
 
 Local, Postgres 16: `bash db/test.sh` gave 55 ok lines and no FAIL (new `53_cumulative_control.sql`; the 54 earlier tests are unchanged and pass with 052 in place). Not done: production application; a measurement of how often real companies would be asked for the owner or a director.
+
+## 2026-12-06 pentest rounds 1-3
+- `tsx --test "lib/**/*.test.ts"`: 411 tests before round 3; round 3 adds 2 (sender fallback and refusal). 3 tests fail in my sandbox only because dependencies are missing there (TLS-override test, owner-face test, screens test); the same 3 fail without my changes; CI passes them. CI on #158 and #159: check, database, browser, screens and Vercel all green.
+- `bash db/test.sh` (local Postgres 16): every file ok including new `54_send_and_links.sql` with 053 in place.
+- `bash db/measure/run.sh`: detected 15 (baseline 15), look-alikes flagged 5 (5), mid-size background flagged 10 (10), small background flagged 6 (6). Unchanged by 053.
+- Hostile ledger fuzz (27,145 edits by five non-owner roles): 0 escalations. Cross-tenant calls to every definer helper from the app role: nothing returned. Git history (108 commits) scanned for key patterns: none.
+- Not tested: the live site (the sandbox network refuses oasward.com), a live bank, a hosted-database load.

@@ -148,13 +148,15 @@ export async function instructPayment(company: Owner, me: string, id: unknown): 
   return needPayment(id) ?? (await call(company, "select core.instruct_payment($1::uuid,$2::uuid,$3::uuid,$4) as id", [company.tenant, me, String(id), "payables-screen"]));
 }
 
-/** Recorded by the company's `system` identity, because only that identity may record a bank submission. The route checks the caller may instruct payments. */
-export async function recordBankReference(company: Owner, system: string, id: unknown, reference: unknown): Promise<Done> {
+/** Recorded by the company's `system` identity, because only that identity may record a bank submission. The person who asked must not be the requester or the approver. */
+export async function recordBankReference(company: Owner, system: string, id: unknown, reference: unknown, askedBy: string): Promise<Done> {
   const bad = needPayment(id);
   if (bad) return bad;
   const ref = text(reference, 60);
   if (ref.length < 6) return { error: WORDS.bank_reference_required };
-  return call(company, "select core.submit_payment_to_bank($1::uuid,$2::uuid,$3::uuid,$4,$5) as id", [company.tenant, system, String(id), ref, "payables-screen"]);
+  const blocked = await releaseBlocked(company, askedBy, String(id));
+  if (blocked) return blocked;
+  return call(company, "select core.submit_payment_to_bank($1::uuid,$2::uuid,$3::uuid,$4,$5,$6::uuid) as id", [company.tenant, system, String(id), ref, "payables-screen", askedBy]);
 }
 
 export async function confirmPayment(company: Owner, me: string, id: unknown, input: { naira: unknown; accountNo: unknown }): Promise<Done> {
@@ -192,17 +194,31 @@ async function instructionFor(company: Owner, id: string, want: "INSTRUCTED" | "
   }
 }
 
-/** Sends an instructed payment through the company's rail and records the reference the rail returns. A real company with no bank connected is told so. */
-export async function sendThroughRail(company: Owner, system: string, id: unknown): Promise<Done> {
+/** Sends an instructed payment through the company's rail and records the reference the rail returns. A real company with no bank connected is told so. The bank is not called when the person who asked is the requester or the approver. */
+export async function sendThroughRail(company: Owner, system: string, id: unknown, askedBy: string): Promise<Done> {
   const bad = needPayment(id);
   if (bad) return bad;
+  const blocked = await releaseBlocked(company, askedBy, String(id));
+  if (blocked) return blocked;
   const found = await instructionFor(company, String(id), "INSTRUCTED");
   if ("error" in found) return found;
   const { mode } = await railOf(company);
   const rail = railFor(mode === "simulated");
   const sent = await rail.send(found.instruction);
   if ("error" in sent) return sent;
-  return recordBankReference(company, system, id, sent.reference);
+  return recordBankReference(company, system, id, sent.reference, askedBy);
+}
+
+/** The requester and the approver must not release the payment. Checked before any bank call, and again by the database. */
+async function releaseBlocked(company: Owner, askedBy: string, id: string): Promise<Done | null> {
+  try {
+    const row = await withTenant(company.tenant, async (db) => (await db.query("select requested_by, approved_by from core.payments where id = $1::uuid", [id])).rows[0]);
+    if (!row) return { error: "That payment was not found." };
+    if (String(row.requested_by) === askedBy || (row.approved_by != null && String(row.approved_by) === askedBy)) return { error: WORDS.separation_of_duties };
+    return null;
+  } catch {
+    return { error: "That did not work. Nothing was changed." };
+  }
 }
 
 /** Confirms a sent payment from the rail's own figures, not typed ones. The person confirming must still be a different person from the sender. */

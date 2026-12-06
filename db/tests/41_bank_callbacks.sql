@@ -52,7 +52,7 @@ begin
     pay[i] := (r->>'payment')::uuid;
     perform core.approve_payment(tn, own, pay[i], 'goods verified and invoice matched', 'c');
     perform core.instruct_payment(tn, fin, pay[i], 'c');
-    perform core.submit_payment_to_bank(tn, sysid, pay[i], 'BNK-CB-00000' || i, 'c');
+    perform core.submit_payment_to_bank(tn, sysid, pay[i], 'BNK-CB-00000' || i, 'c', fin);
   end loop;
   perform t.eq((select count(*)::int from core.bank_reference_index where tenant_id = tn), 5, 'every submitted bank reference is indexed');
   perform t.eq((select count(*)::int from core.bank_reference_index where reference like 'SIM-%'), 0, 'a simulated reference is never indexed');

@@ -2,12 +2,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { useCorePool, type Pool } from "./core.server";
 import type { Vault } from "./evidence.server";
-import { approvePayment, confirmPayment, instructPayment, matchInvoice, overview, recordBankReference, rejectPayment, requestPayment, sayWhy, submitInvoice } from "./payables.server";
+import { approvePayment, confirmPayment, instructPayment, matchInvoice, overview, recordBankReference, rejectPayment, requestPayment, sayWhy, sendThroughRail, submitInvoice } from "./payables.server";
 
 const T = "11111111-1111-4111-8111-111111111111";
 const ME = "22222222-2222-4222-8222-222222222222";
 const P = "33333333-3333-4333-8333-333333333333";
 const SYS = "55555555-5555-4555-8555-555555555555";
+const REL = "44444444-4444-4444-8444-444444444444";
+const APR = "66666666-6666-4666-8666-666666666666";
 const company = { tenant: T, owner: ME };
 
 function fake(log: string[], opts: { failWith?: string; paymentState?: string } = {}): Pool {
@@ -39,7 +41,7 @@ test("bad input never reaches the database", async () => {
   assert.ok("error" in (await approvePayment(company, ME, P, "no")));
   assert.ok("error" in (await rejectPayment(company, ME, P, "")));
   assert.ok("error" in (await instructPayment(company, ME, "bad")));
-  assert.ok("error" in (await recordBankReference(company, SYS, P, "abc")));
+  assert.ok("error" in (await recordBankReference(company, SYS, P, "abc", REL)));
   assert.ok("error" in (await confirmPayment(company, ME, P, { naira: "x", accountNo: "1012345678" })));
   assert.ok("error" in (await confirmPayment(company, ME, P, { naira: "580000", accountNo: "12" })));
   assert.deepEqual(log, []);
@@ -58,9 +60,30 @@ test("an invoice uploads the document first, then is recorded in kobo with the d
 test("the bank reference is recorded by the system identity, not the person who tapped", async () => {
   const log: string[] = [];
   useCorePool(fake(log));
-  await recordBankReference(company, SYS, P, "BNK-000123");
+  await recordBankReference(company, SYS, P, "BNK-000123", REL);
   const line = log.find((l) => l.startsWith("core.submit_payment_to_bank"))!;
-  assert.ok(line.includes(SYS) && !line.includes(ME));
+  assert.ok(line.includes(SYS) && line.includes(REL) && !line.includes(ME));
+});
+
+test("the requester and the approver cannot send or type the bank reference", async () => {
+  const log: string[] = [];
+  const client = {
+    async query(text: string) {
+      log.push(text);
+      if (text.includes("requested_by, approved_by")) return { rows: [{ requested_by: ME, approved_by: APR }] };
+      if (/submit_payment_to_bank|is_demo|from core\.payments/.test(text)) throw new Error("the bank step must not be reached");
+      return { rows: [] };
+    },
+    release() {},
+  };
+  useCorePool({ query: client.query, connect: async () => client });
+  const asRequester = await recordBankReference(company, SYS, P, "BNK-000123", ME);
+  const asApprover = await recordBankReference(company, SYS, P, "BNK-000123", APR);
+  const sent = await sendThroughRail(company, SYS, P, ME);
+  assert.ok("error" in asRequester && /different person/.test(asRequester.error));
+  assert.ok("error" in asApprover && /different person/.test(asApprover.error));
+  assert.ok("error" in sent && /different person/.test(sent.error));
+  assert.equal(log.some((line) => line.includes("submit_payment_to_bank")), false);
 });
 
 test("a request can come back held; a mismatch is reported, not hidden", async () => {

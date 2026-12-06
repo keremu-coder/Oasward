@@ -79,15 +79,17 @@ begin
   perform t.eq((select state from core.payments where id = p1), 'APPROVED', 'approved');
 
   -- instruction, bank submission, confirmation, reconciliation: each a different person, in order
-  perform t.expect_error(format('select core.submit_payment_to_bank(%L,%L,%L,''BNK-000001'',null)', tn, sysid, p1), 'payment_out_of_order');
+  perform t.expect_error(format('select core.submit_payment_to_bank(%L,%L,%L,''BNK-000001'',null,%L)', tn, sysid, p1, fin), 'payment_out_of_order');
   perform t.expect_error(format('select core.instruct_payment(%L,%L,%L,null)', tn, own, p1), 'separation_of_duties');
   perform t.expect_error(format('select core.instruct_payment(%L,%L,%L,null)', tn, dir, p1), 'permission_denied');
   perform core.instruct_payment(tn, fin, p1, 'c');
   perform t.eq((select account_no from core.payments where id = p1), '1012345678', 'account copied at instruction');
   perform t.expect_error(format('update core.payments set account_no = ''9999999999'' where id = %L', p1), 'payment_immutable');
   perform t.expect_error(format('update core.payments set amount_minor = 1 where id = %L', p1), 'payment_immutable');
-  perform t.expect_error(format('select core.submit_payment_to_bank(%L,%L,%L,''BNK-000001'',null)', tn, fin, p1), 'permission_denied');
-  perform core.submit_payment_to_bank(tn, sysid, p1, 'BNK-000001', 'c');
+  perform t.expect_error(format('select core.submit_payment_to_bank(%L,%L,%L,''BNK-000001'',null,%L)', tn, fin, p1, fin), 'permission_denied');
+  perform t.expect_error(format('select core.submit_payment_to_bank(%L,%L,%L,''BNK-NOPE-1'',null,%L)', tn, sysid, p1, dir), 'separation_of_duties');
+  perform t.expect_error(format('select core.submit_payment_to_bank(%L,%L,%L,''BNK-NOPE-2'',null,%L)', tn, sysid, p1, own), 'separation_of_duties');
+  perform core.submit_payment_to_bank(tn, sysid, p1, 'BNK-000001', 'c', fin);
   perform t.expect_error(format('select core.confirm_payment(%L,%L,%L,580000000,''1012345678'',null)', tn, fin, p1), 'permission_denied');
   perform t.eq(core.confirm_payment(tn, aud, p1, 580000000, '1012345678', 'c'), 'CONFIRMED', 'bank confirmed');
   perform t.expect_error(format('select core.reconcile_payment(%L,%L,%L,null)', tn, fin, p1), 'separation_of_duties');
@@ -105,8 +107,8 @@ begin
   perform t.eq(r->>'state', 'PENDING_APPROVAL', 'quiet payment not held');
   perform core.approve_payment(tn, own, p2, 'goods verified and invoice matched', 'c');
   perform core.instruct_payment(tn, fin, p2, 'c');
-  perform core.submit_payment_to_bank(tn, sysid, p2, 'BNK-000002', 'c');
-  perform t.expect_error(format('select core.submit_payment_to_bank(%L,%L,%L,''BNK-000002'',null)', tn, sysid, p2), 'payment_out_of_order');
+  perform core.submit_payment_to_bank(tn, sysid, p2, 'BNK-000002', 'c', fin);
+  perform t.expect_error(format('select core.submit_payment_to_bank(%L,%L,%L,''BNK-000002'',null,%L)', tn, sysid, p2, fin), 'payment_out_of_order');
   perform t.eq(core.confirm_payment(tn, aud, p2, 579999999, '1012345678', 'c'), 'CONFIRMATION_MISMATCH', 'wrong amount is a mismatch');
   perform t.expect_error(format('select core.reconcile_payment(%L,%L,%L,null)', tn, aud, p2), 'payment_not_confirmed');
   perform t.ok(exists (select 1 from core.audit_events where tenant_id = tn and action = 'payment.confirmation_mismatch'), 'mismatch audited');

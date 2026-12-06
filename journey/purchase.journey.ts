@@ -154,6 +154,10 @@ test("6. invoice, three-way match, payment request, approval, instruction, bank 
   assert.equal((await stateOf("owner")).state, "INSTRUCTED");
   const noRef = await post(h.routes.payables, PA, "tunde", { action: "bank", payment: S.payment, reference: "NIP-JOURNEY-0001" });
   assert.equal(noRef.status, 403, "a seat that may not instruct payments cannot record a bank reference");
+  const requesterRef = await post(h.routes.payables, PA, "second", { action: "bank", payment: S.payment, reference: "NIP-JOURNEY-0001" });
+  assert.equal(requesterRef.status, 400, "the requester must not record the bank reference");
+  const approverRef = await post(h.routes.payables, PA, "owner", { action: "bank", payment: S.payment, reference: "NIP-JOURNEY-0001" });
+  assert.equal(approverRef.status, 400, "the approver must not record the bank reference");
   await ok("bank reference", post(h.routes.payables, PA, "amaka", { action: "bank", payment: S.payment, reference: "NIP-JOURNEY-0001" }));
   assert.equal((await stateOf("owner")).state, "SUBMITTED");
   const noConfirm = await post(h.routes.payables, PA, "amaka", { action: "confirm", payment: S.payment, naira: "1,150,000", accountNo: "0123456789" });

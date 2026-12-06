@@ -36,26 +36,26 @@ begin
     r := core.request_payment(tn, dir, inv, 'c'); pay := (r->>'payment')::uuid;
     perform core.approve_payment(tn, own, pay, 'goods verified and invoice matched', 'c');
     perform core.instruct_payment(tn, fin, pay, 'c');
-    if i = 3 then perform core.submit_payment_to_bank(tn, sysid, pay, 'RACE-REF-0004', 'c'); end if;
+    if i = 3 then perform core.submit_payment_to_bank(tn, sysid, pay, 'RACE-REF-0004', 'c', fin); end if;
     insert into out values ('pay' || i, pay::text);
   end loop;
-  insert into out values ('tn', tn::text), ('sys', sysid::text), ('dir', dir::text), ('aud', aud::text);
+  insert into out values ('tn', tn::text), ('sys', sysid::text), ('dir', dir::text), ('aud', aud::text), ('fin', fin::text);
   perform core.use_tenant(tn);
 end $$;
 select k || '=' || v from out;
 SQL
 )
 get() { echo "$setup" | grep "^$1=" | cut -d= -f2; }
-T=$(get tn); SYS=$(get sys); DIR=$(get dir); P1=$(get pay1); P2=$(get pay2); P3=$(get pay3); INV=$(get inv)
-[ -n "$T" ] && [ -n "$P1" ] && [ -n "$P3" ] || { echo "setup failed: $setup"; exit 1; }
+T=$(get tn); SYS=$(get sys); DIR=$(get dir); FIN=$(get fin); P1=$(get pay1); P2=$(get pay2); P3=$(get pay3); INV=$(get inv)
+[ -n "$T" ] && [ -n "$P1" ] && [ -n "$P3" ] && [ -n "$FIN" ] || { echo "setup failed: $setup"; exit 1; }
 run() { # sql sleep -> output (errors included), inside one transaction so the row lock is held while it sleeps
   psql -At -q -c "begin; select core.use_tenant('$T'); $1 select pg_sleep($2); commit;" 2>&1 | tail -3 | tr '\n' ' '
 }
 
 # A: two different bank references for one instructed payment, at the same time. One wins.
-run "select core.submit_payment_to_bank('$T','$SYS','$P1','RACE-REF-0001','a');" 1.5 > /tmp/oas-pa1.out &
+run "select core.submit_payment_to_bank('$T','$SYS','$P1','RACE-REF-0001','a','$FIN');" 1.5 > /tmp/oas-pa1.out &
 sleep 0.4
-run "select core.submit_payment_to_bank('$T','$SYS','$P1','RACE-REF-0002','a');" 0 > /tmp/oas-pa2.out &
+run "select core.submit_payment_to_bank('$T','$SYS','$P1','RACE-REF-0002','a','$FIN');" 0 > /tmp/oas-pa2.out &
 wait
 [ "$(q -c "select state || '|' || bank_reference from core.payments where id = '$P1'")" = "SUBMITTED|RACE-REF-0001" ] || { echo "A: wrong final state"; cat /tmp/oas-pa1.out /tmp/oas-pa2.out; exit 1; }
 grep -q "payment_out_of_order" /tmp/oas-pa2.out || { echo "A: the second submission was not refused"; cat /tmp/oas-pa2.out; exit 1; }
@@ -63,7 +63,7 @@ grep -q "payment_out_of_order" /tmp/oas-pa2.out || { echo "A: the second submiss
 echo "A ok: one submission, one bank reference, loser refused"
 
 # B: submit P2, then two confirmations at once. One wins.
-q -c "select core.use_tenant('$T'); select core.submit_payment_to_bank('$T','$SYS','$P2','RACE-REF-0003','b')" >/dev/null
+q -c "select core.use_tenant('$T'); select core.submit_payment_to_bank('$T','$SYS','$P2','RACE-REF-0003','b','$FIN')" >/dev/null
 run "select core.confirm_payment('$T','$SYS','$P2',580000000,'1012345678','b');" 1.5 > /tmp/oas-pb1.out &
 sleep 0.4
 run "select core.confirm_payment('$T','$SYS','$P2',580000000,'1012345678','b');" 0 > /tmp/oas-pb2.out &

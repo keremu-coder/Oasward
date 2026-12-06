@@ -54,7 +54,7 @@ SELECT core.use_tenant(:tn::uuid);
 SELECT (core.request_payment(:tn::uuid, :dir::uuid, :inv::uuid, 'load')->>'payment') AS pay \gset
 SELECT core.approve_payment(:tn::uuid, :own::uuid, ':pay'::uuid, 'goods verified and invoice matched', 'load');
 SELECT core.instruct_payment(:tn::uuid, :fin::uuid, ':pay'::uuid, 'load');
-SELECT core.submit_payment_to_bank(:tn::uuid, :sys::uuid, ':pay'::uuid, 'LOAD-' || :qid, 'load');
+SELECT core.submit_payment_to_bank(:tn::uuid, :sys::uuid, ':pay'::uuid, 'LOAD-' || :qid, 'load', :fin::uuid);
 COMMIT;
 PGB
 run() { # label table clients transactions

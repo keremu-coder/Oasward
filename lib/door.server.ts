@@ -1,4 +1,4 @@
-import { isIP } from "node:net";
+
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "crypto";
 import { BRAND } from "@/lib/brand";
 import { siteOrigin } from "./site";
@@ -17,6 +17,7 @@ import { sealTrail, trailBroken } from "./chain";
 import { codeOk, codeProblem, hashSecretCode, isHashed } from "./codehash";
 import { exclusive } from "./exclusive";
 import { store } from "./store";
+import { sourceOf } from "./flood";
 import { trialLeft, trialSentence } from "./trial";
 import { afterMiss, FREE_TRIES_ALL, tooMany, waitMs, type Strikes } from "./guard";
 import { checkSecret, checkSetupKey } from "./secret";
@@ -322,11 +323,7 @@ function personFrom(id: string) {
  * and is ignored, so adding fake addresses to the header cannot dodge a lock. Not an address at all counts as "unknown".
  */
 export function clientSource(request: Request): string {
-  const real = request.headers.get("x-real-ip")?.trim() ?? "";
-  const listed = (request.headers.get("x-forwarded-for") ?? "").split(",").map((part) => part.trim()).filter(Boolean);
-  const last = listed.length > 0 ? listed[listed.length - 1] : "";
-  const raw = isIP(real) ? real : isIP(last) ? last : "unknown";
-  return createHash("sha256").update(raw).digest("hex").slice(0, 12);
+  return sourceOf(request);
 }
 
 export function readCookie(request: Request, name = SEAT): string | null {

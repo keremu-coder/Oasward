@@ -14,7 +14,7 @@ The screen and the API were not changed. Suspended operators already lose their 
 
 - Do not reopen the rate-limit, TLS, or account-number findings unless the code has regressed. They are recorded in `docs/OASWARD_CRITICAL_GAP_REGISTER.md`.
 - Do not apply migration 047, or 044–046, to production from an AI session. The founder has not approved that.
-- Do not merge #144 until the database job is green on the commit that fixes the race test (the first version had an ambiguous `id` in its SQL; fixed, passes locally).
+- Check 47191821151 on `e818cc0` is green (check, browser, screens, database). The race script printed `ok 47_staff_status_race.sh`. Do not merge #144 until the founder approves applying migrations 044–047. Merging deploys code that calls `core.staff_*`, which fails closed until 047 is applied.
 
 ## Next assignment
 

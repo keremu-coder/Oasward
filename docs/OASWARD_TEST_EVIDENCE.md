@@ -2,16 +2,17 @@
 
 ## A-047-RACE (2026-12-03)
 
-Command intended: `bash db/test.sh` with `PGHOST`, `PGUSER` and `PGPASSWORD` pointing at a throwaway Postgres 16.
+The race is covered by `db/tests/47_staff_status_race.sh`. `db/test.sh` runs it after the migrations, on a throwaway database.
 
-This session could not install or start Postgres (the sandbox rejected `setgroups` while installing the package). The new script was therefore not executed here. That is not a pass.
+GitHub Actions Check run [47191821151](https://github.com/keremu-coder/Oasward/actions/runs/47191821151) on commit `e818cc0`:
 
-The script is `db/tests/47_staff_status_race.sh`. `db/test.sh` runs every `db/tests/*.sh` after the migrations. The GitHub Actions `database` job is the run that counts.
+- check: success
+- browser: success
+- screens: success
+- database: success, including `ok 47_support_staff_admin.sql` and `ok 47_staff_status_race.sh`
 
-Expected:
+The earlier run [47180779039](https://github.com/keremu-coder/Oasward/actions/runs/47180779039) on `a3c1c36` failed only the race script, with `column reference "id" is ambiguous`. That was the test query, not the lock. The fix names `s.id`.
 
-- The suspension statement exits non-zero.
-- The error text contains `lock timeout`.
-- Both `race-a@example.invalid` and `race-b@example.invalid` stay `active`.
+This session could not install Postgres locally. The green database job is the run that counts.
 
-`db/tests/47_support_staff_admin.sql` was not modified. It should still pass: a single administrator suspending another does not wait on any other lock.
+Migration 047 has not been applied to production. This assignment did not deploy.

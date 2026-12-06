@@ -94,7 +94,7 @@ test("the person who requested or approved a payment may not send it or record i
   const APP = "77777777-7777-4777-8777-777777777777";
   const OTHER = "88888888-8888-4888-8888-888888888888";
   const pool = (row: unknown): Pool => {
-    const client = { async query(text: string) { return text.includes("from core.payments where id") ? { rows: row ? [row] : [] } : { rows: [{}] }; }, release() {} };
+    const client = { async query(text: string, _values?: unknown[]): Promise<{ rows: Record<string, unknown>[] }> { return text.includes("from core.payments where id") ? { rows: row ? [row as Record<string, unknown>] : [] } : { rows: [{}] }; }, release() {} };
     return { query: client.query, connect: async () => client };
   };
   useCorePool(pool({ requested_by: REQ, approved_by: APP }));

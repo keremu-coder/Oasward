@@ -7,7 +7,7 @@
 -- 2. Linked suppliers. The cumulative approval limit (052) added up one supplier's recent orders and payments. Two supplier records that use the same
 --    bank account, or whose names are the same apart from a word like Ltd or Limited, are now added together. A pair with different accounts AND
 --    different names is still not linked: nothing here can see that, and the register says so.
--- Applied to production only with the founder's approval.
+-- Applied to production only with the founder's approval. The grants run as the function owner (oasward_core), before `reset role`.
 
 set role oasward_core;
 set search_path = core, pg_temp;
@@ -73,8 +73,9 @@ begin
   return total;
 end $$;
 
-reset role;
 revoke all on function core.submit_payment_to_bank(uuid, uuid, uuid, text, text, uuid), core.plain_name(text), core.linked_suppliers(uuid, uuid) from public;
 grant execute on function core.submit_payment_to_bank(uuid, uuid, uuid, text, text, uuid) to oasward_app;
 -- The five-argument form is the one that cannot tell who pressed the button. The app may no longer call it.
 revoke execute on function core.submit_payment_to_bank(uuid, uuid, uuid, text, text) from oasward_app;
+
+reset role;

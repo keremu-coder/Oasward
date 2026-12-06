@@ -159,12 +159,12 @@ export default function Panel() {
               <button style={button} type="button" disabled={sending} onClick={() => void run(() => post({ action: "instruct", payment: p.id }), "Payment instructed.")}>Instruct this payment</button>
             ) : null}
 
-            {p?.state === "INSTRUCTED" && can.includes("payment.instruct") && rail && rail.mode !== "manual" ? (
+            {p?.state === "INSTRUCTED" && can.includes("payment.instruct") && !p.requestedByMe && !p.approvedByMe && rail && rail.mode !== "manual" ? (
               <button style={button} type="button" disabled={sending} onClick={() => void run(() => post({ action: "send", payment: p.id }), rail.mode === "simulated" ? "Sent through the simulated bank." : "Sent to the bank.")}>
                 {rail.mode === "simulated" ? "Send through the simulated bank" : "Send to the bank"}
               </button>
             ) : null}
-            {p?.state === "INSTRUCTED" && can.includes("payment.instruct") && rail?.mode === "manual" ? (
+            {p?.state === "INSTRUCTED" && can.includes("payment.instruct") && !p.requestedByMe && !p.approvedByMe && rail?.mode === "manual" ? (
               <form onSubmit={(event) => { event.preventDefault(); void run(() => post({ action: "bank", payment: p.id, reference: ref }), "Bank reference recorded."); }}>
                 <input style={field} placeholder="The bank's transfer reference" value={ref} onChange={(event) => setRef(event.target.value)} maxLength={60} />
                 <button style={button} type="submit" disabled={sending}>{sending ? "Working..." : "Record the bank reference"}</button>

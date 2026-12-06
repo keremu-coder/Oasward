@@ -26,7 +26,7 @@ Branch `per-company-lock`. No behaviour change: the lease logs wait and hold tim
 
 ## A-PAY-ONCE (payments)
 
-Tests only. The core payment path is exactly-once under 4 real concurrency scenarios. No bank connector exists, so no money moves. A future connector needs an outbox, retry and a bank-side idempotency key (the payment id). See the payment section of the critical gap register.
+Tests only. The core payment path is exactly-once under 4 real concurrency scenarios. No real bank connector exists: `liveRail` in lib/rail.ts is a generic placeholder that POSTs to `{OASWARD_BANK_URL}/transfers` and is not GTBank, NIBSS or Mono payouts. It runs only if OASWARD_BANK_URL and OASWARD_BANK_KEY are both set; do not set them. With them unset, no money moves. A future connector needs an outbox, retry and a bank-side idempotency key (the payment id). See the payment section of the critical gap register.
 
 ## A-OWNER-AUTH (authority)
 

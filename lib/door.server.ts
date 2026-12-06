@@ -17,7 +17,7 @@ import { sealTrail, trailBroken } from "./chain";
 import { codeOk, codeProblem, hashSecretCode, isHashed } from "./codehash";
 import { exclusive } from "./exclusive";
 import { store } from "./store";
-import { sourceOf } from "./flood";
+import { setSeatVerifier, sourceOf } from "./flood";
 import { trialLeft, trialSentence } from "./trial";
 import { afterMiss, FREE_TRIES_ALL, tooMany, waitMs, type Strikes } from "./guard";
 import { checkSecret, checkSetupKey } from "./secret";
@@ -2174,3 +2174,6 @@ export function startRegisteredCompany(request: Request, id: string): Promise<{ 
     return { ok: true, companyId: made.id, company: item.company, signIn: `/?company=${made.id}` };
   });
 }
+
+// The flood guard gives the larger allowance only to a cookie that really verifies, never to any value that merely carries the name.
+setSeatVerifier((request) => openBody("seat", readCookie(request)) !== null);

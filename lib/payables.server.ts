@@ -148,6 +148,20 @@ export async function instructPayment(company: Owner, me: string, id: unknown): 
   return needPayment(id) ?? (await call(company, "select core.instruct_payment($1::uuid,$2::uuid,$3::uuid,$4) as id", [company.tenant, me, String(id), "payables-screen"]));
 }
 
+/** The bank step is recorded by the system identity, so the database cannot see who pressed the button. This check can: the person who requested or approved a payment may not send it or record its bank reference. */
+export async function senderMayAct(company: Owner, me: string, id: unknown): Promise<Done> {
+  const bad = needPayment(id);
+  if (bad) return bad;
+  try {
+    const row = await withTenant(company.tenant, async (db) => (await db.query("select requested_by, approved_by from core.payments where id = $1::uuid", [String(id)])).rows[0]);
+    if (!row) return { error: "That payment is not in this company's books." };
+    if (String(row.requested_by) === me || String(row.approved_by) === me) return { error: "You requested or approved this payment, so someone else must send it." };
+    return { ok: true };
+  } catch (error) {
+    return { error: sayWhy(error) };
+  }
+}
+
 /** Recorded by the company's `system` identity, because only that identity may record a bank submission. The route checks the caller may instruct payments. */
 export async function recordBankReference(company: Owner, system: string, id: unknown, reference: unknown): Promise<Done> {
   const bad = needPayment(id);

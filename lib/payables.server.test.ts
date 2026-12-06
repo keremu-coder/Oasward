@@ -87,3 +87,21 @@ test("the overview joins match reasons and the payment to each invoice", async (
   assert.equal(out.invoices[0].payment?.state, "HELD");
   assert.equal(out.invoices[0].payment?.requestedByMe, true);
 });
+
+test("the person who requested or approved a payment may not send it or record its bank reference", async () => {
+  const { senderMayAct } = await import("./payables.server");
+  const REQ = "66666666-6666-4666-8666-666666666666";
+  const APP = "77777777-7777-4777-8777-777777777777";
+  const OTHER = "88888888-8888-4888-8888-888888888888";
+  const pool = (row: unknown): Pool => {
+    const client = { async query(text: string, _values?: unknown[]): Promise<{ rows: Record<string, unknown>[] }> { return text.includes("from core.payments where id") ? { rows: row ? [row as Record<string, unknown>] : [] } : { rows: [{}] }; }, release() {} };
+    return { query: client.query, connect: async () => client };
+  };
+  useCorePool(pool({ requested_by: REQ, approved_by: APP }));
+  assert.ok("error" in (await senderMayAct(company, REQ, P)), "requester refused");
+  assert.ok("error" in (await senderMayAct(company, APP, P)), "approver refused");
+  assert.deepEqual(await senderMayAct(company, OTHER, P), { ok: true });
+  assert.ok("error" in (await senderMayAct(company, OTHER, "not-a-payment")));
+  useCorePool(pool(null));
+  assert.ok("error" in (await senderMayAct(company, OTHER, P)), "unknown payment refused");
+});

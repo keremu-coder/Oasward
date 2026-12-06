@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { floodGuard, resetFlood, sourceOf } from "./flood";
+import { floodGuard, resetFlood, setSeatVerifier, sourceOf } from "./flood";
+setSeatVerifier((r) => (r.headers.get("cookie") ?? "").includes("mavren-seat=good"));
 import { serial, useStore, type Store } from "./store";
 
 const call = (ip: string, cookie = "", extra: Record<string, string> = {}) =>
@@ -36,8 +37,16 @@ test("a signed-in seat has a larger allowance than a stranger, counted separatel
   resetFlood();
   const t = 4_000_000;
   for (let i = 0; i < 31; i++) floodGuard(call("203.0.113.8"), t);
-  for (let i = 0; i < 120; i++) assert.equal(floodGuard(call("203.0.113.8", "mavren-seat=abc"), t), null);
-  assert.equal(floodGuard(call("203.0.113.8", "mavren-seat=abc"), t)?.status, 429);
+  for (let i = 0; i < 600; i++) assert.equal(floodGuard(call("203.0.113.8", "mavren-seat=good"), t), null);
+  assert.equal(floodGuard(call("203.0.113.8", "mavren-seat=good"), t)?.status, 429);
+});
+
+test("a cookie that merely carries the seat's name does not earn the larger allowance", () => {
+  resetFlood();
+  const t = 5_000_000;
+  let blocked = 0;
+  for (let i = 0; i < 60; i++) if (floodGuard(call("203.0.113.10", "mavren-seat=abc"), t)) blocked++;
+  assert.equal(blocked, 30);
 });
 
 test("a flood is refused before the shared record lease is ever taken", async () => {
@@ -50,4 +59,15 @@ test("a flood is refused before the shared record lease is ever taken", async ()
   for (let i = 0; i < 100; i++) statuses.push((await route(call("203.0.113.9"))).status);
   assert.equal(leases, 30);
   assert.equal(statuses.filter((s) => s === 429).length, 70);
+});
+
+test("the real sign-in check is registered: a junk seat cookie is a stranger, and the payment lock path is guarded", async () => {
+  process.env.MAVREN_SESSION_SECRET ||= "k".repeat(40);
+  await import("./door.server");
+  const { seatCore } = await import("./seatcore.server");
+  resetFlood();
+  const hit = () => seatCore(new Request("http://localhost/api/core/payables", { method: "POST", headers: { "x-real-ip": "203.0.113.20", cookie: "mavren-seat=abc" } }));
+  const answers: number[] = [];
+  for (let i = 0; i < 40; i++) { const r = await hit(); answers.push("response" in r ? r.response.status : 0); }
+  assert.equal(answers.filter((s) => s === 429).length, 10, JSON.stringify([...new Set(answers)]));
 });

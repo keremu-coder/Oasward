@@ -16,15 +16,21 @@ export function sourceOf(request: Request): string {
 }
 
 const WINDOW_MS = 60_000;
-const PER_MINUTE_SIGNED_IN = 120;
+const PER_MINUTE_SIGNED_IN = 600;
 const PER_MINUTE_STRANGER = 30;
 const MAX_SOURCES = 5_000;
 
 type Count = { from: number; n: number };
 const seen = new Map<string, Count>();
 
+// Registered by the sign-in code (which owns the signing key). Until then, and for any cookie that does not verify, the caller is a stranger.
+let seatVerifier: (request: Request) => boolean = () => false;
+export function setSeatVerifier(check: (request: Request) => boolean): void {
+  seatVerifier = check;
+}
+
 function hasSeatCookie(request: Request): boolean {
-  return /(?:^|;\s*)mavren-seat=/.test(request.headers.get("cookie") ?? "");
+  try { return seatVerifier(request); } catch { return false; }
 }
 
 /** Null to go ahead, or the 429 to send without touching the record. */

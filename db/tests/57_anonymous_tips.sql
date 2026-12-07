@@ -21,7 +21,7 @@ begin
 
   -- Nothing about the sender is kept: the only columns that describe the arrival are the date and the text.
   select string_agg(column_name, ',' order by ordinal_position) into cols from information_schema.columns where table_schema = 'core' and table_name = 'tips';
-  perform t.eq(cols, 'id,tenant_id,received_on,category,body,state,handled_by,handled_at,note', 'a tip has no sender, address, device or time-of-day column');
+  perform t.eq(cols, 'id,tenant_id,received_on,category,body,state,outcome,handled_by,handled_at,note', 'a tip has no sender, address, device or time-of-day column');
 
   -- Who may read.
   perform t.expect_error(format('select * from core.list_tips(%L,%L,''c'')', tn, fin), 'permission_denied');
@@ -31,13 +31,27 @@ begin
   perform t.ok(exists (select 1 from core.audit_events where tenant_id = tn and action = 'tip.list_read' and actor = aud), 'reading is on the audit trail');
   perform t.ok(not exists (select 1 from core.audit_events where tenant_id = tn and payload::text like '%driver is paid twice%'), 'the audit trail never holds the text');
 
-  -- Handling.
-  perform t.expect_error(format('select core.handle_tip(%L,%L,%L,''closed'','''',''c'')', tn, aud, tip), 'note_required');
-  perform t.expect_error(format('select core.handle_tip(%L,%L,%L,''new'',''x'',''c'')', tn, aud, tip), 'tip_state_invalid');
-  perform t.expect_error(format('select core.handle_tip(%L,%L,%L,''looked_at'',null,''c'')', tn, fin, tip), 'permission_denied');
-  perform core.handle_tip(tn, aud, tip, 'looked_at', null, 'c');
-  perform core.handle_tip(tn, aud, tip, 'closed', 'Checked the delivery notes; one was a duplicate and was reversed', 'c');
-  perform t.eq((select state from core.tips where id = tip), 'closed', 'the tip is closed');
+  -- Handling. A tip is a lead: closing it needs an outcome and a note on what was checked.
+  perform t.expect_error(format('select core.handle_tip(%L,%L,%L,''closed'',null,''Checked the delivery notes'',''c'')', tn, aud, tip), 'outcome_required');
+  perform t.expect_error(format('select core.handle_tip(%L,%L,%L,''closed'',''guilty'',''Checked the delivery notes'',''c'')', tn, aud, tip), 'outcome_required');
+  perform t.expect_error(format('select core.handle_tip(%L,%L,%L,''closed'',''unfounded'','''',''c'')', tn, aud, tip), 'note_required');
+  perform t.expect_error(format('select core.handle_tip(%L,%L,%L,''closed'',''confirmed'',''Looked at it, true'',''c'')', tn, aud, tip), 'note_required');
+  perform t.expect_error(format('select core.handle_tip(%L,%L,%L,''new'',null,''x'',''c'')', tn, aud, tip), 'tip_state_invalid');
+  perform t.expect_error(format('select core.handle_tip(%L,%L,%L,''looked_at'',''confirmed'',''x'',''c'')', tn, aud, tip), 'tip_state_invalid');
+  perform t.expect_error(format('select core.handle_tip(%L,%L,%L,''looked_at'',null,null,''c'')', tn, fin, tip), 'permission_denied');
+  perform core.handle_tip(tn, aud, tip, 'looked_at', null, null, 'c');
+  perform t.eq((select state from core.tips where id = tip), 'looked_at', 'looked at');
+  perform core.handle_tip(tn, aud, tip, 'closed', 'confirmed', 'Delivery note DN-4418 and the gate log show one truck, but two payments were made against it', 'c');
+  perform t.eq((select outcome from core.tips where id = tip), 'confirmed', 'closed with the outcome');
+  perform t.expect_error(format('select core.handle_tip(%L,%L,%L,''looked_at'',null,null,''c'')', tn, aud, tip), 'tip_not_found');
+  perform t.ok(exists (select 1 from core.audit_events where tenant_id = tn and action = 'tip.closed' and payload->>'outcome' = 'confirmed'), 'the outcome is on the audit trail');
+  perform t.ok(not exists (select 1 from core.audit_events where tenant_id = tn and payload::text like '%DN-4418%'), 'the note is not on the audit trail');
+  -- A tip names no person and attaches to no record.
+  perform t.ok(not exists (select 1 from information_schema.columns where table_schema = 'core' and table_name = 'tips' and column_name in ('identity_id', 'employee_id', 'subject', 'supplier_id', 'worker_id')), 'a tip carries no person');
+  -- A false tip can be closed as unfounded and says nothing about anyone.
+  perform t.eq(core.submit_tip(tn, h, 'owner_or_manager', 'A made-up claim about a manager with nothing behind it at all'), 'ok', 'a second tip arrives');
+  perform core.handle_tip(tn, aud, (select id from core.tips where tenant_id = tn and state = 'new' limit 1), 'closed', 'unfounded', 'No record supports this; the delivery log and bank lines are clean', 'c');
+  perform t.eq((select count(*) from core.tips where tenant_id = tn and outcome = 'unfounded')::int, 1, 'unfounded is recorded');
 
   -- A new link ends the old one.
   perform core.make_tip_link(tn, own, h2, 'c');

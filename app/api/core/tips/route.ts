@@ -22,9 +22,9 @@ export const POST = serial(async (request: Request) => {
 export const PUT = serial(async (request: Request) => {
   const found = await seatCore(request);
   if ("response" in found) return found.response;
-  const body = (await request.json().catch(() => null)) as { id?: unknown; state?: unknown; note?: unknown } | null;
+  const body = (await request.json().catch(() => null)) as { id?: unknown; state?: unknown; outcome?: unknown; note?: unknown } | null;
   if (!body) return Response.json({ error: "That did not arrive. Try again." }, { status: 400 });
-  const out = await handleTip(found.ctx.company, found.ctx.me, body.id, body.state, body.note);
+  const out = await handleTip(found.ctx.company, found.ctx.me, body.id, body.state, body.outcome, body.note);
   if ("error" in out) return Response.json({ error: out.error }, { status: 400 });
   return Response.json({ ok: true });
 });

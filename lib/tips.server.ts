@@ -12,7 +12,8 @@ const SECRET = /^[A-Za-z0-9_-]{20,64}$/;
 
 const WORDS: Record<string, string> = {
   permission_denied: "Your seat cannot do this step.",
-  note_required: "Say in a few words how it was dealt with.",
+  note_required: "Say what was checked. If the records confirmed it, name the record, in at least 40 characters.",
+  outcome_required: "Say whether the records confirmed it, did not confirm it, or it was unfounded.",
   tip_not_found: "That tip was not found.",
   tip_state_invalid: "Choose looked at or closed.",
 };
@@ -20,7 +21,8 @@ export const sayWhy = (error: unknown) => WORDS[plainCause(error)] ?? "That did 
 
 const hashOf = (secret: string): Buffer => createHash("sha256").update(secret).digest();
 
-export type Tip = { id: string; receivedOn: string; category: string; body: string; state: string; handledAt: string | null; note: string };
+export type Tip = { id: string; receivedOn: string; category: string; body: string; state: string; outcome: string | null; handledAt: string | null; note: string };
+export const OUTCOMES = ["confirmed", "not_confirmed", "unfounded"] as const;
 
 /** The owner makes a new link. The old one stops working. The secret is shown once and is not kept in readable form. */
 export async function makeLink(company: Owner, me: string): Promise<{ ok: true; path: string } | { error: string }> {
@@ -62,7 +64,7 @@ export async function submitTip(input: { company: unknown; secret: unknown; cate
 export async function listTips(company: Owner, me: string): Promise<{ tips: Tip[] } | { error: string }> {
   try {
     return await withTenant(company.tenant, async (db) => {
-      const out = await db.query("select id, received_on, category, body, state, handled_at, note from core.list_tips($1::uuid,$2::uuid,$3)", [company.tenant, me, "tips-screen"]);
+      const out = await db.query("select id, received_on, category, body, state, outcome, handled_at, note from core.list_tips($1::uuid,$2::uuid,$3)", [company.tenant, me, "tips-screen"]);
       return {
         tips: out.rows.map((row) => ({
           id: String(row.id),
@@ -70,6 +72,7 @@ export async function listTips(company: Owner, me: string): Promise<{ tips: Tip[
           category: String(row.category),
           body: String(row.body),
           state: String(row.state),
+          outcome: row.outcome ? String(row.outcome) : null,
           handledAt: row.handled_at ? String(row.handled_at) : null,
           note: String(row.note ?? ""),
         })),
@@ -80,13 +83,19 @@ export async function listTips(company: Owner, me: string): Promise<{ tips: Tip[
   }
 }
 
-export async function handleTip(company: Owner, me: string, id: unknown, state: unknown, note: unknown): Promise<{ ok: true } | { error: string }> {
+/**
+ * A tip is a lead, never proof: anyone holding the link can say anything about anyone. Closing one needs an outcome and a note on what was checked,
+ * and nothing in the system acts on a tip by itself. The database holds the same rules.
+ */
+export async function handleTip(company: Owner, me: string, id: unknown, state: unknown, outcome: unknown, note: unknown): Promise<{ ok: true } | { error: string }> {
   const tip = String(id ?? "");
   if (!UUID.test(tip)) return { error: WORDS.tip_not_found };
   if (state !== "looked_at" && state !== "closed") return { error: WORDS.tip_state_invalid };
+  if (state === "closed" && !(OUTCOMES as readonly unknown[]).includes(outcome)) return { error: WORDS.outcome_required };
+  if (state === "looked_at" && outcome) return { error: WORDS.tip_state_invalid };
   try {
     await withTenant(company.tenant, async (db) => {
-      await db.query("select core.handle_tip($1::uuid,$2::uuid,$3::uuid,$4,$5,$6)", [company.tenant, me, tip, state, String(note ?? "").slice(0, 500), "tips-screen"]);
+      await db.query("select core.handle_tip($1::uuid,$2::uuid,$3::uuid,$4,$5,$6,$7)", [company.tenant, me, tip, state, state === "closed" ? outcome : null, String(note ?? "").slice(0, 500), "tips-screen"]);
     });
     return { ok: true };
   } catch (error) {

@@ -2,7 +2,7 @@ const SHELL = "mavren-shell-v10";
 const PAGES = "mavren-pages-v10";
 const DATA = "mavren-data-v10";
 const ROUTES = [
-  "/", "/approval-limit", "/assets", "/certificates", "/core-check", "/crews", "/delete-account", "/detection-quality", "/fuel", "/held-payments", "/hires", "/investigations", "/morning", "/orders",
+  "/", "/about", "/approval-limit", "/assets", "/certificates", "/core-check", "/crews", "/delete-account", "/detection-quality", "/fuel", "/held-payments", "/hires", "/investigations", "/morning", "/orders",
   "/payables", "/payroll", "/phases", "/platform-support", "/practice", "/privacy", "/procurement", "/projects", "/purchasing", "/rates", "/register", "/screen", "/security", "/stock", "/tip", "/tips",
   "/supplier-watch", "/suppliers", "/support", "/support-access", "/terms", "/trips",
 ];

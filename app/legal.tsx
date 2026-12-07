@@ -3,6 +3,7 @@ import Link from "next/link";
 export function LegalLinks() {
   return (
     <nav className="legal" aria-label="Policies">
+      <Link href="/about">About</Link>
       <Link href="/privacy">Privacy</Link>
       <Link href="/terms">Terms</Link>
       <Link href="/support">Support</Link>

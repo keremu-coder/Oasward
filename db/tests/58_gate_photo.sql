@@ -52,9 +52,9 @@ begin
      where tenant_id = tn and action = 'delivery.arrived' and target_id = d::text
        and photo = any(evidence_refs)
   ), 'photo is named on the sealed line');
-
+  -- a delivery that has already arrived cannot be recorded again
   -- authorizer still cannot record the gate
-  perform t.expect_error(format('select core.record_gate_entry(%L,%L,%L,''Truck'',%L,null)', tn, dir, d, photo), 'delivery_out_of_order');
+  perform t.expect_error(format('select core.record_gate_entry(%L,%L,%L,''Truck'',%L,null)', tn, emp, d, photo), 'delivery_out_of_order');
 
   perform t.ok(core.verify_audit_chain(tn) is null, 'chain verifies');
 end $$;

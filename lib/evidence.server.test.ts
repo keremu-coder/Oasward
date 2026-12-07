@@ -9,12 +9,14 @@ const ME = "22222222-2222-4222-8222-222222222222";
 const EV = "33333333-3333-4333-8333-333333333333";
 const company = { tenant: T, owner: ME };
 
-function fake(log: string[], opts: { state?: string; failWith?: string; accepted?: boolean; sha?: Buffer; scan?: string } = {}): Pool {
+function fake(log: string[], opts: { state?: string; failWith?: string; accepted?: boolean; sha?: Buffer; scan?: string; accountName?: string; supplierName?: string; sevenMissing?: boolean } = {}): Pool {
   const client = {
     async query(text: string, values?: unknown[]) {
       log.push(text.trim().split(/[\s(]/)[1] + ":" + JSON.stringify(values ?? []));
       if (opts.failWith && /record_evidence_access|advance_evidence|verify_bank_account/.test(text)) throw new Error(opts.failWith);
       if (text.includes("from core.evidence_objects where id")) return { rows: [{ scan_state: opts.scan ?? "clean", state: opts.state ?? "SUBMITTED", storage_ref: "sealed:44444444-4444-4444-8444-444444444444", sha256: opts.sha ?? createHash("sha256").update("hello").digest() }] };
+      if (text.includes("a.account_name")) return { rows: [{ account_name: opts.accountName ?? "Okoro Supplies Limited", name: opts.supplierName ?? "Okoro Supplies Ltd" }] };
+      if (opts.sevenMissing && /verify_bank_account\(\$1::uuid,\$2::uuid,\$3::uuid,\$4::uuid,\$5,\$6,\$7\)/.test(text)) throw Object.assign(new Error("function does not exist"), { code: "42883" });
       if (text.includes("evidence_type = 'bank_confirmation'")) return { rows: opts.accepted === false ? [] : [{ id: EV }] };
       if (text.includes("submit_evidence")) return { rows: [{ id: EV }] };
       return { rows: [{}] };
@@ -91,12 +93,44 @@ test("a file that no longer matches its fingerprint is not opened", async () => 
 
 test("an account is verified only with accepted bank proof", async () => {
   useCorePool(fake([], { accepted: false }));
-  const none = await verifyAccount(company, ME, EV);
+  const none = await verifyAccount(company, ME, EV, "Okoro Supplies Ltd");
   assert.ok("error" in none && /checked and accepted/.test(none.error));
   const log: string[] = [];
   useCorePool(fake(log));
-  assert.deepEqual(await verifyAccount(company, ME, EV), { ok: true });
+  assert.deepEqual(await verifyAccount(company, ME, EV, "OKORO SUPPLIES LIMITED"), { ok: true });
   assert.ok(log.some((line) => line.startsWith("core.verify_bank_account")));
+});
+
+test("the name on the bank letter is required and must match, or a written reason is passed on", async () => {
+  const log: string[] = [];
+  useCorePool(fake(log));
+  const blank = await verifyAccount(company, ME, EV, "  ");
+  assert.ok("error" in blank && /name printed/.test(blank.error));
+  const wrong = await verifyAccount(company, ME, EV, "Chukwu Holdings");
+  assert.ok("error" in wrong && /does not match/.test(wrong.error));
+  const thin = await verifyAccount(company, ME, EV, "Chukwu Holdings", "trading name");
+  assert.ok("error" in thin && /does not match/.test(thin.error));
+  assert.ok(!log.some((line) => line.startsWith("core.verify_bank_account")), "a refused name never reached the database call");
+  assert.deepEqual(await verifyAccount(company, ME, EV, "Chukwu Holdings", "Okoro Supplies is the trading name of Chukwu Holdings, seen on the CAC search"), { ok: true });
+  const sent = log.find((line) => line.startsWith("core.verify_bank_account")) ?? "";
+  assert.ok(sent.includes("Chukwu Holdings") && sent.includes("trading name of Chukwu"));
+});
+
+test("the account name and the supplier name are both compared with the letter", async () => {
+  useCorePool(fake([], { accountName: "Okoro Supplies", supplierName: "Eze Traders" }));
+  const out = await verifyAccount(company, ME, EV, "Okoro Supplies");
+  assert.ok("error" in out && /does not match/.test(out.error));
+});
+
+test("before migration 055 the old call is used, but only after the name check passed", async () => {
+  const log: string[] = [];
+  useCorePool(fake(log, { sevenMissing: true }));
+  assert.deepEqual(await verifyAccount(company, ME, EV, "Okoro Supplies Ltd"), { ok: true });
+  assert.ok(log.some((line) => line.startsWith("to:")), "the failed call was rolled back to the savepoint");
+  const bad: string[] = [];
+  useCorePool(fake(bad, { sevenMissing: true }));
+  assert.ok("error" in (await verifyAccount(company, ME, EV, "Somebody Else")));
+  assert.ok(!bad.some((line) => line.startsWith("core.verify_bank_account")));
 });
 
 

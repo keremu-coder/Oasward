@@ -45,7 +45,7 @@ export async function PUT(request: Request) {
     if ("error" in again) return Response.json({ error: again.error }, { status: 400 });
     return Response.json({ ok: true, scan: again.scan });
   }
-  const result = body?.action === "verifyAccount" ? await verifyAccount(company, me, String(body.account ?? "")) : await reviewDocument(company, me, String(body?.id ?? ""), body?.decision, body?.note);
+  const result = body?.action === "verifyAccount" ? await verifyAccount(company, me, String(body.account ?? ""), body.letterName, body.exception) : await reviewDocument(company, me, String(body?.id ?? ""), body?.decision, body?.note);
   if ("error" in result) return Response.json({ error: result.error }, { status: 400 });
   return Response.json({ ok: true });
 }

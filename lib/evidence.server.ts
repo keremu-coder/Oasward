@@ -3,6 +3,7 @@
 // the checker is not the person who uploaded. This module checks the file, uses the restricted login, and says why in plain words.
 import { createHash, randomUUID } from "node:crypto";
 import { withTenant } from "./core.server";
+import { nameMatch } from "./namematch";
 import { plainCause } from "./shadow.server";
 import type { Owner } from "./support.server";
 import { scanFile, type Verdict } from "./scan.server";
@@ -30,6 +31,8 @@ const WORDS: Record<string, string> = {
   independent_evidence_required: "Bank proof must be checked and accepted by someone else first.",
   separation_of_duties: "A different person must do this step.",
   account_not_proposed: "This account was already decided.",
+  name_mismatch: "The name on the bank letter does not match the account name and the supplier name. Check the letter, or give a written reason of at least 20 characters.",
+  letter_name_required: "Type the name printed on the bank letter.",
   evidence_not_scanned: "This file has not passed a virus scan yet, so it cannot be checked or accepted.",
 };
 export const sayWhy = (error: unknown) => WORDS[plainCause(error)] ?? "That did not work. Nothing was changed.";
@@ -159,14 +162,33 @@ export async function reviewDocument(company: Owner, me: string, id: string, dec
   }
 }
 
-/** Verifies a supplier account using the bank proof that was accepted for it. */
-export async function verifyAccount(company: Owner, me: string, account: string): Promise<{ ok: true } | { error: string }> {
+/**
+ * Verifies a supplier account using the bank proof that was accepted for it. The verifier types the name printed on the bank letter; it has to match the
+ * account name and the supplier name, or a written reason of at least 20 characters is recorded with the verification.
+ */
+export async function verifyAccount(company: Owner, me: string, account: string, letterName?: unknown, exception?: unknown): Promise<{ ok: true } | { error: string }> {
   if (!UUID.test(account)) return { error: "That account was not found." };
+  const letter = String(letterName ?? "").trim().slice(0, 120);
+  const why = String(exception ?? "").trim().slice(0, 300);
+  if (!letter) return { error: WORDS.letter_name_required };
   try {
     await withTenant(company.tenant, async (db) => {
       const found = await db.query("select id from core.evidence_objects where subject_type = 'supplier_bank_account' and subject_ref = $1 and evidence_type = 'bank_confirmation' and state = 'ACCEPTED' order by event_at desc limit 1", [account]);
       if (!found.rows[0]) throw new Error("independent_evidence_required: none accepted");
-      await db.query("select core.verify_bank_account($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5)", [company.tenant, me, account, String(found.rows[0].id), "documents-screen"]);
+      // The same rule the database applies, checked here first so a company whose database has not taken migration 055 yet is still held to it.
+      const names = await db.query("select a.account_name, s.name from core.supplier_bank_accounts a join core.suppliers s on s.id = a.supplier_id and s.tenant_id = a.tenant_id where a.id = $1::uuid", [account]);
+      const row = names.rows[0];
+      if (!row) throw new Error("account_not_found");
+      if (!(nameMatch(letter, String(row.account_name ?? "")) && nameMatch(letter, String(row.name ?? ""))) && why.length < 20) throw new Error("name_mismatch");
+      await db.query("savepoint verify_account");
+      try {
+        await db.query("select core.verify_bank_account($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5,$6,$7)", [company.tenant, me, account, String(found.rows[0].id), "documents-screen", letter, why || null]);
+      } catch (error) {
+        // Before migration 055 the seven-argument form does not exist. The five-argument form is used then, after the check above.
+        if ((error as { code?: unknown } | null)?.code !== "42883") throw error;
+        await db.query("rollback to savepoint verify_account");
+        await db.query("select core.verify_bank_account($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5)", [company.tenant, me, account, String(found.rows[0].id), "documents-screen"]);
+      }
     });
     return { ok: true };
   } catch (error) {

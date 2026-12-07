@@ -34,6 +34,7 @@ export function Dock({ view, ledger, onGo }: { view: string; ledger: Ledger; onG
   const on = view === "decide" || view === "home" || view === "holds" ? view : "more";
   return (
     <nav className="dock" aria-label="Main">
+      <span className="dock-title">Oasward</span>
       {items.map((item) => (
         <button key={item.id} type="button" aria-current={on === item.id ? "page" : undefined} onClick={() => onGo(item.id)}>
           <span className="dock-icon">

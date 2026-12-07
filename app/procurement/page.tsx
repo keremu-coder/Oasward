@@ -24,6 +24,7 @@ const steps = [
   ["/detection-quality", "20. How the findings turned out (owner and auditors)", "For each kind of finding: cases opened, how they were closed, and which are being ignored."],
   ["/approval-limit", "21. Approval limit (owner)", "The amount at which an order or payment needs the owner or a director. A lower limit starts at once; a higher one after 24 hours. Every change is kept with its reason."],
   ["/tips", "22. Staff tips (owner and auditor)", "Give staff a private link to report theft or fraud without signing in or giving a name. The owner makes the link; the owner and the auditor read and close tips."],
+  ["/spot-checks", "23. Surprise spot-checks (owner and auditor)", "Draw payments that have gone out, at random. Someone who took no part in a payment checks it against the invoice, delivery record and bank line."],
 ] as const;
 
 export default function Procurement() {

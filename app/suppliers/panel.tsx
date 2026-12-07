@@ -26,6 +26,8 @@ export default function Panel() {
   const [accountName, setAccountName] = useState("");
   const [relationship, setRelationship] = useState("none");
   const [note, setNote] = useState("");
+  const [letterName, setLetterName] = useState("");
+  const [nameReason, setNameReason] = useState("");
 
   const load = useCallback(async () => {
     try {
@@ -154,7 +156,15 @@ export default function Panel() {
                     </label>
                   ) : null}
                   {can.includes("supplier.verify") && !a.mine && a.docs.some((d) => d.state === "ACCEPTED") ? (
-                    <button style={button} type="button" disabled={sending} onClick={() => void put({ action: "verifyAccount", account: a.id }, "Account verified.")}>Verify this account</button>
+                    <div>
+                      <label style={{ display: "block", margin: "8px 0" }}>Name printed on the bank letter
+                        <input style={field} value={letterName} maxLength={120} onChange={(event) => setLetterName(event.target.value)} />
+                      </label>
+                      <label style={{ display: "block", margin: "8px 0" }}>Only if the name differs from the account and the supplier: why (at least 20 characters)
+                        <input style={field} value={nameReason} maxLength={300} onChange={(event) => setNameReason(event.target.value)} />
+                      </label>
+                      <button style={button} type="button" disabled={sending || !letterName.trim()} onClick={() => void put({ action: "verifyAccount", account: a.id, letterName, exception: nameReason }, "Account verified.")}>Verify this account</button>
+                    </div>
                   ) : null}
                 </div>
               ) : null}

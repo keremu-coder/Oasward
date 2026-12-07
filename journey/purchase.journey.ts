@@ -53,12 +53,16 @@ test("3. a supplier is proposed by one seat and verified by another; its bank ac
   const up = await ok("upload bank proof", h.call(h.routes.evidence.POST, "POST", EV, "amaka", form({ type: "bank_confirmation", subjectType: "supplier_bank_account", subjectRef: S.account }, doc())));
   S.proof = up.id;
   assert.equal(up.scan, "clean", "the stand-in scanner should clear an ordinary file");
-  const early = await h.call(h.routes.evidence.PUT, "PUT", EV, "second", { action: "verifyAccount", account: S.account });
+  const early = await h.call(h.routes.evidence.PUT, "PUT", EV, "second", { action: "verifyAccount", account: S.account, letterName: "Delta Cement Ltd" });
   assert.equal(early.status, 400, "an account cannot be verified before the bank proof is reviewed");
   const selfReview = await h.call(h.routes.evidence.PUT, "PUT", EV, "amaka", { id: S.proof, decision: "accept", note: "I accept my own upload" });
   assert.equal(selfReview.status, 400, "the uploader must not review their own proof");
   await ok("review", h.call(h.routes.evidence.PUT, "PUT", EV, "ibrahim", { id: S.proof, decision: "accept", note: "Matches the bank letter" }));
-  await ok("verify account", h.call(h.routes.evidence.PUT, "PUT", EV, "second", { action: "verifyAccount", account: S.account }));
+  const noName = await h.call(h.routes.evidence.PUT, "PUT", EV, "second", { action: "verifyAccount", account: S.account });
+  assert.equal(noName.status, 400, "the name on the bank letter is required");
+  const wrongName = await h.call(h.routes.evidence.PUT, "PUT", EV, "second", { action: "verifyAccount", account: S.account, letterName: "Somebody Else Holdings" });
+  assert.equal(wrongName.status, 400, "a letter in a different name does not verify the account");
+  await ok("verify account", h.call(h.routes.evidence.PUT, "PUT", EV, "second", { action: "verifyAccount", account: S.account, letterName: "DELTA CEMENT LIMITED" }));
 });
 
 test("4. a quotation, then a purchase order that someone else approves", async () => {

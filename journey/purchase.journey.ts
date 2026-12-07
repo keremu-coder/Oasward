@@ -88,7 +88,10 @@ test("4. a quotation, then a purchase order that someone else approves", async (
 test("5. delivery: authorised, gate-logged, counted with independent evidence, then received", async () => {
   await ok("authorize", post(h.routes.orders, OR, "owner", { action: "authorize", order: S.order, qty: 200, expectedOn: day(2), carrier: "Delta Haulage" }));
   S.delivery = (await get(h.routes.orders, OR, "owner")).orders[0].delivery.id;
-  await ok("gate", post(h.routes.orders, OR, "site2", { action: "gate", delivery: S.delivery, vehicle: "ABC-123-XY" }));
+  const noPhoto = await post(h.routes.orders, OR, "site2", { action: "gate", delivery: S.delivery, vehicle: "ABC-123-XY" });
+  assert.equal(noPhoto.status, 400, "arrival cannot be recorded without a timestamped photo of the offloaded goods");
+  const photo = await ok("gate photo", h.call(h.routes.evidence.POST, "POST", EV, "site2", form({ type: "inspection", subjectType: "delivery", subjectRef: S.delivery }, doc("photo of the offloaded bags"))));
+  await ok("gate", post(h.routes.orders, OR, "site2", { action: "gate", delivery: S.delivery, vehicle: "ABC-123-XY", photo: photo.id }));
   const early = await post(h.routes.orders, OR, "tunde", { action: "receive", delivery: S.delivery, qty: 200 });
   assert.equal(early.status, 400, "goods cannot be received before the count is verified");
   const up = await ok("count evidence", h.call(h.routes.evidence.POST, "POST", EV, "second", form({ type: "physical_measurement", subjectType: "delivery", subjectRef: S.delivery }, doc("count sheet, 200 bags"))));

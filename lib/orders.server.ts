@@ -36,6 +36,7 @@ const WORDS: Record<string, string> = {
   order_quantity_differs: "The whole-order quantity must match what was stated for the first delivery.",
   delivery_not_found: "That delivery was not found.",
   vehicle_required: "Write the vehicle number or waybill.",
+  gate_photo_required: "Take a timestamped photo of the offloaded goods first, then record the arrival.",
   independent_evidence_required: "The count needs accepted evidence from someone else first (upload it, then a different person checks it).",
   discrepancy_reason_required: "The store count is different from the verified count. Write why, in at least 10 characters.",
   reason_required: "Say why, in at least 5 characters.",
@@ -127,11 +128,31 @@ export async function authorizeDelivery(company: Owner, me: string, input: { ord
   return call(company, "select core.authorize_delivery($1::uuid,$2::uuid,$3::uuid,$4::int,$5::int,$6::date,$7,$8) as id", [company.tenant, me, String(input.order), qty, orderQty, String(input.expectedOn), text(input.carrier, 80), "orders-screen"]);
 }
 
-export async function gateEntry(company: Owner, me: string, delivery: unknown, vehicle: unknown): Promise<Done> {
+/**
+ * The gate person records the arrival with a timestamped photo of the offloaded goods, uploaded first as inspection evidence for this delivery.
+ * The database refuses arrival without it (migration 057). Before 057 is applied the old call is used, so production keeps working.
+ */
+export async function gateEntry(company: Owner, me: string, delivery: unknown, vehicle: unknown, photo?: unknown): Promise<Done> {
   if (!UUID.test(String(delivery))) return { error: WORDS.delivery_not_found };
   const v = text(vehicle, 80);
   if (v.length < 3) return { error: WORDS.vehicle_required };
-  return call(company, "select core.record_gate_entry($1::uuid,$2::uuid,$3::uuid,$4,$5) as id", [company.tenant, me, String(delivery), v, "orders-screen"]);
+  const evidence = photo === undefined || photo === null || photo === "" ? null : String(photo);
+  if (evidence !== null && !UUID.test(evidence)) return { error: WORDS.gate_photo_required };
+  try {
+    await withTenant(company.tenant, async (db) => {
+      await db.query("savepoint gate_entry");
+      try {
+        await db.query("select core.record_gate_entry($1::uuid,$2::uuid,$3::uuid,$4,$5::uuid,$6)", [company.tenant, me, String(delivery), v, evidence, "orders-screen"]);
+      } catch (error) {
+        if ((error as { code?: unknown } | null)?.code !== "42883") throw error;
+        await db.query("rollback to savepoint gate_entry");
+        await db.query("select core.record_gate_entry($1::uuid,$2::uuid,$3::uuid,$4,$5)", [company.tenant, me, String(delivery), v, "orders-screen"]);
+      }
+    });
+    return { ok: true };
+  } catch (error) {
+    return { error: sayWhy(error) };
+  }
 }
 
 /** Uses the count evidence that was accepted for this delivery. */

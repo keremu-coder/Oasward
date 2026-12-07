@@ -1,9 +1,10 @@
 begin;
--- Helper: one full delivery step chain for a delivery id (gate, accepted count, verify, receive).
+-- Helper: one full delivery step chain for a delivery id (gate photo, gate, accepted count, verify, receive).
 create function t.deliver_store(a jsonb, d uuid, qty int, store_qty int, tag text) returns void language plpgsql as $$
-declare tn uuid := (a->>'tenant')::uuid; ev uuid;
+declare tn uuid := (a->>'tenant')::uuid; photo uuid; ev uuid;
 begin
-  perform core.record_gate_entry(tn, (a->>'employee')::uuid, d, 'Truck PHC-' || tag || ' waybill', 'c');
+  photo := core.submit_evidence(tn, (a->>'employee')::uuid, null, 'delivery', d::text, 'inspection', 'gate photo', 's3://e/gate-' || tag || '.jpg', sha256(('g' || tag)::bytea), now(), null, '', 'c');
+  perform core.record_gate_entry(tn, (a->>'employee')::uuid, d, 'Truck PHC-' || tag || ' waybill', photo, 'c');
   ev := core.submit_evidence(tn, (a->>'finance')::uuid, null, 'delivery', d::text, 'physical_measurement', 'count', 's3://e/' || tag, sha256(tag::bytea), now(), null, '', 'c');
   perform core.advance_evidence(tn, ev, (a->>'system')::uuid, 'VALIDATED', 'ok', null);
   perform core.advance_evidence(tn, ev, (a->>'auditor')::uuid, 'INDEPENDENTLY_VERIFIED', 'recounted', null);

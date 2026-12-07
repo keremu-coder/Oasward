@@ -1,7 +1,7 @@
 begin;
 do $$
 declare a jsonb := t.company('Foxtrot'); tn uuid; own uuid; proc uuid; fin uuid; dir uuid; aud uuid; emp uuid; sto uuid; sysid uuid;
-  b uuid; s uuid; acct uuid; ev uuid; evq uuid; evi uuid; evd uuid; req uuid; q uuid; po uuid; d uuid; req2 uuid; q2 uuid; po2 uuid; d2 uuid; i1 uuid; i2 uuid; i3 uuid; ev2 uuid; res text; n int;
+  b uuid; s uuid; acct uuid; ev uuid; evq uuid; evi uuid; evd uuid; photo uuid; req uuid; q uuid; po uuid; d uuid; req2 uuid; q2 uuid; po2 uuid; d2 uuid; i1 uuid; i2 uuid; i3 uuid; ev2 uuid; res text; n int;
 begin
   tn := (a->>'tenant')::uuid; own := (a->>'owner')::uuid; proc := (a->>'procurement')::uuid; fin := (a->>'finance')::uuid; dir := (a->>'director')::uuid;
   aud := (a->>'auditor')::uuid; emp := (a->>'employee')::uuid; sto := (a->>'storekeeper')::uuid; sysid := (a->>'system')::uuid;
@@ -43,9 +43,11 @@ begin
   evd := core.submit_evidence(tn, fin, null, 'delivery', d::text, 'physical_measurement', 'store count sheet', 's3://e/count.pdf', sha256('count'::bytea), now(), null, '', 'c');
   perform t.expect_error(format('select core.verify_quantity(%L,%L,%L,10,%L,null)', tn, aud, d, evd), 'delivery_out_of_order');
   perform t.expect_error(format('select core.receive_goods(%L,%L,%L,10,null,null)', tn, sto, d), 'delivery_out_of_order');
-  perform t.expect_error(format('select core.record_gate_entry(%L,%L,%L,''LAGOS-123'',null)', tn, aud, d), 'permission_denied');
-  perform t.expect_error(format('select core.record_gate_entry(%L,%L,%L,''x'',null)', tn, emp, d), 'vehicle_required');
-  perform core.record_gate_entry(tn, emp, d, 'Truck PHC-123-AA waybill 5521', 'c');
+  perform t.expect_error(format('select core.record_gate_entry(%L,%L,%L,''LAGOS-123'',null,null)', tn, aud, d), 'permission_denied');
+  perform t.expect_error(format('select core.record_gate_entry(%L,%L,%L,''x'',null,null)', tn, emp, d), 'vehicle_required');
+  perform t.expect_error(format('select core.record_gate_entry(%L,%L,%L,''Truck PHC-123-AA waybill 5521'',null,null)', tn, emp, d), 'gate_photo_required');
+  photo := core.submit_evidence(tn, emp, null, 'delivery', d::text, 'inspection', 'offloaded goods', 's3://e/gate1.jpg', sha256('g1'::bytea), now(), null, '', 'c');
+  perform core.record_gate_entry(tn, emp, d, 'Truck PHC-123-AA waybill 5521', photo, 'c');
   perform t.eq((select state from core.deliveries where id = d), 'ARRIVED', 'arrived');
 
   -- the count: needs accepted evidence for this delivery; the gate cannot count
@@ -72,7 +74,8 @@ begin
 
   -- the storekeeper who asked for the goods cannot be the one who receives them
   d2 := core.authorize_delivery(tn, dir, po2, 1, current_date + 5, '', 'c');
-  perform core.record_gate_entry(tn, emp, d2, 'Truck PHC-777-BB waybill 9', 'c');
+  photo := core.submit_evidence(tn, emp, null, 'delivery', d2::text, 'inspection', 'offloaded goods', 's3://e/gate2.jpg', sha256('g2'::bytea), now(), null, '', 'c');
+  perform core.record_gate_entry(tn, emp, d2, 'Truck PHC-777-BB waybill 9', photo, 'c');
   ev2 := core.submit_evidence(tn, fin, null, 'delivery', d2::text, 'inspection', 'tank inspection', 's3://e/t.pdf', sha256('t'::bytea), now(), null, '', 'c');
   perform core.advance_evidence(tn, ev2, sysid, 'VALIDATED', 'ok', null);
   perform core.advance_evidence(tn, ev2, aud, 'INDEPENDENTLY_VERIFIED', 'seen', null);

@@ -1,5 +1,8 @@
 # AI handover
 
+## Current state (2026-12-07), read this first
+Newer than everything below. Production runs main `6169b93` with migrations 001-053 and OASWARD_LICENSED=yes. On main but NOT applied to production: 054 (founder, bank dispatch claim, unreviewed), 055 (name on the bank letter must match), 056 (anonymous tip channel). Applying any of them needs the founder's explicit approval. Built since the pentest rounds: `/screen` (browser-only statement screen, `lib/statementscreen.ts`), the name-match gate (`lib/namematch.ts`, `verifyAccount` in `lib/evidence.server.ts`), and the tip channel (`lib/tips.server.ts`, `/tip`, `/tips`). Before 055 and 056 are applied the app still checks the name itself; the tip channel needs 056 and says so. Still to build: surprise spot-checks, owner-override notice to a named outsider, forwardable proof pack, dormant-account watch, detection measured on real data. See `docs/AI_EXECUTION_LEDGER.md` (A-STATEMENT-SCREEN, A-NAME-GATE, A-TIPS) and the gap register (P-NAME-GATE, P-TIPS).
+
 Latest assignment: A-047-RACE, on branch `support-staff-admin`, pull request #144.
 
 Main at the start of this assignment was `02f832968a5bbc8ec08e2907bf208b168e26f2ba` (PR #143 merged). PR #144 was open, mergeable, and its checks were green before this change. There is no execution ledger before this file. The previous staff-administration work is that pull request, not a separate unverified claim.

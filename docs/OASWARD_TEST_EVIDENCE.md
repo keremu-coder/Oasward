@@ -46,3 +46,7 @@ Local, Postgres 16: `bash db/test.sh` gave 55 ok lines and no FAIL (new `53_cumu
 - `npx tsx --test lib/statementscreen.test.ts`: 14 pass. `npx tsx --test lib/namematch.test.ts lib/evidence.server.test.ts`: 21 pass.
 - `bash db/test.sh` (local Postgres 16): every file ok including new `56_name_match_gate.sql` with 055 in place.
 - Not tested: the live site; the `/screen` page in a real browser (CI `screens` and `browser` jobs only).
+
+## 2026-12-07 tip channel
+- `bash db/test.sh` (local Postgres 16): every file ok including new `57_anonymous_tips.sql` with 056 in place. `npx tsx --test lib/tips.server.test.ts`: 6 pass. Full unit run: 446 pass, 3 fail (the same 3 sandbox-only dependency failures).
+- Not tested: the public tip page in a real browser or on production.

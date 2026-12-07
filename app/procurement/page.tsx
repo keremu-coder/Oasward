@@ -23,6 +23,7 @@ const steps = [
   ["/morning", "19. Morning view", "One read-only screen for the owner: money out today, what waits for a decision and for how long, the findings, and the projects nearest their budget."],
   ["/detection-quality", "20. How the findings turned out (owner and auditors)", "For each kind of finding: cases opened, how they were closed, and which are being ignored."],
   ["/approval-limit", "21. Approval limit (owner)", "The amount at which an order or payment needs the owner or a director. A lower limit starts at once; a higher one after 24 hours. Every change is kept with its reason."],
+  ["/tips", "22. Staff tips (owner and auditor)", "Give staff a private link to report theft or fraud without signing in or giving a name. The owner makes the link; the owner and the auditor read and close tips."],
 ] as const;
 
 export default function Procurement() {

@@ -22,8 +22,6 @@ create table surprise_watch (
   primary key (tenant_id, item_id),
   foreign key (item_id, tenant_id) references stock_items (id, tenant_id)
 );
-create trigger surprise_watch_no_change before update or delete on surprise_watch for each row execute function core.refuse_change();
--- Soft remove: a separate unmark function deletes only through the API function, not raw SQL for app role.
 
 create table surprise_counters (
   tenant_id uuid not null references organizations(id),
@@ -61,7 +59,6 @@ as $$
   select date_trunc('week', p_at at time zone 'Africa/Lagos')::date
 $$;
 
--- Owner (or director/auditor with the permission) marks or clears a high-value item.
 create function core.mark_surprise_item(p_tenant uuid, p_actor uuid, p_item uuid, p_on boolean, p_correlation text) returns void
 language plpgsql security definer set search_path = core, pg_temp
 as $$
@@ -80,7 +77,6 @@ begin
   end if;
 end $$;
 
--- Put a person on the counter list. A storekeeper is refused: they keep the shelf, they do not audit it alone.
 create function core.add_surprise_counter(p_tenant uuid, p_actor uuid, p_counter uuid, p_correlation text) returns void
 language plpgsql security definer set search_path = core, pg_temp
 as $$
@@ -108,12 +104,11 @@ begin
   perform core.log(p_tenant, p_actor, 'stock.surprise_counter_removed', 'identity', p_counter::text, '{}'::jsonb, p_correlation);
 end $$;
 
--- Assign every watched item for this Lagos week to a counter on the list. Stable pick: hash of item + week + counter id.
 create function core.run_surprise_week(p_tenant uuid, p_actor uuid, p_correlation text) returns int
 language plpgsql security definer set search_path = core, pg_temp
 as $$
 declare week date := core.lagos_week_start();
-  n int := 0; item uuid; pick uuid; i int;
+  n int := 0; item uuid; pick uuid;
 begin
   perform core.need_context(p_tenant);
   if not core.has_permission(p_tenant, p_actor, 'stock.surprise') then raise exception 'permission_denied: stock.surprise'; end if;
@@ -144,7 +139,6 @@ begin
   return n;
 end $$;
 
--- Record a count that closes an open surprise assignment. Same evidence rules as an ordinary count.
 create function core.record_surprise_count(p_tenant uuid, p_actor uuid, p_assignment uuid, p_counted int, p_evidence uuid, p_correlation text) returns uuid
 language plpgsql security definer set search_path = core, pg_temp
 as $$
@@ -162,7 +156,6 @@ begin
   return c;
 end $$;
 
--- Open assignments older than three days, for the morning red list and for a seat that may watch surprises.
 create function core.surprise_open(p_tenant uuid, p_actor uuid)
 returns table (assignment_id uuid, item_id uuid, item_name text, assigned_to uuid, who text, week_start date, age_days int)
 language plpgsql stable security definer set search_path = core, pg_temp
@@ -183,7 +176,6 @@ begin
      order by a.created_at;
 end $$;
 
--- Morning red list now includes surprise assignments open more than three days.
 create or replace function core.morning_view(p_tenant uuid, p_actor uuid) returns jsonb
 language plpgsql stable security definer set search_path = core, pg_temp
 as $$

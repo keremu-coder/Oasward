@@ -1,4 +1,4 @@
-// The owner's morning view: one read-only call to the database that answers what left today, what waits for a decision, what the findings say and which projects are near their budget.
+// The owner's morning view: one read-only call to the database that answers what left today, what waits for a decision, what is red, what the findings say and which projects are near their budget.
 import { withTenant } from "./core.server";
 import { plainCause } from "./shadow.server";
 import type { Owner } from "./support.server";
@@ -19,8 +19,16 @@ export const WAITING: Record<string, { label: string; href: string }> = {
   crew_sheets_to_approve: { label: "Crew sheets to approve", href: "/crews" },
 };
 
+const RED_HREF: Record<string, string> = {
+  payment: "/held-payments",
+  invoice: "/payables",
+  stock: "/stock",
+  diesel: "/fuel",
+};
+
 export type Waiting = { kind: string; label: string; href: string; count: number; oldestDays: number };
 export type ProjectLine = { code: string; name: string; budgetMinor: number; spentMinor: number; heldBackMinor: number; usedPct: number };
+export type RedItem = { domain: string; detail: string; amountMinor: number; who: string; at: string; href: string };
 export type Morning = {
   asOf: string;
   outTodayMinor: number;
@@ -29,6 +37,7 @@ export type Morning = {
   approvedNotSentMinor: number;
   approvedNotSentCount: number;
   waiting: Waiting[];
+  red: RedItem[];
   findings: { high: number; medium: number; low: number } | null;
   projects: ProjectLine[];
 };
@@ -39,6 +48,7 @@ const num = (value: unknown) => Number(value ?? 0) || 0;
 export function shape(raw: Record<string, unknown>): Morning {
   const waiting = (Array.isArray(raw.waiting) ? raw.waiting : []) as Record<string, unknown>[];
   const projects = (Array.isArray(raw.projects) ? raw.projects : []) as Record<string, unknown>[];
+  const red = (Array.isArray(raw.red) ? raw.red : []) as Record<string, unknown>[];
   const f = raw.findings as Record<string, unknown> | null | undefined;
   return {
     asOf: String(raw.as_of ?? ""),
@@ -48,6 +58,14 @@ export function shape(raw: Record<string, unknown>): Morning {
     approvedNotSentMinor: num(raw.approved_not_sent_minor),
     approvedNotSentCount: num(raw.approved_not_sent_count),
     waiting: waiting.map((w) => ({ kind: String(w.kind), label: WAITING[String(w.kind)]?.label ?? String(w.kind), href: WAITING[String(w.kind)]?.href ?? "/procurement", count: num(w.count), oldestDays: num(w.oldest_days) })),
+    red: red.map((r) => ({
+      domain: String(r.domain ?? ""),
+      detail: String(r.detail ?? ""),
+      amountMinor: num(r.amount_minor),
+      who: String(r.who ?? ""),
+      at: String(r.at ?? ""),
+      href: RED_HREF[String(r.domain)] ?? "/procurement",
+    })),
     findings: f ? { high: num(f.high), medium: num(f.medium), low: num(f.low) } : null,
     projects: projects.map((p) => ({ code: String(p.code), name: String(p.name), budgetMinor: num(p.budget), spentMinor: num(p.spent), heldBackMinor: num(p.held_back), usedPct: num(p.used_pct) })),
   };

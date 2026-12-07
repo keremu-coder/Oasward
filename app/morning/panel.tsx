@@ -3,7 +3,8 @@ import { useCallback, useEffect, useState } from "react";
 
 type Waiting = { kind: string; label: string; href: string; count: number; oldestDays: number };
 type Project = { code: string; name: string; budgetMinor: number; spentMinor: number; heldBackMinor: number; usedPct: number };
-type Data = { asOf: string; outTodayMinor: number; outTodayCount: number; foreignOutToday: number; approvedNotSentMinor: number; approvedNotSentCount: number; waiting: Waiting[]; findings: { high: number; medium: number; low: number } | null; projects: Project[] };
+type RedItem = { domain: string; detail: string; amountMinor: number; who: string; at: string; href: string };
+type Data = { asOf: string; outTodayMinor: number; outTodayCount: number; foreignOutToday: number; approvedNotSentMinor: number; approvedNotSentCount: number; waiting: Waiting[]; red: RedItem[]; findings: { high: number; medium: number; low: number } | null; projects: Project[] };
 
 const naira = (minor: number) => `₦${(minor / 100).toLocaleString("en-NG", { maximumFractionDigits: 0 })}`;
 const card = { border: "1px solid currentColor", borderRadius: 8, padding: 12, margin: "12px 0" } as const;
@@ -18,7 +19,7 @@ export default function Panel() {
       const response = await fetch("/api/core/morning", { cache: "no-store" });
       const body = await response.json();
       if (!response.ok) { setNotice(body.error ?? "That did not open."); return; }
-      setData(body);
+      setData({ ...body, red: Array.isArray(body.red) ? body.red : [] });
     } catch {
       setNotice("The signal is slow. Try again.");
     }
@@ -28,6 +29,7 @@ export default function Panel() {
   if (notice) return <p role="status"><b>{notice}</b></p>;
   if (!data) return <p>Loading...</p>;
   const total = data.waiting.reduce((sum, w) => sum + w.count, 0);
+  const redAtRisk = data.red.reduce((sum, r) => sum + (r.amountMinor > 0 ? r.amountMinor : 0), 0);
 
   return (
     <div>
@@ -36,6 +38,23 @@ export default function Panel() {
         <div style={{ fontSize: 28 }}>{naira(data.outTodayMinor)}</div>
         <div>{data.outTodayCount} naira payment{data.outTodayCount === 1 ? "" : "s"} sent{data.foreignOutToday > 0 ? `, and ${data.foreignOutToday} in another currency (not added in)` : ""}.</div>
         {data.approvedNotSentCount > 0 ? <div>{naira(data.approvedNotSentMinor)} is approved and not yet sent ({data.approvedNotSentCount}).</div> : null}
+      </div>
+
+      <div style={card}>
+        <b>Red</b>
+        {data.red.length === 0 ? <div>Nothing is red.</div> : (
+          <>
+            {redAtRisk > 0 ? <div style={{ marginBottom: 8 }}>{naira(redAtRisk)} at risk across the list below.</div> : null}
+            {data.red.map((r, i) => (
+              <a key={`${r.domain}-${r.at}-${i}`} href={r.href} style={link}>
+                <b>{r.domain === "payment" ? "Payment" : r.domain === "invoice" ? "Invoice" : r.domain === "stock" ? "Stock" : r.domain === "diesel" ? "Diesel" : r.domain}</b>
+                {r.amountMinor > 0 ? <> · {naira(r.amountMinor)}</> : null}
+                <div>{r.detail}</div>
+                <div style={{ fontSize: 13 }}>{r.who ? `${r.who}. ` : ""}{r.at ? new Date(r.at).toLocaleString("en-NG", { timeZone: "Africa/Lagos" }) : ""}</div>
+              </a>
+            ))}
+          </>
+        )}
       </div>
 
       <div style={card}>

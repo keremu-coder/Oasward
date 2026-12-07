@@ -39,7 +39,7 @@ export async function PUT(request: Request) {
   const found = await seatCore(request);
   if ("response" in found) return found.response;
   const { company, key, me } = found.ctx;
-  const body = (await request.json().catch(() => null)) as { action?: unknown; id?: unknown; decision?: unknown; note?: unknown; account?: unknown } | null;
+  const body = (await request.json().catch(() => null)) as { action?: unknown; id?: unknown; decision?: unknown; note?: unknown; account?: unknown; letterName?: unknown; exception?: unknown } | null;
   if (body?.action === "rescan") {
     const again = await rescanDocument(company, key, me, String(body.id ?? ""));
     if ("error" in again) return Response.json({ error: again.error }, { status: 400 });

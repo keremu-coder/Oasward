@@ -79,11 +79,25 @@ test("the owner makes a link whose secret is shown once and stored only as a has
 test("tips are listed and handled through the database, which decides who may", async () => {
   useCorePool(fake([]));
   const out = await listTips(company, ME);
-  assert.ok("tips" in out && out.tips[0].receivedOn === "2026-12-01" && out.tips[0].category === "payment");
-  assert.ok("error" in (await handleTip(company, ME, "nope", "closed", "done")));
-  assert.ok("error" in (await handleTip(company, ME, TIP, "new", "")));
-  assert.deepEqual(await handleTip(company, ME, TIP, "looked_at", ""), { ok: true });
+  assert.ok("tips" in out && out.tips[0].receivedOn === "2026-12-01" && out.tips[0].category === "payment" && out.tips[0].outcome === null);
+  assert.ok("error" in (await handleTip(company, ME, "nope", "closed", "unfounded", "done")));
+  assert.ok("error" in (await handleTip(company, ME, TIP, "new", null, "")));
+  assert.ok("error" in (await handleTip(company, ME, TIP, "looked_at", "confirmed", "")), "an outcome belongs only to a closed tip");
+  assert.deepEqual(await handleTip(company, ME, TIP, "looked_at", null, ""), { ok: true });
   useCorePool(fake([], "ok", new Error("note_required: say how")));
-  const need = await handleTip(company, ME, TIP, "closed", "");
-  assert.ok("error" in need && /few words/.test(need.error));
+  const need = await handleTip(company, ME, TIP, "closed", "confirmed", "");
+  assert.ok("error" in need && /what was checked/.test(need.error));
+});
+
+test("a tip cannot be closed without an outcome, and nothing reaches the database without one", async () => {
+  const log: { text: string; values: unknown[] }[] = [];
+  useCorePool(fake(log));
+  for (const outcome of [undefined, null, "", "guilty"]) {
+    const out = await handleTip(company, ME, TIP, "closed", outcome, "Checked the delivery notes and bank lines");
+    assert.ok("error" in out && /confirmed it/.test(out.error));
+  }
+  assert.ok(!log.some((entry) => entry.text.includes("core.handle_tip")));
+  assert.deepEqual(await handleTip(company, ME, TIP, "closed", "unfounded", "No record supports this claim at all"), { ok: true });
+  const call = log.find((entry) => entry.text.includes("core.handle_tip"));
+  assert.ok(call && call.values[4] === "unfounded");
 });

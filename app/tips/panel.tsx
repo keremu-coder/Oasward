@@ -1,7 +1,8 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 
-type Tip = { id: string; receivedOn: string; category: string; body: string; state: string; note: string };
+type Tip = { id: string; receivedOn: string; category: string; body: string; state: string; outcome: string | null; note: string };
+const OUTCOME: Record<string, string> = { confirmed: "Confirmed by records", not_confirmed: "Not confirmed", unfounded: "Unfounded" };
 const NAMES: Record<string, string> = { payment: "A payment", supplier: "A supplier", payroll: "Wages or workers", stock: "Stock or goods", owner_or_manager: "A manager or the owner", other: "Something else" };
 const STATE: Record<string, string> = { new: "New", looked_at: "Looked at", closed: "Closed" };
 
@@ -11,6 +12,9 @@ export default function Panel() {
   const [notice, setNotice] = useState("");
   const [link, setLink] = useState("");
   const [busy, setBusy] = useState(false);
+  const [closing, setClosing] = useState<string | null>(null);
+  const [outcome, setOutcome] = useState("not_confirmed");
+  const [note, setNote] = useState("");
 
   const load = useCallback(async () => {
     try {
@@ -53,16 +57,32 @@ export default function Panel() {
         </div>
       ) : null}
       {notice ? <p role="alert" className="note">{notice}</p> : null}
+      <p className="note"><b>A tip is a lead, never proof.</b> Anyone holding the link can say anything about anyone, including something false meant to harm a colleague. Do not act against a person because of a tip. Check the records, and close the tip with what you found. Nothing in Oasward holds, blocks or flags anyone because of a tip.</p>
       {tips.length === 0 ? <p>No tips yet.</p> : null}
       {tips.map((tip) => (
         <div className="card" key={tip.id}>
           <b>{NAMES[tip.category] ?? tip.category}</b> · {tip.receivedOn} · {STATE[tip.state] ?? tip.state}
           <p style={{ whiteSpace: "pre-wrap" }}>{tip.body}</p>
-          {tip.note ? <p style={{ fontSize: 13 }}>Handled: {tip.note}</p> : null}
+          {tip.state === "closed" ? <p style={{ fontSize: 13 }}><b>{OUTCOME[tip.outcome ?? ""] ?? "Closed"}.</b> {tip.note}</p> : null}
           {tip.state !== "closed" ? (
             <div>
               {tip.state === "new" ? <button type="button" disabled={busy} onClick={() => void call("PUT", { id: tip.id, state: "looked_at" }, () => undefined)}>Mark as looked at</button> : null}
-              <button type="button" disabled={busy} onClick={() => { const note = window.prompt("How was it dealt with? A few words."); if (note) void call("PUT", { id: tip.id, state: "closed", note }, () => undefined); }}>Close it</button>
+              <button type="button" disabled={busy} onClick={() => { setClosing(closing === tip.id ? null : tip.id); setNote(""); }}>Close it</button>
+            </div>
+          ) : null}
+          {closing === tip.id ? (
+            <div>
+              <label style={{ display: "block", margin: "8px 0" }}>What did the records show?
+                <select value={outcome} onChange={(event) => setOutcome(event.target.value)} style={{ display: "block", width: "100%" }}>
+                  <option value="confirmed">Confirmed by records</option>
+                  <option value="not_confirmed">Not confirmed</option>
+                  <option value="unfounded">Unfounded (false or made up)</option>
+                </select>
+              </label>
+              <label style={{ display: "block", margin: "8px 0" }}>What was checked? {outcome === "confirmed" ? "Name the record (at least 40 characters)." : "A few words."}
+                <input value={note} maxLength={500} onChange={(event) => setNote(event.target.value)} style={{ display: "block", width: "100%" }} />
+              </label>
+              <button type="button" className="primary" disabled={busy || note.trim().length < (outcome === "confirmed" ? 40 : 10)} onClick={() => void call("PUT", { id: tip.id, state: "closed", outcome, note }, () => setClosing(null))}>Close this tip</button>
             </div>
           ) : null}
         </div>

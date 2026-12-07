@@ -86,6 +86,9 @@ begin
   if not exists (select 1 from memberships where tenant_id = p_tenant and identity_id = p_counter and status = 'active') then
     raise exception 'counter_not_member: that person is not on this company';
   end if;
+  if not core.has_permission(p_tenant, p_counter, 'stock.count') then
+    raise exception 'counter_cannot_count: that person''s seat has no right to count stock, so the assignment would never be done';
+  end if;
   if exists (select 1 from memberships where tenant_id = p_tenant and identity_id = p_counter and status = 'active' and role = 'storekeeper') then
     raise exception 'storekeeper_not_counter: the storekeeper does not sit on the surprise-count list';
   end if;

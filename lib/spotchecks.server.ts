@@ -25,9 +25,9 @@ export type SpotCheck = {
 
 const day = (value: unknown) => (value instanceof Date ? value.toISOString().slice(0, 10) : String(value ?? "").slice(0, 10));
 const money = (minor: unknown) => {
-  const n = BigInt(String(minor ?? "0"));
-  const whole = n / 100n;
-  return `${whole.toLocaleString("en-NG")}.${String(n % 100n).padStart(2, "0")}`;
+  const digits = String(minor ?? "0").replace(/[^0-9]/g, "").padStart(3, "0");
+  const whole = digits.slice(0, -2).replace(/^0+(?=\d)/, "").replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return `${whole}.${digits.slice(-2)}`;
 };
 
 export async function draw(company: Owner, me: string, count: unknown): Promise<{ ok: true; drawn: number } | { error: string }> {

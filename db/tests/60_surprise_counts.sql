@@ -20,7 +20,7 @@ begin
 
   perform t.expect_error(format('select core.add_surprise_counter(%L,%L,%L,null)', tn, own, sto), 'storekeeper_not_counter');
   perform core.add_surprise_counter(tn, own, aud, 'c');
-  perform core.add_surprise_counter(tn, own, fin, 'c');
+  perform t.expect_error(format('select core.add_surprise_counter(%L,%L,%L,null)', tn, own, fin), 'counter_cannot_count');
   perform t.expect_error(format('select core.run_surprise_week(%L,%L,null)', tn, emp), 'permission_denied');
 
   n := core.run_surprise_week(tn, own, 'c');
@@ -29,8 +29,8 @@ begin
   perform t.eq((select count(*) from core.surprise_assignments where tenant_id = tn and state = 'OPEN')::int, 2, 'two open');
 
   select id, assigned_to into asg, who from core.surprise_assignments where tenant_id = tn and item_id = item and state = 'OPEN';
-  other := case when who = aud then fin else aud end;
-  ev := core.submit_evidence(tn, other, null, 'stock_item', item::text, 'physical_measurement', 'count', 's3://e/s1', sha256('s1'::bytea), now(), null, '', 'c');
+  -- The owner submits the count sheet: the auditor has no evidence.submit right, and which counter is assigned is random.
+  ev := core.submit_evidence(tn, own, null, 'stock_item', item::text, 'physical_measurement', 'count', 's3://e/s1', sha256('s1'::bytea), now(), null, '', 'c');
   perform core.advance_evidence(tn, ev, sysid, 'VALIDATED', 'ok', null);
   perform core.advance_evidence(tn, ev, aud, 'INDEPENDENTLY_VERIFIED', 'seen', null);
   perform core.advance_evidence(tn, ev, aud, 'ACCEPTED', null, null);

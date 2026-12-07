@@ -10,6 +10,7 @@ language plpgsql stable security definer set search_path = core, pg_temp
 as $$
 declare day_start timestamptz := date_trunc('day', now() at time zone 'Africa/Lagos') at time zone 'Africa/Lagos';
   out_today bigint; out_count int; approved bigint; approved_count int; foreign_today int; waiting jsonb; findings jsonb := null; projects_json jsonb; red jsonb;
+  fuel_red jsonb := '[]'::jsonb;
 begin
   perform core.need_context(p_tenant);
   if not core.has_permission(p_tenant, p_actor, 'morning.view') then raise exception 'permission_denied: morning.view'; end if;
@@ -44,6 +45,11 @@ begin
            round((core.project_spent(p_tenant, p.id) + core.hire_committed(p_tenant, p.id))::numeric * 100 / p.budget_minor)::int as pct
       from projects p where p.tenant_id = p_tenant and p.state = 'ACTIVE' order by 6 desc nulls last limit 8) q;
 
+  if core.has_permission(p_tenant, p_actor, 'fuel.watch') then
+    select coalesce(jsonb_agg(jsonb_build_object('domain', 'diesel', 'detail', f.detail, 'amount_minor', 0, 'who', '', 'at', now()) order by f.detail), '[]'::jsonb)
+      into fuel_red from core.fuel_flags(p_tenant, p_actor) f;
+  end if;
+
   -- One red list. Newest first. Amount is naira minor units when the row has money; otherwise zero.
   select coalesce(jsonb_agg(row_to_json(r)::jsonb order by r.at desc), '[]'::jsonb) into red from (
     select 'payment'::text as domain,
@@ -72,13 +78,8 @@ begin
       left join stock_items si on si.id = c.item_id and si.tenant_id = c.tenant_id
      where c.tenant_id = p_tenant and c.state = 'COUNTED'
     union all
-    select 'diesel',
-           f.detail,
-           0,
-           '',
-           now()
-      from core.fuel_flags(p_tenant, p_actor) f
-     where core.has_permission(p_tenant, p_actor, 'fuel.watch')
+    select e->>'domain', e->>'detail', coalesce((e->>'amount_minor')::bigint, 0), coalesce(e->>'who', ''), coalesce((e->>'at')::timestamptz, now())
+      from jsonb_array_elements(fuel_red) e
   ) r;
 
   return jsonb_build_object(

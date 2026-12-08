@@ -25,6 +25,7 @@ const steps = [
   ["/approval-limit", "21. Approval limit (owner)", "The amount at which an order or payment needs the owner or a director. A lower limit starts at once; a higher one after 24 hours. Every change is kept with its reason."],
   ["/tips", "22. Staff tips (owner and auditor)", "Give staff a private link to report theft or fraud without signing in or giving a name. The owner makes the link; the owner and the auditor read and close tips."],
   ["/spot-checks", "23. Surprise spot-checks (owner and auditor)", "Draw payments that have gone out, at random. Someone who took no part in a payment checks it against the invoice, delivery record and bank line."],
+  ["/witnesses", "24. Outside witnesses (owner)", "Name an outside person who gets a private read-only list of every time the owner steps around a control. The owner sees when they last looked, and ending the link tells the witness."],
 ] as const;
 
 export default function Procurement() {

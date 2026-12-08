@@ -152,3 +152,15 @@ jobs:
         run: bash db/restore_drill.sh
       - name: Fraud detection measurement (labelled scenarios; fails if detection falls or false alarms rise)
         run: bash db/measure/run.sh
+
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Known vulnerabilities in shipped dependencies (high and above)
+        run: npm audit --omit=dev --audit-level=high

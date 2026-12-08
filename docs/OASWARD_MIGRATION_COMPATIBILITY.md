@@ -1,6 +1,6 @@
 # Migration compatibility matrix: production (053) to repository (063)
 
-Checked 2026-12-08 against the live migration list (ends at `053_send_separation_and_links`) and the SQL in `db/core`. Nothing here has been applied. Each file runs as `oasward_core` and ends with `reset role`. "Old app" means main before PR #172; "current app" means main at or after `517115d` (current production code).
+**Status 2026-12-08: all of 054 to 063 are now applied to production** with the founder's approval, one at a time (order below, with 054 last). Function definitions were compared by md5 with a local build and matched. Originally checked against the live list ending at `053_send_separation_and_links`. Each file runs as `oasward_core` and ends with `reset role`. "Old app" means main before PR #172; "current app" means main at or after `517115d` (current production code).
 
 | # | What it does | Destructive? | Current app works before it? | Works after it? | Reviewed by | Notes / risk |
 |---|--------------|--------------|------------------------------|-----------------|-------------|--------------|

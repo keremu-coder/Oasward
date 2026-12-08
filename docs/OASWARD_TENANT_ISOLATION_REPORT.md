@@ -17,6 +17,9 @@ Each feature test creates two companies and checks that one cannot see the other
 ## Sweep test (new)
 `db/tests/65_isolation_sweep.sql` runs against the full local schema as the app login `oasward_app`, over every tenant table readable by it: with company A named, no table shows a row of company B; with no company named, no table shows any row; no readable tenant table lacks RLS; the app login holds no direct write right on any tenant table. I proved the test can fail by switching RLS off on one table in a scratch database: it reported that table and stopped. It tests the schema from the repository (001-063 locally), not the live database.
 
+## API guard (new)
+`lib/routes.authority.test.ts` (static): every route under `app/api/core` resolves the caller through `seatCore` or `liveSeat(readCookie(...))`, and no other route reads a company or tenant from the body or address (sign-in, staff consent, tip, witness and the install owner's registry are the named exceptions, each with a reason in the test). It reads source text, so it catches a careless edit, not a clever one. The existing `lib/routes.sweep.test.ts` calls every route with no sign-in and requires refusal.
+
 ## Not verified
 - Forging the tenant setting from outside the app (the server sets it; a tester with a database login would not be using the app).
 - Cross-company access through manipulated request bodies, cookies and headers on every API route.

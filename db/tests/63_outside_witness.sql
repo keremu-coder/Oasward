@@ -13,6 +13,8 @@ begin
   perform t.expect_error(format('select core.make_witness_link(%L,%L,''ab'',%L,''c'')', tn, own, h), 'label_required');
   perform t.expect_error(format('select core.make_witness_link(%L,%L,''Mr Adeyemi, accountant'',%L,''c'')', tn, own, 'abc'::bytea), 'witness_secret_invalid');
   w := core.make_witness_link(tn, own, 'Mr Adeyemi, external accountant', h, 'c');
+  perform t.ok(core.is_override_action('fuel.baseline_set'), 'a changed fuel baseline counts as stepping around a control');
+  perform t.eq(core.override_words('fuel.baseline_set'), 'Changed the fuel use baseline for a machine', 'and is said in plain words');
 
   -- Some owner-level events, and one ordinary event that must not appear.
   perform core.add_member(tn, own, 'Extra finance person', 'finance', 'fixture');

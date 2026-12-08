@@ -14,8 +14,11 @@ Not an independent test. States what exists and what was and was not verified.
 ## Verified in tests
 Each feature test creates two companies and checks that one cannot see the other's rows through the real functions (for example tests 57, 62 and 63). Tests run as superuser, so they prove function logic and explicit filters, not RLS itself.
 
+## Sweep test (new)
+`db/tests/65_isolation_sweep.sql` runs against the full local schema as the app login `oasward_app`, over every tenant table readable by it: with company A named, no table shows a row of company B; with no company named, no table shows any row; no readable tenant table lacks RLS; the app login holds no direct write right on any tenant table. I proved the test can fail by switching RLS off on one table in a scratch database: it reported that table and stopped. It tests the schema from the repository (001-063 locally), not the live database.
+
 ## Not verified
-- Direct SQL as `oasward_app` with a forged tenant setting against every table (the tester should do this).
+- Forging the tenant setting from outside the app (the server sets it; a tester with a database login would not be using the app).
 - Cross-company access through manipulated request bodies, cookies and headers on every API route.
 - Shared-install authority: `MAVREN_OWNER_CONSENT` is not set in production (R-03).
 - Detail of the legacy store, which is separate from core and sealed with its own keys.

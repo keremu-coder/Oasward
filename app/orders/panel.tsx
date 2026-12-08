@@ -74,6 +74,19 @@ export default function Panel() {
     }
   }
   const post = (body: Record<string, unknown>) => fetch("/api/core/orders", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const [gatePhoto, setGatePhoto] = useState<File | null>(null);
+  async function recordGate(delivery: string) {
+    if (!gatePhoto) { setNotice("Take a photo of the offloaded goods first."); return; }
+    const form = new FormData();
+    form.set("file", gatePhoto); form.set("type", "inspection"); form.set("subjectType", "delivery"); form.set("subjectRef", delivery);
+    await run(async () => {
+      const up = await fetch("/api/core/evidence", { method: "POST", body: form });
+      if (!up.ok) return up;
+      const filed = await up.clone().json().catch(() => ({}));
+      return post({ action: "gate", delivery, vehicle, photo: filed.id });
+    }, "Arrival recorded.");
+    setGatePhoto(null);
+  }
   const put = (body: Record<string, unknown>) => fetch("/api/core/evidence", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   function uploadCount(delivery: string, file: File | undefined) {
     if (!file) return;
@@ -155,9 +168,12 @@ export default function Panel() {
             ) : null}
 
             {d?.state === "AUTHORIZED" && can.includes("gate.record") ? (
-              <form onSubmit={(event) => { event.preventDefault(); void run(() => post({ action: "gate", delivery: d.id, vehicle }), "Arrival recorded."); }}>
+              <form onSubmit={(event) => { event.preventDefault(); void recordGate(d.id); }}>
                 <input style={field} placeholder="Vehicle number or waybill" value={vehicle} onChange={(event) => setVehicle(event.target.value)} maxLength={80} />
-                <button style={button} type="submit" disabled={sending}>{sending ? "Working..." : "Record arrival at the gate"}</button>
+                <label style={{ display: "block", margin: "8px 0" }}>Photo of the offloaded goods (JPG or PNG, under 2.5 MB)
+                  <input style={field} type="file" accept="image/jpeg,image/png" capture="environment" disabled={sending} onChange={(event) => setGatePhoto(event.target.files?.[0] ?? null)} />
+                </label>
+                <button style={button} type="submit" disabled={sending || !gatePhoto}>{sending ? "Working..." : "Record arrival at the gate"}</button>
               </form>
             ) : null}
 

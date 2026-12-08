@@ -2718,11 +2718,12 @@ export function authorChange(prev: Ledger, next: Ledger, role: Role, today: stri
     const payment = paymentById(id);
     const hard = flagsFor(payment, base).some((flag) => flag.severity === "hard");
     const reason = cleanText(sent.released[id]?.reason, MAX_REASON);
+    if (hard && reason.length < 20) return { error: "Write why this hard stop is being overridden. At least 20 characters. It stays in the record." };
     out = { ...out, released: { ...out.released, [id]: { at: today, by: role, override: hard, reason } } };
     note(
       "rel",
       actor,
-      hard ? `${actor} overrode the hard stop on ${id}. ${reason || "No reason written."}` : `${actor} released ${id}.`,
+      hard ? `${actor} overrode the hard stop on ${id}. ${reason}` : `${actor} released ${id}.`,
       hard ? "alert" : "ok",
     );
   }

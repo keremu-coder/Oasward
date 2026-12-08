@@ -578,6 +578,10 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
       return;
     }
     const hard = flagsFor(payment, ledger).some((flag) => flag.severity === "hard");
+    if (hard && note.length < 20) {
+      setNotice("Write why this hard stop is being overridden. At least 20 characters. It stays in the record.");
+      return;
+    }
     const stamp = todayStamp();
     const actor = roleById(ledger.role).label;
     update(
@@ -593,7 +597,7 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
             at: stamp,
             actor,
             text: hard
-              ? `${actor} overrode the hard stop on ${id}. ${note || "No reason written."}`
+              ? `${actor} overrode the hard stop on ${id}. ${note}`
               : `${actor} released ${id}.`,
             tone: hard ? "alert" : "ok",
           },
@@ -2462,12 +2466,12 @@ export function HoldCard({
             <textarea
               value={reason}
               onChange={(event) => onReason(event.target.value)}
-              placeholder={flags.some((flag) => flag.severity === "hard") ? "Why this override is worth the record" : "Note for the record, optional"}
+              placeholder={flags.some((flag) => flag.severity === "hard") ? "Why this override is worth the record, at least 20 characters" : "Note for the record, optional"}
               aria-label="Reason"
             />
           ) : null}
           <div className="actions">
-            <button type="button" className="primary" onClick={onRelease} disabled={Boolean(block)}>
+            <button type="button" className="primary" onClick={onRelease} disabled={Boolean(block) || (flags.some((flag) => flag.severity === "hard") && ledger.role === "chairman" && reason.trim().length < 20)}>
               {flags.some((flag) => flag.severity === "hard") && ledger.role === "chairman" && !block ? "Override and release" : "Release"}
             </button>
             <button type="button" className="warn" onClick={onRefuse}>

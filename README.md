@@ -61,7 +61,7 @@ These are not in the app. Nothing in the book can invent them.
 
 The gate signs in with a code and the six numbers, the same as every other seat. They can file counts and nothing else, and a count is always recorded under the name they signed in with. They are not shown the amount or the account. The site seat can no longer file a count.
 
-A hard stop can be overridden only by the owner. The override stays in the record. A witness note stores no name. Only the owner can read it.
+A hard stop can be overridden only by the owner, and only after the owner writes why in at least 20 characters. The override stays in the record. A witness note stores no name. Only the owner can read it.
 
 ## The channel
 

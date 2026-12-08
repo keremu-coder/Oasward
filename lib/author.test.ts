@@ -40,11 +40,15 @@ test("the override mark comes from the rules, whatever the browser says", () => 
   const plain = free.find((p) => !flagsFor(p, prev).some((f) => f.severity === "hard"));
   assert.ok(hard, "the sample needs a hard-stop bill the owner may release");
   assert.ok(plain, "the sample needs an ordinary bill the owner may release");
-  const asked = (id: string, override: boolean): Ledger => ({
+  const asked = (id: string, override: boolean, reason = ""): Ledger => ({
     ...prev,
-    released: { ...prev.released, [id]: { at: TODAY, by: "chairman", override, reason: "" } },
+    released: { ...prev.released, [id]: { at: TODAY, by: "chairman", override, reason } },
   });
-  assert.equal(ok(authorChange(prev, asked(hard.id, false), "chairman", TODAY)).released[hard.id].override, true);
+  const why = "The goods were counted again at the yard and the price was agreed.";
+  assert.equal(ok(authorChange(prev, asked(hard.id, false, why), "chairman", TODAY)).released[hard.id].override, true);
+  assert.equal(ok(authorChange(prev, asked(hard.id, false, why), "chairman", TODAY)).released[hard.id].reason, why);
+  const short = authorChange(prev, asked(hard.id, true, "Seen."), "chairman", TODAY);
+  assert.ok("error" in short && /20 characters/.test(short.error), "a hard stop with no real reason is refused");
   assert.equal(ok(authorChange(prev, asked(plain.id, true), "chairman", TODAY)).released[plain.id].override, false);
 });
 

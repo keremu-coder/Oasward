@@ -136,8 +136,10 @@ export async function gateEntry(company: Owner, me: string, delivery: unknown, v
   if (!UUID.test(String(delivery))) return { error: WORDS.delivery_not_found };
   const v = text(vehicle, 80);
   if (v.length < 3) return { error: WORDS.vehicle_required };
+  // A timestamped photo of the offloaded goods is mandatory. The app enforces it even while the database still has the older function (before migration 057),
+  // so a missing database upgrade can never turn the control off.
   const evidence = photo === undefined || photo === null || photo === "" ? null : String(photo);
-  if (evidence !== null && !UUID.test(evidence)) return { error: WORDS.gate_photo_required };
+  if (evidence === null || !UUID.test(evidence)) return { error: WORDS.gate_photo_required };
   try {
     await withTenant(company.tenant, async (db) => {
       await db.query("savepoint gate_entry");
@@ -146,6 +148,9 @@ export async function gateEntry(company: Owner, me: string, delivery: unknown, v
       } catch (error) {
         if ((error as { code?: unknown } | null)?.code !== "42883") throw error;
         await db.query("rollback to savepoint gate_entry");
+        // Older database: check the photo ourselves. It must be an inspection photo filed against this very delivery.
+        const found = await db.query("select 1 from core.evidence_objects where id = $1::uuid and tenant_id = $2::uuid and subject_type = 'delivery' and subject_ref = $3 and evidence_type = 'inspection'", [evidence, company.tenant, String(delivery)]);
+        if (found.rows.length === 0) throw new Error("gate_photo_required");
         await db.query("select core.record_gate_entry($1::uuid,$2::uuid,$3::uuid,$4,$5)", [company.tenant, me, String(delivery), v, "orders-screen"]);
       }
     });

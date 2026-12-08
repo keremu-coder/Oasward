@@ -9,11 +9,13 @@ const R = "33333333-3333-4333-8333-333333333333";
 const S = "44444444-4444-4444-8444-444444444444";
 const company = { tenant: T, owner: ME };
 
-function fake(log: string[], opts: { failWith?: string; accepted?: boolean } = {}): Pool {
+function fake(log: string[], opts: { failWith?: string; accepted?: boolean; olderDb?: boolean; noPhotoRow?: boolean } = {}): Pool {
   const client = {
     async query(text: string, values?: unknown[]) {
       log.push(text.trim().split(/[\s(]/)[1] + ":" + JSON.stringify(values ?? []));
       if (opts.failWith && /core\.(create_purchase_order|decide_purchase_order|authorize_delivery|record_gate_entry|verify_quantity|receive_goods)/.test(text)) throw new Error(opts.failWith);
+      if (opts.olderDb && text.includes("core.record_gate_entry($1::uuid,$2::uuid,$3::uuid,$4,$5::uuid,$6)")) throw Object.assign(new Error("function does not exist"), { code: "42883" });
+      if (text.includes("evidence_type = 'inspection'")) return { rows: opts.noPhotoRow ? [] : [{ "?column?": 1 }] };
       if (text.includes("not exists (select 1 from core.purchase_orders")) return { rows: [{ id: R, description: "Two generators", amount_minor: "60000000" }] };
       if (text.includes("from core.quotations q")) return { rows: [{ id: S, requisition_id: R, supplier_id: S, amount_minor: "58000000", valid_until: "2026-12-30", name: "Okoro Supplies" }] };
       if (text.includes("from core.purchase_orders p")) return { rows: [{ id: R, state: "APPROVED", amount_minor: "58000000", created_by: ME, decision_reason: null, sole_source_reason: null, description: "Two generators", supplier: "Okoro Supplies", display_name: "Chidi" }] };
@@ -36,7 +38,9 @@ test("bad input never reaches the database", async () => {
   assert.ok("error" in (await decideOrder(company, ME, R, "approve", "no")));
   assert.ok("error" in (await authorizeDelivery(company, ME, { order: R, qty: "1.5", expectedOn: "2026-12-01", carrier: "" }, "2026-11-19")));
   assert.ok("error" in (await authorizeDelivery(company, ME, { order: R, qty: "10", expectedOn: "2020-01-01", carrier: "" }, "2026-11-19")));
-  assert.ok("error" in (await gateEntry(company, ME, S, "x")));
+  assert.ok("error" in (await gateEntry(company, ME, S, "x", T)));
+  assert.ok("error" in (await gateEntry(company, ME, S, "PHC-123-AA")), "no photo, no arrival");
+  assert.ok("error" in (await gateEntry(company, ME, S, "PHC-123-AA", "not-an-id")));
   assert.ok("error" in (await verifyCount(company, ME, S, "-1")));
   assert.ok("error" in (await receive(company, ME, S, "ten", "")));
   assert.deepEqual(log, []);
@@ -47,7 +51,7 @@ test("good input goes to the matching function with the person's own identity", 
   useCorePool(fake(log));
   assert.deepEqual(await createOrder(company, ME, { requisition: R, supplier: S, quotation: S, naira: "580,000", soleReason: "only one supplier stocks it locally" }), { ok: true, id: R });
   await authorizeDelivery(company, ME, { order: R, qty: "10", expectedOn: "2026-12-01", carrier: "Haulage" }, "2026-11-19");
-  await gateEntry(company, ME, S, "PHC-123-AA");
+  await gateEntry(company, ME, S, "PHC-123-AA", T);
   await receive(company, ME, S, "9", "one carton damaged");
   const order = log.find((line) => line.startsWith("core.create_purchase_order"))!;
   assert.ok(order.includes("58000000") && order.includes(ME));
@@ -100,4 +104,15 @@ test("a partial delivery states the load and the whole order; a load cannot be b
 test("the new refusals are said in plain words", () => {
   assert.match(sayWhy(new Error("delivery_in_progress: x")), /open delivery/);
   assert.match(sayWhy(new Error("delivery_exceeds_order: only 6 units")), /outstanding/);
+});
+
+test("while the database is older than migration 057 the app still refuses an arrival without a real photo of this delivery", async () => {
+  const log: string[] = [];
+  useCorePool(fake(log, { olderDb: true, noPhotoRow: true }));
+  const out = await gateEntry(company, ME, S, "PHC-123-AA", T);
+  assert.ok("error" in out && /photo/i.test(out.error));
+  assert.ok(!log.some((line) => line.includes(":[\"" + T + "\",\"" + ME + "\",\"" + S + "\",\"PHC-123-AA\",\"orders-screen\"]")), "the older five-argument function is never reached");
+  const okLog: string[] = [];
+  useCorePool(fake(okLog, { olderDb: true }));
+  assert.deepEqual(await gateEntry(company, ME, S, "PHC-123-AA", T), { ok: true });
 });

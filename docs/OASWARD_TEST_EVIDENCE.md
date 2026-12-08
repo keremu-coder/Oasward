@@ -57,3 +57,6 @@ Local, Postgres 16: `bash db/test.sh` gave 55 ok lines and no FAIL (new `53_cumu
 
 ## 2026-12-08 outside witness
 - `bash db/test.sh` (local Postgres 16): every file ok including `63_outside_witness.sql` (062 in place). `npx tsx --test lib/witness.server.test.ts lib/tips.server.test.ts`: 12 pass. Local tsc is unreliable in this sandbox; CI is the arbiter.
+
+## 2026-12-08 production migration check (read-only queries after applying 054-063)
+`select md5(pg_get_functiondef(...))` for 29 definitions: identical to a local Postgres 16 build of `db/core/*.sql`. 91 tables in `core`, none without RLS. Supabase security advisor: no ERROR-level findings, only INFO (RLS enabled, no policy) on 14 intentionally closed tables. Not run: any screen on production.

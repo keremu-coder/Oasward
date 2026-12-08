@@ -1,0 +1,21 @@
+# Tenant isolation report (2026-12-08)
+
+Not an independent test. States what exists and what was and was not verified.
+
+## Design
+- Each company is a tenant. Tenant tables have forced row-level security with policy `tenant_id = core.current_tenant()`; the tenant is set inside each transaction by `withTenant` (`lib/core.server.ts`).
+- Signed-in routes take the company from the signed session (`seatCore`), not from the request body. Public routes (tip, witness) take it from the link secret and fail identically for every wrong guess.
+- The app logs in as `oasward_app` (no superuser, no BYPASSRLS). Pre-sign-in work uses `oasward_auth` with five callable functions.
+- Platform support staff reach a company only through a time-limited consent grant (migration 003, support tables).
+
+## Verified live (read-only, 2026-12-08)
+80 core tables; 76 with RLS, 68 forced; the 8 not forced are non-tenant staff tables; the 4 without RLS have no outside grants (063 fixes them, not applied). See the database security report.
+
+## Verified in tests
+Each feature test creates two companies and checks that one cannot see the other's rows through the real functions (for example tests 57, 62 and 63). Tests run as superuser, so they prove function logic and explicit filters, not RLS itself.
+
+## Not verified
+- Direct SQL as `oasward_app` with a forged tenant setting against every table (the tester should do this).
+- Cross-company access through manipulated request bodies, cookies and headers on every API route.
+- Shared-install authority: `MAVREN_OWNER_CONSENT` is not set in production (R-03).
+- Detail of the legacy store, which is separate from core and sealed with its own keys.

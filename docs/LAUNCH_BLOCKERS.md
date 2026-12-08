@@ -20,7 +20,7 @@ Checked against the code, the migrations and the production environment on 2026-
 ## What blocks a first pilot
 Items 1, 6, 8 and a real restore (7). Items 2 and 3 can stay if the pilot customer is told plainly that Oasward records and checks, and the bank pays.
 
-## Item 8: account number encryption (built, not yet switched on)
+## Item 8: account number encryption (built and ON in production since 2026-12-04; steps below are the history)
 What exists: migration 034, `lib/accounts.server.ts`, `db/seal_accounts.ts`, SQL test 36 and unit tests.
 - New numbers are sealed with AES-256-GCM under a key held in `OASWARD_ACCOUNT_KEY` (Vercel), separately for each company. The same number in one company always gives the same sealed value, so duplicate and shared-account checks still work. The database and its backups hold only the sealed value plus the last four digits.
 - Screens already showed only the last four digits; no screen needs the full number, so nothing decrypts it in normal use.

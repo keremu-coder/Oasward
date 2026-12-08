@@ -39,7 +39,7 @@ create policy tenant_isolation on witness_misses using (tenant_id = core.current
 
 create function core.is_override_action(p_action text) returns boolean language sql immutable set search_path = core, pg_temp as
 $$ select p_action like any (array['hold.release\_%', 'policy.%', 'recovery.%', 'member.%', 'authority.%', 'support.%', 'pay.change\_%', 'project.budget\_change\_%', 'witness.%'])
-       or p_action in ('payment.mismatch_resolved', 'bank_account.name_exception', 'tip.link_made') $$;
+       or p_action in ('payment.mismatch_resolved', 'bank_account.name_exception', 'tip.link_made', 'fuel.baseline_set') $$;
 
 create function core.override_words(p_action text) returns text language sql immutable set search_path = core, pg_temp as
 $$ select case
@@ -65,6 +65,7 @@ $$ select case
      when p_action = 'payment.mismatch_resolved' then 'Resolved a payment that did not match the bank'
      when p_action = 'bank_account.name_exception' then 'Verified a bank account whose name differs from the letter, with a written reason'
      when p_action = 'tip.link_made' then 'Made a new staff tip link'
+     when p_action = 'fuel.baseline_set' then 'Changed the fuel use baseline for a machine'
      when p_action = 'witness.link_made' then 'Added an outside witness'
      when p_action = 'witness.link_revoked' then 'Ended an outside witness link'
      else 'A control was changed' end $$;

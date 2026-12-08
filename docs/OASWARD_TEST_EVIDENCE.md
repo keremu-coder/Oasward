@@ -54,3 +54,6 @@ Local, Postgres 16: `bash db/test.sh` gave 55 ok lines and no FAIL (new `53_cumu
 ## 2026-12-07 spot-checks and the gate-photo repair
 - `bash db/test.sh` (local Postgres 16): every file ok including `62_spot_checks.sql` (061 in place) after the gate-photo repair. `npx tsx --test lib/spotchecks.server.test.ts`: 4 pass. CI database job (includes the purchase journey) green on the repair PR.
 - Not tested: the journey locally (the sandbox could not reach its throwaway database); the pages in a real browser; production.
+
+## 2026-12-08 outside witness
+- `bash db/test.sh` (local Postgres 16): every file ok including `63_outside_witness.sql` (062 in place). `npx tsx --test lib/witness.server.test.ts lib/tips.server.test.ts`: 12 pass. Local tsc is unreliable in this sandbox; CI is the arbiter.

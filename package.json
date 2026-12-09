@@ -11,7 +11,7 @@
     "test": "tsx --test \"lib/**/*.test.ts\""
   },
   "dependencies": {
-    "@simplewebauthn/browser": "^13.3.0",
+    "@simplewebauthn/browser": "^14.0.0",
     "@simplewebauthn/server": "^13.3.3",
     "next": "^15.5.4",
     "pg": "8.13.1",

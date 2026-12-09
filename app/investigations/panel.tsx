@@ -33,6 +33,9 @@ export default function Panel() {
   const [note, setNote] = useState("");
   const [outcome, setOutcome] = useState("explained");
   const [why, setWhy] = useState("");
+  const [pasted, setPasted] = useState("");
+  const [receiptText, setReceiptText] = useState("");
+  const [anchorNote, setAnchorNote] = useState("");
 
   const load = useCallback(async () => {
     try {
@@ -75,6 +78,69 @@ export default function Panel() {
     }
   }
 
+  async function sealReceipt() {
+    if (busy.current) return;
+    busy.current = true;
+    setSending(true);
+    setNotice("");
+    try {
+      const response = await fetch("/api/core/anchor", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "seal" }) });
+      const data = await response.json();
+      if (!response.ok) {
+        setNotice(data.error ?? "That did not work. Nothing was signed.");
+        return;
+      }
+      if (!data.receipt) {
+        setNotice("The receipt did not come back. Nothing was copied.");
+        return;
+      }
+      setReceiptText(JSON.stringify(data.receipt, null, 2));
+      setAnchorNote(String(data.note ?? ""));
+    } catch {
+      setNotice("The signal is slow. Nothing was signed. Try again.");
+    } finally {
+      busy.current = false;
+      setSending(false);
+    }
+  }
+
+  async function checkReceipt() {
+    if (busy.current) return;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(pasted);
+    } catch {
+      setNotice("That is not a receipt. Paste the whole receipt.");
+      return;
+    }
+    busy.current = true;
+    setSending(true);
+    setNotice("");
+    try {
+      const response = await fetch("/api/core/anchor", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "check", receipt: parsed }) });
+      const data = await response.json();
+      if (!response.ok) {
+        setNotice(data.error ?? "That receipt could not be checked.");
+        return;
+      }
+      setNotice(String(data.note ?? ""));
+    } catch {
+      setNotice("The signal is slow. The receipt was not compared. Try again.");
+    } finally {
+      busy.current = false;
+      setSending(false);
+    }
+  }
+
+  async function copyReceipt() {
+    try {
+      await navigator.clipboard.writeText(receiptText);
+      setNotice("Copied. Keep it somewhere this database cannot change.");
+    } catch {
+      setNotice("Copy failed. Select the receipt and copy it yourself.");
+    }
+  }
+
   const field = { display: "block", width: "100%", padding: "12px", margin: "6px 0 14px", fontSize: 16, borderRadius: 8, border: "1px solid currentColor", background: "transparent", color: "inherit", boxSizing: "border-box" } as const;
   const button = { display: "block", width: "100%", padding: "14px", margin: "10px 0", fontSize: 16, borderRadius: 8, border: "1px solid currentColor", background: "transparent", color: "inherit" } as const;
   const card = { border: "1px solid currentColor", borderRadius: 8, padding: 12, margin: "12px 0" } as const;
@@ -104,6 +170,24 @@ export default function Panel() {
               </div>
             );
           })}
+        </div>
+      ) : null}
+
+      {can.includes("audit.read") ? (
+        <div style={card}>
+          <h2 style={{ fontSize: 18 }}>Audit receipt</h2>
+          <p>This signs the latest audit entry with a key the database does not hold. Keep the receipt outside this system. Checking an old receipt later shows whether that entry was rewritten. It does not cover entries made after it.</p>
+          <button style={button} type="button" disabled={sending} onClick={() => void sealReceipt()}>{sending ? "Working..." : "Sign a receipt of the chain now"}</button>
+          {anchorNote ? <p>{anchorNote}</p> : null}
+          {receiptText ? (
+            <>
+              <textarea style={{ ...field, minHeight: 140, fontFamily: "ui-monospace, monospace", fontSize: 13 }} readOnly value={receiptText} />
+              <button style={button} type="button" onClick={() => void copyReceipt()}>Copy the receipt</button>
+            </>
+          ) : null}
+          <h3 style={{ fontSize: 16 }}>Check a receipt you kept</h3>
+          <textarea style={{ ...field, minHeight: 100, fontFamily: "ui-monospace, monospace", fontSize: 13 }} value={pasted} onChange={(event) => setPasted(event.target.value)} placeholder="Paste a receipt" />
+          <button style={button} type="button" disabled={sending || !pasted.trim()} onClick={() => void checkReceipt()}>{sending ? "Working..." : "Check this receipt"}</button>
         </div>
       ) : null}
 

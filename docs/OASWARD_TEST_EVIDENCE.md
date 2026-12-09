@@ -60,3 +60,6 @@ Local, Postgres 16: `bash db/test.sh` gave 55 ok lines and no FAIL (new `53_cumu
 
 ## 2026-12-08 production migration check (read-only queries after applying 054-063)
 `select md5(pg_get_functiondef(...))` for 29 definitions: identical to a local Postgres 16 build of `db/core/*.sql`. 91 tables in `core`, none without RLS. Supabase security advisor: no ERROR-level findings, only INFO (RLS enabled, no policy) on 14 intentionally closed tables. Not run: any screen on production.
+
+## 2026-12-09 audit export
+`npx tsx --test lib/auditpack.test.ts lib/routes.authority.test.ts lib/routes.sweep.test.ts`: 8 pass, 0 fail (5 new in auditpack: agreement with database on real chains, per-field tamper, gap/reorder/relink/mixed/empty, paged start, manifest). Fixture built on local Postgres 16 with synthetic data only. Not run: the route against production.

@@ -4,7 +4,7 @@ The examined findings, with evidence, live in `docs/OASWARD_CRITICAL_GAP_REGISTE
 
 Open, and not changed in A-047-RACE:
 
-- C-ACCT. Account-number sealing is off in production until the founder saves `OASWARD_ACCOUNT_KEY` offline and authorises a backfill.
+- C-ACCT. **Superseded 2026-12-08: sealing is ON in production and verified.** (Old text: Account-number sealing is off in production until the founder saves `OASWARD_ACCOUNT_KEY` offline and authorises a backfill.)
 - C-OWNER-AUTH. Production device check is still relaxed. Do not switch it until the founder has tested recovery.
 - C-LEGACY-KEY. The legacy store still uses the broad database key. No production change without approval.
 - C-LOCK. The global purchase lock is still in place. Not measured in this assignment.

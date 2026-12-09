@@ -20,7 +20,7 @@ Status words: **Tested** = a test in CI exercises it. **Built** = code exists, n
 | Audit | Chained append-only audit trail | Tested |
 | Owner | Morning view, held payments, investigations | Built |
 | Offline | Field facts queued; money and holds never queued | Tested (unit); not on real phones |
-| Data | Sealed account numbers | Built (off in production) |
+| Data | Sealed account numbers | Built and ON in production (verified 2026-12-08: 0 plain 10-digit numbers in the account columns checked) |
 | Demo | Permanent demo company, cannot move money | Tested |
 | Integrations | Accounting, payroll, ERP imports | Unavailable |
 | Scale | Subsidiaries and groups | Planned |

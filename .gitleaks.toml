@@ -1,0 +1,20 @@
+# Secret scan settings. Only the exact, reviewed false positives are listed; nothing is allowed by folder.
+# Reviewed 2026-12-08, each checked by reading the line (values not repeated here):
+#  - .github/workflows/check.yml: the throwaway session secret used only by the CI smoke test (not a production value)
+#  - lib/door.server.ts: KEY_ALPHABET, the list of letters and digits used to build recovery keys (not a key)
+#  - lib/holds.server.test.ts: a made-up test key typed into a unit test
+#  - lib/totp.test.ts: the public RFC 6238 test secret (base32 of "12345678901234567890"-style digits), a published test vector
+title = "Oasward secret scan"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Reviewed false positives (see comment at top of file)"
+regexTarget = "line"
+regexes = [
+  '''MAVREN_SESSION_SECRET: smoke-test-secret-smoke-test-secret-0123456789''',
+  '''const KEY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"''',
+  '''key: "abcdef123456"''',
+  '''const secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"''',
+]

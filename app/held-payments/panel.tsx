@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { formatMinor } from "@/lib/currency";
 
 type Held = { id: string; payment: string; amountMinor: number; currency: string; reason: string; state: string; createdAt: string; supplier: string | null; missingEvidence: string[]; releaseAfter: string | null };
 
@@ -75,7 +76,7 @@ export default function Panel() {
 
   const field = { display: "block", width: "100%", padding: "12px", margin: "6px 0 14px", fontSize: 16, borderRadius: 8, border: "1px solid currentColor", background: "transparent", color: "inherit", boxSizing: "border-box" } as const;
   const button = { display: "block", width: "100%", padding: "14px", margin: "10px 0", fontSize: 16, borderRadius: 8, border: "1px solid currentColor", background: "transparent", color: "inherit" } as const;
-  const money = (minor: number, currency: string) => `${currency} ${(minor / 100).toLocaleString("en-NG", { minimumFractionDigits: 2 })}`;
+  const money = (minor: number, currency: string) => `${currency} ${formatMinor(minor, currency)}`;
 
   return (
     <div>

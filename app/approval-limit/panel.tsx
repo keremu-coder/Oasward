@@ -1,8 +1,9 @@
 "use client";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { formatMinor } from "@/lib/currency";
 
 type Limit = { limitMinor: number; pendingMinor: number | null; pendingFrom: string | null; currency: string; history: { kind: string; oldMinor: number; newMinor: number; effectiveAt: string; reason: string; changedAt: string }[] };
-const money = (minor: number, currency: string) => `${currency} ${Math.round(minor / 100).toLocaleString("en-NG")}`;
+const money = (minor: number, currency: string) => `${currency} ${formatMinor(minor, currency)}`;
 const KIND: Record<string, string> = { lowered: "Lowered", raise_scheduled: "Raise requested", raise_cancelled: "Raise cancelled" };
 
 export default function Panel() {

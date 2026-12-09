@@ -25,7 +25,7 @@ export function parseMajor(text: string, code: string): bigint {
 export function formatMinor(minor: bigint | number | string, code: string, group = true): string {
   const digits = minorDigits(code);
   const value = typeof minor === "bigint" ? minor : BigInt(typeof minor === "number" ? Math.trunc(minor) : minor);
-  const negative = value < 0n;
+  const negative = value < BigInt(0);
   const abs = (negative ? -value : value).toString().padStart(digits + 1, "0");
   const whole = abs.slice(0, abs.length - digits);
   const frac = digits ? "." + abs.slice(abs.length - digits) : "";

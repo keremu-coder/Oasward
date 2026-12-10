@@ -19,7 +19,7 @@ No control system can promise that no money is ever lost. Oasward is an independ
 | 11 | Scale and deployment bottlenecks | Legacy store has one global lease; no load test | Me, founder (budget for hosted test) | Move 8 legacy rows to core; load test |
 | 12 | Disaster recovery | Provider backup plan and PITR **not confirmed**; **no restore drill**; RPO/RTO not stated | Founder (second Supabase project) | Restore drill into an isolated project; write RPO/RTO from the result |
 | 13 | Continuous security operations | No on-call, monitoring or disclosure channel; incident document is a runbook only | Founder (people), me (monitoring hooks) | Name an owner; add error alerts; publish a security contact |
-| 14 | Privacy and legal per country | No DPIA, registration decision, DPA or lawyer sign-off; personal-data export not built | Founder, lawyers | Lawyer review for Nigeria first; I build data export |
+| 14 | Privacy and legal per country | No DPIA, registration decision, DPA or lawyer sign-off; personal-data export built (`GET /api/core/my-data`, local-tested, API only, no screen); lawyer sign-off still missing | Founder, lawyers | Lawyer review for Nigeria first; I build data export |
 | 15 | Global product capability | Nigeria-first (NGN, Lagos time, local banks); no ERP/payroll imports, no country packs | Founder, me | Pick the first foreign market with a named customer |
 | 16 | Enterprise identity | No SSO, no SCIM; manual onboarding | Me | SAML/OIDC after the first enterprise asks |
 | 17 | Commercial validation | No customer or revenue documented | Founder | Scoped, written, supervised pilot |

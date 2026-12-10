@@ -37,10 +37,12 @@ export function AboutBody() {
       <p><strong>Outside testing.</strong> An independent security test has not been done.</p>
 
       <h2>Who runs it</h2>
-      <p>Fill these lines when the company is registered. Until then they stay blank on purpose.</p>
+      <p>The current name is {BRAND}. The registered company name has not yet been decided; registration details will be added when confirmed.</p>
       <dl className="about-company">
+        <dt>Current name</dt>
+        <dd>{BRAND}</dd>
         <dt>Legal company name</dt>
-        <dd>—</dd>
+        <dd>Not yet decided</dd>
         <dt>CAC number</dt>
         <dd>—</dd>
         <dt>Registered address</dt>

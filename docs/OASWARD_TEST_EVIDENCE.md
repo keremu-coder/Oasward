@@ -66,3 +66,5 @@ Local, Postgres 16: `bash db/test.sh` gave 55 ok lines and no FAIL (new `53_cumu
 
 ## 2026-12-09 personal-data export
 `npx tsx --test lib/mydata.server.test.ts lib/routes.authority.test.ts lib/routes.sweep.test.ts`: all pass. Against a local Postgres 16 built from `db/core/*.sql` with one synthetic company: the scan returned 63 tables; the generated query ran without error on all 63 for the owner's identity and returned 11 rows with no hash, secret, account number or storage reference in them. Not run: the route on production; a second person's data in the same company (only one synthetic company member checked).
+## 2026-12-09 monitoring
+`npx tsx --test lib/monitor.server.test.ts lib/routes.authority.test.ts lib/routes.sweep.test.ts`: all pass. Not run: a real webhook delivery, the `onRequestError` hook inside a running Next server, `/api/health` against the production database.

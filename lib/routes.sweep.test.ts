@@ -17,8 +17,8 @@ function routes(dir: string): string[] {
   });
 }
 
-// Open on purpose: they are how a person signs in, registers, or asks what the sign-in needs.
-const OPEN = new Set(["enter", "enter/claim", "enter/factor", "enter/face", "enter/away", "enter/recover", "enter/recovery", "register"]);
+// Open on purpose: they are how a person signs in, registers, or asks what the sign-in needs. "health" is the uptime check and reveals nothing about any company.
+const OPEN = new Set(["enter", "enter/claim", "enter/factor", "enter/face", "enter/away", "enter/recover", "enter/recovery", "register", "health"]);
 
 const METHODS = ["GET", "POST", "PUT", "DELETE"] as const;
 

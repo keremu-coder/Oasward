@@ -1,5 +1,7 @@
 # Re-verification of scorecard claims
 
+> Historical: a re-check done on 2026-12-02. Its scores and counts are out of date; `OASWARD_FINAL_SCORECARD.md` is the current view.
+
 2026-12-02. Every claim in `OASWARD_FINAL_SCORECARD.md` that can be checked here was checked again, not copied. "Local" means run in the build sandbox today. The sandbox lacks two packages (a passkey library, esbuild), so a few tests cannot run here; CI installs them.
 
 | Claim | How checked today | Result |

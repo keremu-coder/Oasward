@@ -1,6 +1,6 @@
 # Platform support: first administrator, invitations and cleanup
 
-Status: written 2026-12-03 for migration 046 (committed, not applied to production). Everything below describes what the database enforces and what still has to be done by a person. It does not claim that an invitation screen exists. It does not.
+Status: written 2026-12-03 for migration 046 (applied to production). Everything below describes what the database enforces and what still has to be done by a person. It does not claim that an invitation screen exists. It does not.
 
 ## What the database now enforces (tested in `db/tests/46_support_invite_controls.sql`)
 
@@ -49,7 +49,7 @@ Checked by query, not by reading alone:
 - Trigger functions that were still executable by everyone (`close_support_sessions_on_operator_status`) are now locked in 046. Row security is now also on for every staff table, so a mistaken future grant would still show nothing.
 - `core.authorize_support_access` checks operator active, session match, session unrevoked, authenticated within 10 minutes, unexpired, grant on the exact tenant and scope, and writes allowed and denied attempts to the tenant audit chain.
 
-Built (migration 048, not applied to production): the first staff read of customer data. `core.support_company_summary` takes a session, a company, a scope and a purpose. It finds the operator from the session, finds the company's open grant for that scope, and calls `authorize_support_access`. Only a `true` answer lets it read, and it returns counts and yes/no answers only (`diagnostics`: audit event count, audit chain intact, open holds; `read_summary`: active members, holds by state). A refusal returns nothing and the denial is in the company's audit trail. The route is `POST /api/support-auth/company`, limited to 10 attempts per 10 minutes per staff session, and the screen is the "Look at a company" panel. The reply to a refusal is the same whatever the reason, so it does not reveal whether a company exists or has given permission.
+Built (migration 048, applied to production): the first staff read of customer data. `core.support_company_summary` takes a session, a company, a scope and a purpose. It finds the operator from the session, finds the company's open grant for that scope, and calls `authorize_support_access`. Only a `true` answer lets it read, and it returns counts and yes/no answers only (`diagnostics`: audit event count, audit chain intact, open holds; `read_summary`: active members, holds by state). A refusal returns nothing and the denial is in the company's audit trail. The route is `POST /api/support-auth/company`, limited to 10 attempts per 10 minutes per staff session, and the screen is the "Look at a company" panel. The reply to a refusal is the same whatever the reason, so it does not reveal whether a company exists or has given permission.
 
 Known limits: staff must be given the company reference by the customer. Every attempt, including denied ones, writes to that company's audit trail, so the per-session limit is the only brake on audit noise. No read returns a record, a name or an amount.
 

@@ -15,7 +15,7 @@ No independent audit or penetration test has been done. This is the pack to give
 - `docs/OASWARD_TEST_EVIDENCE.md`, CI runs on each pull request (check, database, browser, screens, audit)
 
 ## Known open items (do not rediscover)
-Device check relaxed; owner-consent gate unset; migrations 054-063 unapplied; no malware scanner; no branch protection; legacy store key; audit chain has no external anchor; no restore drill; no real-data detection rates; bank rail not live (simulated or manual only).
+Device check relaxed until the founder tests Face ID and recovery on a phone; no malware scanner configured; no branch protection; legacy store key; audit receipts are signed only once the founder sets the signing key (no key set yet); no restore drill; no real-data detection rates; bank rail not live (simulated or manual only).
 
 ## Rules for the tester
 Use synthetic companies only. No real money. No customer data. Report to the founder.

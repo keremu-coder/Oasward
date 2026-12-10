@@ -19,6 +19,10 @@ const RULE: Record<string, string> = {
   casual_sheet_spike: "Crew sheet far larger than the usual",
   hire_paid_over_certified: "Paid for a hire beyond the days confirmed on site and certified",
   stock_short_on_delivery: "Stock arrived short on a trip",
+  duplicate_worker_name: "Probably the same person on the staff list twice",
+  count_short_repeatedly: "The same item keeps coming up a little short",
+  trip_seal_broken: "Delivery seal was broken",
+  assets_without_invoice_many: "Several assets registered with no invoice",
 };
 const OUTCOME: Record<string, string> = { confirmed: "Confirmed", explained: "Explained", no_action: "No action needed" };
 

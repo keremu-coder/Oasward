@@ -1,5 +1,7 @@
 # Execution scoreboard
 
+> Historical: work done up to 2026-12-02. For what is built now see `OASWARD_PRODUCT_CAPABILITY_MATRIX.md` and `OASWARD_LAUNCH_GATES.md`.
+
 2026-12-02. Status words: Done (built, tested, merged), Partly (some of it), Open, Blocked (needs you or a third party). "Done" never means "proven with a real customer or a real bank".
 
 ## Completed work

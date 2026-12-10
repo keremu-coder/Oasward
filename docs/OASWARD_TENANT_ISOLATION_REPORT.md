@@ -9,7 +9,7 @@ Not an independent test. States what exists and what was and was not verified.
 - Platform support staff reach a company only through a time-limited consent grant (migration 003, support tables).
 
 ## Verified live (read-only, 2026-12-08)
-80 core tables; 76 with RLS, 68 forced; the 8 not forced are non-tenant staff tables; the 4 without RLS have no outside grants (063 fixes them, not applied). See the database security report.
+91 core tables, all with RLS (migration 063 covered the last four; applied 2026-12-08). The `support_*` staff sign-in tables are not tenant-scoped and are not forced. See the database security report.
 
 ## Verified in tests
 Each feature test creates two companies and checks that one cannot see the other's rows through the real functions (for example tests 57, 62 and 63). Tests run as superuser, so they prove function logic and explicit filters, not RLS itself.

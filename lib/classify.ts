@@ -25,6 +25,9 @@ const BY_RULE: Record<string, Label> = {
   orders_without_competition: "control_deviation",
   invoices_split_under_limit: "suspicious_pattern",
   near_duplicate_invoice: "anomaly",
+  supplier_shared_identity: "potential_risk",
+  duplicate_invoice_number: "suspicious_pattern",
+  invoices_clustered_large: "suspicious_pattern",
   // insider flags
   worker_paid_to_supplier_account: "suspicious_pattern",
   paid_after_leaving: "control_deviation",
@@ -38,6 +41,10 @@ const BY_RULE: Record<string, Label> = {
   casual_account_matches: "suspicious_pattern",
   casual_sheet_spike: "anomaly",
   hire_paid_over_certified: "control_deviation",
+  duplicate_worker_name: "information_required",
+  count_short_repeatedly: "anomaly",
+  trip_seal_broken: "control_deviation",
+  assets_without_invoice_many: "information_required",
 };
 
 export const KNOWN_RULES = Object.keys(BY_RULE);

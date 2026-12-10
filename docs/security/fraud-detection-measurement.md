@@ -9,11 +9,42 @@ Run: `bash db/measure/run.sh` (needs a throwaway Postgres). It builds a database
 - The false-alarm figures depend on assumed invoice sizes. Two profiles are shown. Neither is measured from a real company.
 - Only `core.supplier_flags` is covered. The insider flags (workers, payroll, stock counts, assets: `core.insider_flags`) are **not** measured here.
 
-## Results (migrations 050 and 051 applied to a test database; neither is applied to production)
+## Current results (2026-12-10)
+
+Run `bash db/measure/run.sh`. It runs two labelled sets and fails the build if detection falls or false alarms rise. Migration 064 (wider rules) is tested locally and **not yet applied to production**; the first set below is what production runs today plus the one rule 064 adds.
+
+| Set | What it is | Result |
+|---|---|---|
+| A. Supplier invoice patterns (`fraud_eval.sql`) | 18 variants, 11 of them evasions, 9 look-alikes, 120 ordinary suppliers | 16 of 18 flagged. A 17th (an uneven two-piece split) is stopped by the cumulative approval control, not flagged. Look-alikes flagged 5 of 9. Ordinary suppliers flagged 10 of 60 (mid-size) and 6 of 60 (small), unchanged by 064 |
+| B. Insider and procurement types (`fraud_eval_wide.sql`, tuned) | 26 fraud variants across 13 types (12 evasions), 3 more the database refuses outright, 8 look-alikes, 190 ordinary records | 26 of 26 flagged and 3 of 3 refused. Look-alikes flagged 1 of 8 (two real people with one common name). Ordinary records flagged 0 of 190 |
+| C. Holdout (in the same file, `holdout:` types) | 14 variants written after the rules were fixed, never used to tune | First look: 4 of 14. After fixing the five defensible gaps (middle-name and one-letter name duplicates, leading-zero heat numbers, a worker paid into a replaced supplier account, close-together large invoices) and keeping false alarms at zero: 8 of 14. Those five are now tuned; the holdout needs rewriting before it can be used as a holdout again |
+
+How to read this:
+- **Set B at 100 percent is not a detection rate.** It was written by the person who wrote the rules, then the rules were widened until it passed. It shows the rules do what they were written to do.
+- **Set C is the honest unseen number, and it is 4 of 14 on first look.** About a third caught, with a small sample. No percentage on real fraud may be quoted from any of this.
+- Types where the database prevents the fraud (two workers or casual workers on one account) are counted as "refused", not "detected".
+
+### Known misses (set C), and why they stay open
+- A stock item 3.5 percent short at four counts: the rule needs 4 percent. At 3 percent the normal wastage in the look-alike and background sets would be flagged.
+- A crew sheet 1.4 times the usual: the rule starts at 1.5 times.
+- A large payment 21 days after an account was verified: the payment rule uses 14 days; the account is flagged as newly verified for 30 days.
+- A payment to a declared relative 100 days ago: the rule counts 90 days (the declaration itself is flagged as a risk).
+- Three large invoices 6 percent apart: the rule needs 3 percent; at 8 percent it flagged 6 more of 60 ordinary suppliers.
+- Invoices that are all round hundred-thousands: no rule; real contractors often quote round numbers, so it would flood owners.
+Each is a choice between catching more and asking owners more questions. None can be settled without real data.
+
+### What 064 adds
+Duplicate staff by name (words in any order, a middle name, one letter off), casual workers on a leaver's account, crew sheets 1.5 to 2 times the usual, several payments to a new account that together pass the bar, a declared relative paid in a foreign currency, an item repeatedly 4 percent short, a broken delivery seal, several assets with no invoice, heat numbers written differently, two suppliers with one registration or tax number, an invoice number re-typed, three large invoices within 3 percent of each other, and a worker paid into a supplier's replaced account. Every new rule is a question to a person, never a verdict. Test: `db/tests/66_detection_coverage.sql`.
+
+### Limits
+- Not measured on real data. Not independently reviewed. Names are compared in plain SQL, so a staff list of several thousand will be slow (only names sharing a word are compared).
+- No collusion analysis between several people. Splitting a purchase across suppliers with different accounts and no declared link is not seen.
+
+## Results (migrations 050, 051 and 052 are applied to production)
 
 The set grew from 15 to 18 fraud variants: three "harder" evasions were added so the score does not flatter the rules. Raw output: `docs/evidence/fraud-eval-2026-12-05.txt` (earlier run, rules as in production today: `docs/evidence/fraud-eval-2026-12-04.txt`).
 
-| Measure | Production rules today | After 050 and 051 |
+| Measure | Rules before 050 and 051 | Rules now (050 and 051 applied) |
 |---|---|---|
 | The 15 original fraud variants detected | 7 of 15 | **15 of 15** (7 of 7 ordinary, 8 of 8 evasion) |
 | The 3 harder evasions detected | 0 of 3 | 0 of 3 (stated below) |
@@ -53,7 +84,7 @@ This closes, as a control, the three evasions that detection cannot (two uneven 
 - **Invoices at 780k** (below the 80 percent band): lowering the band again moves toward ordinary sizes and floods people with questions. These do not avoid any approval, so they are not a control gap.
 - **Amounts 2 percent apart:** ordinary invoices differ by that much constantly; the order cap and the match stop the duplicate being paid.
 - **Foreign-currency invoices with no confirmed rate:** cannot be valued; a payment in that currency is refused until a rate is confirmed.
-- **Insider flags** (workers, payroll, stock, assets) are not measured by this harness yet.
+- **Insider flags** are measured separately in `fraud_eval_wide.sql` (see Current results).
 
 No rule set will "detect all". Each missed shape above is a decision about how many ordinary suppliers a person will be asked about.
 
@@ -65,5 +96,5 @@ Monthly rent and fixed subscriptions (repeated amount), sister companies sharing
 
 1. Real closed cases: `core.detection_quality` already records how each rule's cases ended (confirmed, explained, no action). A real per-rule precision needs those outcomes over time, from real companies, with the owner's consent.
 2. Real invoice-size and timing distributions per customer type, to replace the two assumed profiles.
-3. Insider flags added to this harness.
+3. (done) Insider flags added in `fraud_eval_wide.sql`.
 4. Exchange-rate-aware just-under and split rules (needs `fx_rates`), and a way to mark genuinely recurring invoices so rent does not raise a flag every month.

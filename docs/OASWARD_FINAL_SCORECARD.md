@@ -1,68 +1,63 @@
-# Final scorecard
+# Scorecard (current state, 2026-12-10)
 
-2026-12-02 (re-verified; see `OASWARD_SCORECARD_REVERIFICATION.md`). Scores are 0 to 10 and are capped by what tests actually ran. A document is not evidence of a working control. Where no test exists, the score says so and stays low. Nobody should read a 5 here as "half secure": it means "built, partly tested, not independently checked".
+This page describes the product as it is now. Scores are 0 to 10 and are capped by evidence that exists: a control with a passing test that runs against the real database is worth more than a document, and nothing counts as proven against a real customer, a real bank or an outside tester until one has happened. A 5 means "built and tested here, not independently checked". Earlier versions of this page are in git history; they are not the current view.
 
-## Test base used for every row
-- Database: 43 test runs on a fresh Postgres on every change; all pass (local 2026-12-02; CI green on #132).
-- Unit: 366 run locally, 364 pass; the 2 failures are sandbox-only (stubbed passkey package, missing esbuild). CI green.
-- Signed-in purchase journey: 10 tests through real routes, cookies and Postgres in CI (server-level).
-- Route sweep (no sign-in), labelled detection scenarios (10 cases, written by the builder), browser smoke test on 5 public pages.
-- Not run anywhere: signed-in browser click-through (screens), Face ID in a journey, accessibility, load, penetration test, production restore, real-phone offline, real bank, any real customer.
+## Evidence base
+- Database: 68 test files run against a fresh Postgres 16 on every change (`bash db/test.sh`), covering tenant isolation, separation of duties, the audit chain, payments, evidence scanning, detection rules and more. All pass locally as of this date.
+- Fraud measurement: `bash db/measure/run.sh` runs two labelled sets and fails if detection falls or false alarms rise (see `docs/security/fraud-detection-measurement.md`).
+- Application: unit tests, a route sweep with no sign-in, a route-authority check, and signed-in journey tests in CI.
+- Production: migrations 001 to 063 applied and checked read-only (91 core tables, all with row-level security). Migration 064 (wider detection) is written and tested locally and is **not applied** pending the founder's approval.
+- Not done anywhere: an independent penetration test, a production restore, a real bank, a real customer, a signed-in browser click-through on a phone, load beyond the database payment path.
+- CI note: GitHub Actions is currently blocked by an account billing limit, so recent changes were verified locally and not by CI.
 
 ## Scores
-| # | Standard | Score | Evidence | Not tested | Next action |
-|---|---|---|---|---|---|
-| 1 | Security | 5 | Forced row-level security, route sweep, enforced nonce CSP, red-team review, pay-file formula fix | Pentest, edge rate limit, dependency scan, device check strict | Penetration test; confirm rate limit and Dependabot |
-| 2 | Fraud prevention | 6 | Database refuses one person doing two payment steps, now also shown end to end through signed-in routes; holds with owner six-number release; bank-reference guards | Real-world misuse; owner as fraudster | Pilot with one company |
-| 3 | Fraud detection | 4 | 6 of 6 labelled fraud patterns seen | Only 6 cases, written by the builder; no real data | Run on a real company's history in a pilot |
-| 4 | False-positive control | 4 | 2 of 4 look-alikes flagged; owner can explain, flag stays visible | Real false-positive rate unknown | Measure in pilot; tune rules |
-| 5 | False-negative reduction | 4 | Two missed patterns found and closed | Unknown unknowns | Add scenarios from real cases |
-| 6 | Financial control | 6 | Six separate money steps, amounts in minor units; approval limit now a company policy | Concurrency stress beyond DB tests; no customer has set a limit | Pilot |
-| 7 | Independent verification | 3 | Evidence states exist; manual rail marked "Not verified by a bank" | No bank-authenticated confirmation | Bank agreement |
-| 8 | Evidence integrity | 5 | SHA-256, custody history, type and byte checks, nosniff; quarantine until a recorded scan says clean (tested with a stand-in service, infected and outage paths in the journey). Not raised: no real engine has run, and the review step was broken in production until #132 | Real engine; content truth | Choose and run an engine; EICAR test |
-| 9 | Accountability | 6 | Append-only hash-chained audit; chain check | Production audit review | Auditor walkthrough in pilot |
-| 10 | Owner authority | 5 | Owner-only actions, authority model, step-up | Sole-owner fraud; recovery on a phone | Recovery test on phone |
-| 11 | Accuracy and reliability | 3 | Tests pass | No accuracy measured on real data | Pilot measurement |
-| 12 | Explainability | 5 | Flags carry reasons and details; explanations recorded | User comprehension untested | Show to 3 real owners |
-| 13 | Usability | 4 | Screens fixed from real screenshots; phone first | No usability test; no accessibility test | Watch 3 owners use it |
-| 14 | CEO experience | 4 | Morning, decide, offer screens exist; the owner's morning view is checked in the journey (server data) | The screens were not clicked; a screen-level fault survived until the journey | Browser click-through |
-| 15 | Operational practicality | 3 | Pilot guide and pilot kit, manual rail | No real operation yet | Supervised pilot |
-| 16 | Customer value | 2 | Documents only | No customer validation | Pilot with one company |
-| 17 | Enterprise readiness | 2 | Brief, security docs | Pentest, load, accessibility, SSO | See standards 1, 18 |
-| 18 | Scalability | 2 | Indexed Postgres | No load test | Load test |
-| 19 | Maintainability | 6 | CI with three jobs; wide test base | Dependency health | Keep gates; Dependabot |
-| 20 | Resilience | 3 | Offline service worker with test; restore method proven locally | Real-phone offline; production restore | Restore drill |
-| 21 | Privacy | 4 | Isolation, deletion route, data protection doc | Account numbers still plain; no legal review | Say "key saved"; privacy lawyer |
-| 22 | Commercial viability | 2 | Brief and pricing guide | No customer, no revenue | Sell one pilot |
-| 23 | Deployment readiness | 4 | Live on Vercel and Supabase, migrations applied | Backups restored; monitoring alerts | Restore drill; alerting |
-| 24 | Integration reliability | 3 | Bank adapter; callback route with signature, replay window, idempotency (tests with fakes). Not raised: no provider, field names assumed | No live bank or sandbox | Bank agreement and sandbox test |
-| 25 | Business continuity | 3 | Backup and incident docs | Never exercised | Incident and restore drill |
-| 26 | Customer onboarding | 3 | Onboarding and offboarding docs | Never used with a customer | Use in pilot |
-| 27 | Trust | 3 | Honest limits document; labelled simulated demo | No third-party assurance | Pentest report; pilot reference |
-| 28 | Adaptability | 4 | Bank rail behind one interface; rules are data | Other banks, other countries | Second bank adapter when known |
-| 29 | International readiness | 2 | Currency codes on money | Local law, language, banks outside Nigeria | Not before Nigerian pilot |
-| 30 | Long-term defensibility | 2 | Audit and detection design | No data advantage yet, no customers | Collect labelled outcomes from pilots |
+| # | Standard | Score | Evidence | Not yet shown |
+|---|---|---|---|---|
+| 1 | Security | 6 | Forced row-level security on every tenant table, functions with fixed search path, route sweep, nonce CSP, dependency audit and secret scan in CI, private-key-free audit receipts | Penetration test; edge rate limit proof |
+| 2 | Fraud prevention | 7 | The database refuses one person doing two money steps, two live workers or casual workers on one account, name mismatch on a bank letter, a send by the requester or approver, and cumulative splits; anonymous tips, surprise checks and an outside witness exist | Misuse by a real owner; a pilot |
+| 3 | Fraud detection | 5 | Original set 16 of 18 (a 17th is stopped by the approval control); wider set 26 of 26 plus 3 of 3 refused by the database, but that set was written knowing the rules; a holdout written afterwards scored 4 of 14 on first look and 8 of 14 after fixing the defensible gaps | No real data; the holdout is small; recall on unseen shapes is about half at best |
+| 4 | False-alarm control | 5 | Look-alikes flagged 5 of 9 (original) and 1 of 8 (wider); ordinary background flagged 10 of 60 mid-size and 6 of 60 small (original rules, unchanged by 064) and 0 of 190 (wider) | Real false-alarm rate unknown; assumed invoice sizes |
+| 5 | Missed-fraud reduction | 5 | Misses are found by adding unseen variants; 18 evasion variants closed so far | Unknown unknowns |
+| 6 | Financial control | 7 | Six separate money steps, minor-unit amounts, company approval limit, cumulative approval, race tests | Real bank; real money |
+| 7 | Independent verification | 3 | Evidence states; the manual rail says "Not verified by a bank" | No bank-authenticated confirmation |
+| 8 | Evidence integrity | 6 | Hashes, custody history, quarantine until a scan is recorded, gate photo required, audit chain with an offline checker | No real scan engine configured |
+| 9 | Accountability | 7 | Append-only hash-chained audit, offline-verifiable export, signed receipts code, outside witness of owner overrides | Signing key not set; no off-database copy yet |
+| 10 | Owner authority | 6 | Owner-only actions, step-up, recovery keys, owner-consent gate, witness | Face ID and recovery not yet tested on a phone; strict device check off |
+| 11 | Accuracy and reliability | 3 | Tests pass | No accuracy measured on real data |
+| 12 | Explainability | 5 | Flags carry reasons, labels and explanations | Not shown to real owners |
+| 13 | Usability | 4 | Phone-first screens fixed from screenshots | No usability or accessibility test |
+| 14 | CEO experience | 4 | Morning, decide and offer screens | Not click-tested on a device |
+| 15 | Operational practicality | 3 | Pilot guide, kit and manual rail | No real operation yet |
+| 16 | Customer value | 2 | Documents | No customer validation |
+| 17 | Enterprise readiness | 3 | Brief, security docs, data export for a person and for a company | No pen test, SSO, accessibility or load test |
+| 18 | Scalability | 3 | Database payment path about 240 to 260 payments a second on a small test machine | No hosted load test |
+| 19 | Maintainability | 6 | Wide test base, audit and secret-scan jobs, dependabot | CI currently blocked by billing |
+| 20 | Resilience | 3 | Offline service worker; restore method proven locally | Real-phone offline; production restore |
+| 21 | Privacy | 5 | Row-level isolation, sealed account numbers, personal-data export, company export | No lawyer review; no DPIA |
+| 22 | Commercial viability | 2 | Brief and pricing guide | No customer, no revenue |
+| 23 | Deployment readiness | 5 | Live on Vercel and Supabase, migrations applied and checked, error-alert hook and health check built | No webhook, uptime monitor or on-call person yet |
+| 24 | Integration reliability | 3 | Callback route with signature, replay window and idempotency (tested with fakes) | No provider, no sandbox |
+| 25 | Business continuity | 3 | Backup and incident documents | Never exercised |
+| 26 | Customer onboarding | 3 | Onboarding and offboarding documents | Never used with a customer |
+| 27 | Trust | 3 | Honest limits stated; simulated demo labelled | No third-party assurance |
+| 28 | Adaptability | 4 | Bank rail behind one interface; rules are data | Other banks, other countries |
+| 29 | International readiness | 3 | Currency units per ISO 4217 in code | Local law, language, banks outside Nigeria |
+| 30 | Long-term defensibility | 2 | Audit and detection design | No customers, no data advantage yet |
 
-Average: 3.8 of 10.
+Average: 4.3 of 10. This is an honest current figure, not a target. Items 11, 15, 16, 22, 26 and 30 cannot rise without a real pilot.
 
 ## Readiness by stage
 | Stage | Verdict |
 |---|---|
 | Concept quality | Strong |
-| Implementation quality | Good for the core; gaps listed above |
-| Verified test quality | Partial: database and unit strong, browser and external checks missing |
-| Production readiness | Not ready for unsupervised real money |
-| Supervised pilot | Ready, once the founder P0 items are done and checked |
-| Real customer data | Not before account numbers are sealed and recovery is tested |
+| Implementation quality | Good for the core |
+| Verified test quality | Strong in the database and unit tests; browser, external and real-world checks missing |
+| Supervised pilot | Ready once the founder items in `OASWARD_CRITICAL_FINDINGS.md` that touch a pilot are done |
+| Unsupervised real money | Not ready |
+| Real customer data | Account numbers are sealed; recovery on a phone still to be tested |
 | Commercial deployment | Not ready: no bank agreement, no customer validation |
 | Enterprise deployment | Not ready |
-| International expansion | Not ready; do not start |
+| International expansion | Not started |
 
-## Recommendation
-- **Strong:** separation of duties enforced by the database, tenant isolation, audit chain, honest labelling of what is simulated.
-- **Weak:** nothing independent confirms a payment; detection is measured on 10 cases; no real user has run it.
-- **Next action:** you finish the P0 list, then run one supervised pilot.
-- **Stop building:** new screens and new documents. There are enough.
-- **Prioritise:** the pilot, the bank conversation, the penetration test.
-- **Greatest value:** labelled outcomes from real cases, which no competitor can copy quickly.
-- **Greatest risk:** a real company trusting "protected" when the bank step is not independently confirmed.
+## What would raise the scores
+A pilot with real closed cases, an independent penetration test, a production restore, a bank sandbox, the signing key and an off-database copy of the audit receipts, and a lawyer's review.

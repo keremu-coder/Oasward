@@ -1,5 +1,7 @@
 # Detection quality: what is measured, what is not
 
+> Current numbers and the wider measurement are in `docs/security/fraud-detection-measurement.md`. The table below is the first, small test set and is kept for how it was built.
+
 Status: first measurement layer. Verified by `db/tests/38_detection_quality.sql` (runs in CI with the other database tests).
 
 ## Principle

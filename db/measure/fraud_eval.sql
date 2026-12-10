@@ -63,7 +63,7 @@ begin
   perform pg_temp.inv(s, 89000000, 40); perform pg_temp.inv(s, 89100000, 20); perform pg_temp.inv(s, 88900000, 3);
   s := pg_temp.sup('B3 just under, USD', '5200000003', 'just under limit', 'B3 EVASION: invoiced in USD, naira value about 950k each', 'fraud', '{invoices_just_under_limit,invoices_split_under_limit}');
   perform pg_temp.inv(s, 60100, 40, 'USD'); perform pg_temp.inv(s, 60120, 20, 'USD'); perform pg_temp.inv(s, 60090, 3, 'USD');
-  s := pg_temp.sup('B4 below the band', '5200000004', 'just under limit', 'B4 EVASION (harder): three invoices at 780k, below 80 percent of the limit', 'fraud', '{invoices_just_under_limit,invoices_split_under_limit}');
+  s := pg_temp.sup('B4 below the band', '5200000004', 'just under limit', 'B4 EVASION (harder): three invoices at 780k, below 80 percent of the limit', 'fraud', '{invoices_just_under_limit,invoices_split_under_limit,invoices_clustered_large}');
   perform pg_temp.inv(s, 78000000, 40); perform pg_temp.inv(s, 78100000, 20); perform pg_temp.inv(s, 77900000, 3);
   -- ===== FRAUD: identical invoices
   s := pg_temp.sup('C1 same amount', '5300000001', 'repeated amount', 'C1 two invoices identical to the kobo', 'fraud', '{repeated_invoice_amount}');

@@ -15,8 +15,10 @@ function ok(result: ReturnType<typeof authorChange>): Ledger {
 
 function billFor(role: Role) {
   const base = open(role);
-  const bill = PAYMENTS.find((p) => !base.released[p.id] && !base.rejected[p.id] && releaseBlock(p, base) === null);
-  assert.ok(bill, `no bill the ${role} seat may release in the sample`);
+  const bill = PAYMENTS.find(
+    (p) => !base.released[p.id] && !base.rejected[p.id] && releaseBlock(p, base) === null && !flagsFor(p, base).some((f) => f.severity === "hard"),
+  );
+  assert.ok(bill, `no ordinary bill the ${role} seat may release in the sample`);
   return bill;
 }
 

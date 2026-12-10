@@ -12,7 +12,7 @@ import {
   verifyRegistrationResponse,
 } from "@simplewebauthn/server";
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simplewebauthn/server";
-import { authorChange, bindCompany, companyLedger, initialLedger, nowStamp, todayStamp, useLiveNames, type Ledger, type Payment, type Role, type Vendor } from "./ledger";
+import { authorChange, bindCompany, companyLedger, ledgerForCompany, nowStamp, PRACTICE_NAME, todayStamp, useLiveNames, type Ledger, type Payment, type Role, type Vendor } from "./ledger";
 import { sealTrail, trailBroken } from "./chain";
 import { codeOk, codeProblem, hashSecretCode, isHashed } from "./codehash";
 import { exclusive } from "./exclusive";
@@ -528,7 +528,7 @@ export type CompanyBook = {
 };
 
 export function emptyCompany(): CompanyBook {
-  return { name: "Bonny Reach Energy", seats: {}, vendors: [], payments: [], live: false };
+  return { name: PRACTICE_NAME, seats: {}, vendors: [], payments: [], live: false };
 }
 
 function asCompany(value: unknown): CompanyBook {
@@ -603,9 +603,8 @@ async function quietHome(): Promise<{ company: CompanyBook; ledger: Ledger }> {
     else company = asCompany(JSON.parse(await openRecord(raw, COMPANY)));
   }
   const parsed = await readSealed<Ledger | null>(FILE, null);
-  if (!parsed || !parsed.released || !parsed.kin) return { company, ledger: initialLedger() };
-  if (trailBroken(parsed.audit ?? [])) throw new Error("The record was changed outside the book. Nothing was replaced.");
-  return { company, ledger: parsed };
+  if (parsed && trailBroken(parsed.audit ?? [])) throw new Error("The record was changed outside the book. Nothing was replaced.");
+  return { company, ledger: ledgerForCompany(company, parsed) };
 }
 
 export function licensedInstall(): boolean {
@@ -678,7 +677,7 @@ async function savePacked(id: string, patch: Partial<Packed>): Promise<void> {
 export async function addCompany(name: string): Promise<{ ok: true } | { error: string }> {
   const cleanName = name.trim().slice(0, 80);
   if (cleanName.length < 2) return { error: "Write the company's name." };
-  if (cleanName === "Bonny Reach Energy") return { error: "That name belongs to the demonstration company. Write the real company." };
+  if (cleanName === PRACTICE_NAME) return { error: "That name belongs to the demonstration company. Write the real company." };
   const id = `co-${randomBytes(4).toString("hex")}`;
   const file = bookPath(id);
   if (!file) return { error: "That company was not added." };
@@ -1654,10 +1653,7 @@ export async function readLedger(forced?: string): Promise<Ledger> {
   const group = await readGroup();
   const open = forced && companyIdOk(forced) ? forced : group.open;
   if (open !== "home") return (await readPacked(open)).ledger;
-  const parsed = await readSealed<Ledger | null>(FILE, null);
-  if (!parsed || typeof parsed !== "object" || !parsed.released || !parsed.kin) return initialLedger();
-  if (trailBroken(parsed.audit ?? [])) throw new Error("The record was changed outside the book. Nothing was replaced.");
-  return parsed;
+  return (await quietHome()).ledger;
 }
 
 export async function writeLedger(ledger: Ledger, forced?: string): Promise<void> {
@@ -2024,7 +2020,7 @@ export function makeInvite(
     const ceoName = cleanPersonName(input.ceoName);
     const contact = normalContact(input.contact);
     if (company.length < 2) return { error: "Write the company's name." };
-    if (company === "Bonny Reach Energy") return { error: "That name belongs to the demonstration company. Write the real company." };
+    if (company === PRACTICE_NAME) return { error: "That name belongs to the demonstration company. Write the real company." };
     if (ceoName.length < 2) return { error: "Write the chief executive's name." };
     if (!contact) return { error: "Write the chief executive's own email or phone number." };
     const book = await readRegistry();

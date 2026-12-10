@@ -1079,6 +1079,19 @@ const SEED_REPORTS: Report[] = [
   },
 ];
 
+export const PRACTICE_NAME = "Bonny Reach Energy";
+
+/** A named or live company is never filled with the practice book. An empty install still opens the practice book. */
+export function ledgerForCompany(company: { name?: string; live?: boolean }, parsed: Partial<Ledger> | null | undefined): Ledger {
+  const name = typeof company.name === "string" ? company.name.trim() : "";
+  const real = company.live === true || (name !== "" && name !== PRACTICE_NAME);
+  if (!parsed || typeof parsed !== "object" || !parsed.released || !parsed.kin) {
+    if (real) throw new Error("The record did not open. Nothing was replaced.");
+    return initialLedger();
+  }
+  return parsed as Ledger;
+}
+
 export function initialLedger(): Ledger {
   return {
     role: "chairman",
@@ -2878,29 +2891,32 @@ function keepAnswers(value: object): Record<string, BankAnswer> | undefined {
 
 export function loadLedger(raw: string | null): Ledger {
   if (!raw) return initialLedger();
+  let parsed: Partial<Ledger>;
   try {
-    const parsed = JSON.parse(raw) as Partial<Ledger>;
-    const base = initialLedger();
-    const role = ROLES_SET.has(parsed.role as Role) ? (parsed.role as Role) : base.role;
-    const line = LINES.includes(parsed.line as (typeof LINES)[number]) ? (parsed.line as number) : base.line;
-    const banks = Array.isArray(parsed.bankLines) ? cleanBankLines(parsed.bankLines) : null;
-    const orders = Array.isArray(parsed.orders) ? cleanOrders(parsed.orders) : null;
-    const bankKept = banks && "ok" in banks && banks.ok.length > 0 ? { bankLines: banks.ok } : {};
-    const orderKept = orders && "ok" in orders && orders.ok.length > 0 ? { orders: orders.ok } : {};
-    return {
-      role,
-      line,
-      released: isRecord(parsed.released) ? parsed.released : {},
-      rejected: isRecord(parsed.rejected) ? parsed.rejected : {},
-      proofs: isRecord(parsed.proofs) ? parsed.proofs : base.proofs,
-      reports: Array.isArray(parsed.reports) ? parsed.reports : base.reports,
-      audit: Array.isArray(parsed.audit) ? parsed.audit : base.audit,
-      kin: kinRecord(parsed.kin),
-      industry: INDUSTRIES.some((item) => item.id === parsed.industry) ? (parsed.industry as string) : "oil",
-      rollout: typeof parsed.rollout === "number" && parsed.rollout >= 0 && parsed.rollout < ROLLOUT.length ? parsed.rollout : 0,
-      frozen: parsed.frozen === true,
-      watch: parsed.watch === true,
-      exitsSet: parsed.exitsSet === true,
+    parsed = JSON.parse(raw) as Partial<Ledger>;
+  } catch {
+    throw new Error("The record did not open. Nothing was replaced.");
+  }
+  const role = ROLES_SET.has(parsed.role as Role) ? (parsed.role as Role) : "chairman";
+  const line = LINES.includes(parsed.line as (typeof LINES)[number]) ? (parsed.line as number) : LINES[1];
+  const banks = Array.isArray(parsed.bankLines) ? cleanBankLines(parsed.bankLines) : null;
+  const orders = Array.isArray(parsed.orders) ? cleanOrders(parsed.orders) : null;
+  const bankKept = banks && "ok" in banks && banks.ok.length > 0 ? { bankLines: banks.ok } : {};
+  const orderKept = orders && "ok" in orders && orders.ok.length > 0 ? { orders: orders.ok } : {};
+  return {
+    role,
+    line,
+    released: isRecord(parsed.released) ? parsed.released : {},
+    rejected: isRecord(parsed.rejected) ? parsed.rejected : {},
+    proofs: isRecord(parsed.proofs) ? parsed.proofs : {},
+    reports: Array.isArray(parsed.reports) ? parsed.reports : [],
+    audit: Array.isArray(parsed.audit) ? parsed.audit : [],
+    kin: kinRecord(parsed.kin),
+    industry: INDUSTRIES.some((item) => item.id === parsed.industry) ? (parsed.industry as string) : "oil",
+    rollout: typeof parsed.rollout === "number" && parsed.rollout >= 0 && parsed.rollout < ROLLOUT.length ? parsed.rollout : 0,
+    frozen: parsed.frozen === true,
+    watch: parsed.watch === true,
+    exitsSet: parsed.exitsSet === true,
       ...(typeof parsed.seenOn === "string" && /^\d{4}-\d{2}-\d{2}$/.test(parsed.seenOn) ? { seenOn: parsed.seenOn } : {}),
       ...(Array.isArray(parsed.exits) ? { exits: parsed.exits.map((item) => keepExit(item)).filter((item): item is Exit => item !== null).slice(0, 40) } : {}),
       ...(Array.isArray(parsed.passes) ? { passes: parsed.passes.map((item) => keepPass(item)).filter((item): item is Pass => item !== null).slice(0, 200) } : {}),
@@ -2916,10 +2932,7 @@ export function loadLedger(raw: string | null): Ledger {
       ...(isRecord(parsed.registry) ? { registry: parsed.registry } : {}),
       ...bankKept,
       ...orderKept,
-    };
-  } catch {
-    return initialLedger();
-  }
+  };
 }
 
 function isRecord(value: unknown): value is Record<string, never> {

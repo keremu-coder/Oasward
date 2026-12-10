@@ -5,13 +5,13 @@ Source: read-only SQL against Supabase project `gizgynlwfbtmjtxppzwl`. Not an in
 ## Facts measured
 | Check | Result |
 |-------|--------|
-| Tables in schema `core` | 80 |
-| Row-level security on | 76 (the 4 without it are in R-13; migration 063 turns it on, not applied) |
+| Tables in schema `core` | 91 (verified live after applying 063) |
+| Row-level security on | 91 of 91 (migration 063 turned it on for the last four; applied 2026-12-08) |
 | RLS forced | 68. The 8 non-forced tables with RLS are all platform-staff sign-in tables (`support_*`), which are not tenant-scoped |
 | SECURITY DEFINER functions in `core` | 180, **0** without a fixed `search_path` |
 | App login roles | `oasward_app`, `oasward_auth`, `oasward_support_auth` can log in; none is superuser; none has BYPASSRLS. `oasward_core` (owner) cannot log in |
 | Service role (`MAVREN_DB_KEY`) | no usage on schema `core`, no grants on core tables. Reaches only the legacy store and default schemas |
-| anon / authenticated on the 4 RLS-off tables | no grants |
+| anon / authenticated on the four tables 063 covered | no grants |
 
 ## Second pass (read-only, 2026-12-08)
 | Check | Result |

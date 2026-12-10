@@ -1,0 +1,1 @@
+wide_fraud=26,detected=26,prevented=3,prevented_refused=3,evasion=12,evasion_stopped=12,legit=8,legit_flagged=1,background=190,background_flagged=0,holdout=14,holdout_detected=8

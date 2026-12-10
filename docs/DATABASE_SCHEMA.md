@@ -1,6 +1,6 @@
 # Database schema (`core`)
 
-Source: `db/core/001_foundation.sql`. Status: built and proven on a local Postgres 16.15 (see TESTING_AND_ACCEPTANCE.md). Not applied to production. Not yet used by the app.
+Source: `db/core/001_foundation.sql`. Status: built and proven on a local Postgres 16.15 (see TESTING_AND_ACCEPTANCE.md). Migrations 001 to 063 are applied to production and used by the app.
 
 Principles enforced in the database: UUID keys; every row has a tenant; money is `bigint` minor units with a currency code; timestamps are `timestamptz`; row-level security on every tenant table (forced, deny by default); all writes through functions; append-only tables are protected by triggers.
 

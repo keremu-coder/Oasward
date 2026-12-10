@@ -18,6 +18,9 @@ const TITLES: Record<string, string> = {
   orders_without_competition: "Orders without three quotations",
   invoices_split_under_limit: "Several invoices that together pass the approval limit",
   near_duplicate_invoice: "Two invoices almost the same amount",
+  supplier_shared_identity: "Same registration or tax number as another supplier",
+  duplicate_invoice_number: "Same invoice number sent again",
+  invoices_clustered_large: "Several large invoices of almost the same amount",
 };
 
 export const sayWhy = (error: unknown) =>

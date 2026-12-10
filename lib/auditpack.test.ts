@@ -27,13 +27,13 @@ test("removing, reordering, relinking and mixing records are caught", () => {
   const gap = copy(chains[0]); gap.splice(4, 1);
   assert.deepEqual(verifyPack(gap), { ok: false, brokenAtSeq: gap[4].seq, why: "gap_or_reorder" });
   const swapped = copy(chains[0]); [swapped[2], swapped[3]] = [swapped[3], swapped[2]];
-  assert.equal((verifyPack(swapped) as { ok: false }).why, "gap_or_reorder");
+  assert.equal((verifyPack(swapped) as { ok: false; why: string }).why, "gap_or_reorder");
   const relink = copy(chains[0]); relink[5].prevHash = "1".repeat(64);
-  assert.equal((verifyPack(relink) as { ok: false }).why, "wrong_link");
+  assert.equal((verifyPack(relink) as { ok: false; why: string }).why, "wrong_link");
   const mixed = copy(chains[0]); mixed[2] = { ...chains[1][2] };
-  assert.equal((verifyPack(mixed) as { ok: false }).why, "mixed_companies");
-  assert.equal((verifyPack([]) as { ok: false }).why, "empty");
-  assert.equal((verifyPack(chains[0].slice(1)) as { ok: false }).why, "gap_or_reorder", "a full history cannot start after record 1");
+  assert.equal((verifyPack(mixed) as { ok: false; why: string }).why, "mixed_companies");
+  assert.equal((verifyPack([]) as { ok: false; why: string }).why, "empty");
+  assert.equal((verifyPack(chains[0].slice(1)) as { ok: false; why: string }).why, "gap_or_reorder", "a full history cannot start after record 1");
 });
 
 test("a later page verifies when started from the fingerprint before it", () => {

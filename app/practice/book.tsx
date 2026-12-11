@@ -232,7 +232,7 @@ export function PracticeBook() {
   }
 
   return (
-    <section className="reg-card" aria-label="Practice desk">
+    <section className="reg-card prac-card" aria-label="Practice desk">
       <p className="reg-hint">Practice only. Nothing here is saved, sent or read from a company.</p>
 
       <div className="prac-how">

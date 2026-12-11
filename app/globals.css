@@ -1119,7 +1119,10 @@ button.quiet-link, a.quiet-link { background: transparent; border: 0; color: var
 .prac-seat { display: grid; gap: 6px; }
 .prac-seat select { min-height: 46px; }
 .prac-wait span:first-child { color: var(--soft); font-weight: 700; }
-.prac-actions { grid-template-columns: 1fr 1fr; }
-.prac-actions .warn, .prac-actions button:nth-child(3) { grid-column: auto; }
+.prac-card { gap: 14px; }
+.prac-card .reg-hint { margin: 0; }
+.prac-actions button { border-radius: 12px; }
+.prac-actions button:nth-child(3) { grid-column: 1 / -1; }
+.prac-actions .primary:disabled { opacity: 0.45; }
 .prac-record { border: 1px dashed var(--line); border-radius: 14px; padding: 12px 14px; display: grid; gap: 6px; font-size: 14px; }
 .prac-record ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; }

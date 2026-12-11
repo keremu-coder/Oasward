@@ -43,3 +43,18 @@ test("the practice desk uses the same refusals, seat limits and chain words as t
     assert.ok(practice.includes(text), `the practice desk does not say: ${text}`);
   }
 });
+
+test("the guided demo quotes only refusals the real desk gives, and touches nothing outside the page", () => {
+  const demo = readFileSync(path.join(dir, "demo.tsx"), "utf8");
+  assert.ok(!/fetch\(|XMLHttpRequest|localStorage|sessionStorage|indexedDB|\/api\/|door\.server|ledger/.test(demo), "demo.tsx must not touch the network, storage or a company");
+  const real = readFileSync(path.join(__dirname, "ledger.ts"), "utf8");
+  for (const text of [
+    "The other officers can all sign beside them. That is still one hand. Only the owner releases this.",
+    "Nobody outside the bosses has counted this. Pay does not invent a count.",
+    "Hard stop. Only the chairman can override, and the override is kept.",
+    "This needs the chairman’s key.",
+  ]) {
+    assert.ok(real.includes(text), `the real desk no longer says: ${text}`);
+    assert.ok(demo.includes(text), `the demo does not quote: ${text}`);
+  }
+});

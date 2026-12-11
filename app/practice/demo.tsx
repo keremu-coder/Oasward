@@ -295,6 +295,17 @@ export function PracticeDemo() {
         })}
       </ol>
 
+      <div className="demo-bar" role="group" aria-label="Controls">
+        <button type="button" onClick={back} disabled={scene === 0}>Back</button>
+        <button type="button" className="primary" onClick={play}>{playing ? "Pause" : finished ? "Watch again" : "Play"}</button>
+        <button type="button" onClick={next} disabled={finished}>Next</button>
+      </div>
+      <div className="demo-dots" aria-hidden="true">
+        {story.scenes.map((item, index) => (
+          <span key={item.title} className={index === scene ? "on" : index < scene ? "past" : ""} />
+        ))}
+      </div>
+
       <div className="demo-scene" key={`${story.id}-${scene}`}>
         <div className="demo-who">
           <span className="demo-avatar" aria-hidden="true">{initials(now.who.name)}</span>
@@ -313,17 +324,6 @@ export function PracticeDemo() {
           </blockquote>
         ) : null}
         {finished ? <p className="demo-result">{story.result}</p> : null}
-      </div>
-
-      <div className="demo-bar" role="group" aria-label="Controls">
-        <button type="button" onClick={back} disabled={scene === 0}>Back</button>
-        <button type="button" className="primary" onClick={play}>{playing ? "Pause" : finished ? "Watch again" : "Play"}</button>
-        <button type="button" onClick={next} disabled={finished}>Next</button>
-      </div>
-      <div className="demo-dots" aria-hidden="true">
-        {story.scenes.map((item, index) => (
-          <span key={item.title} className={index === scene ? "on" : index < scene ? "past" : ""} />
-        ))}
       </div>
 
       <div className="prac-record">

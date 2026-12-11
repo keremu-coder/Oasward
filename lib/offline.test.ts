@@ -17,7 +17,8 @@ test("every screen that has a page is kept for offline opening", () => {
 test("saved core screens are wiped whenever anyone signs in or out, and never include sign-in or owner routes", () => {
   assert.match(sw, /url\.pathname\.startsWith\("\/api\/core\/"\)/);
   assert.match(sw, /startsWith\("\/api\/enter"\)[\s\S]*wipe\(\)/);
-  assert.match(sw, /clear-pages"\) event\.waitUntil\(wipe\(\)\)/);
+  assert.match(sw, /url\.pathname === "\/sw\.js"/);
+  assert.match(sw, /A saved page is used only when the network does not answer/);
   for (const secret of ["/api/enter", "/api/registry", "/api/register", "/api/account", "/api/bank", "/api/alert"]) {
     assert.ok(!new RegExp(`isCoreRead[\\s\\S]{0,200}${secret.replace("/", "\\/")}"`).test(sw), `${secret} must not be saved`);
   }

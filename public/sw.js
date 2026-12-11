@@ -1,6 +1,6 @@
-const SHELL = "mavren-shell-v10";
-const PAGES = "mavren-pages-v10";
-const DATA = "mavren-data-v10";
+const SHELL = "mavren-shell-v11";
+const PAGES = "mavren-pages-v11";
+const DATA = "mavren-data-v11";
 const ROUTES = [
   "/", "/about", "/approval-limit", "/assets", "/certificates", "/core-check", "/crews", "/delete-account", "/detection-quality", "/fuel", "/held-payments", "/hires", "/investigations", "/morning", "/orders",
   "/payables", "/payroll", "/phases", "/platform-support", "/practice", "/privacy", "/procurement", "/projects", "/purchasing", "/rates", "/register", "/screen", "/security", "/spot-checks", "/stock", "/tip", "/tips", "/witness", "/witnesses",
@@ -22,7 +22,7 @@ function isPage(request, url) {
 }
 
 function listed(html) {
-  const urls = new Set(["/", "/manifest.webmanifest", "/sw.js"]);
+  const urls = new Set(["/", "/manifest.webmanifest"]);
   for (const match of html.matchAll(/(?:src|href)="(\/[^"]+)"/g)) {
     const url = match[1];
     if (!url.startsWith("/api/") && !url.startsWith("/_next/data/")) urls.add(url.split("?")[0]);
@@ -95,6 +95,8 @@ self.addEventListener("fetch", (event) => {
   const request = event.request;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+  // The worker file itself must always come from the network. A saved copy would refuse every later fix.
+  if (url.pathname === "/sw.js") return;
   // Signing in or out changes whose figures are saved here. The saved copies of the last person are wiped.
   if (request.method !== "GET" && url.pathname.startsWith("/api/enter")) {
     event.respondWith(fetch(request).then(async (res) => { if (res.ok) await wipe(); return res; }));
@@ -130,12 +132,18 @@ self.addEventListener("fetch", (event) => {
           return res;
         })
         .catch(() => null);
-      if (hit) {
+      // A saved page is used only when the network does not answer. Serving it while online loads script files the new version has already deleted, and the phone shows a blank error.
+      if (page) {
+        const res = await fresh;
+        if (res) return res;
+        if (hit) return hit;
+      } else if (hit) {
         event.waitUntil(fresh);
         return hit;
+      } else {
+        const res = await fresh;
+        if (res) return res;
       }
-      const res = await fresh;
-      if (res) return res;
       if (request.mode === "navigate") {
         const home = await (await caches.open(SHELL)).match("/");
         if (home) return home;

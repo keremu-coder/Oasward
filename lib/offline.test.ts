@@ -37,3 +37,13 @@ test("every screen outside home and the pages with their own header gets a Back 
   assert.match(layout, /<BackBar \/>/);
   for (const own of ["register", "practice", "privacy", "terms", "support", "security", "delete-account"]) assert.ok(bar.includes(`"/${own}"`), `${own} has its own Back link`);
 });
+
+test("saving a screen for offline also saves the script and style files that screen asks for", () => {
+  assert.match(sw, /startsWith\("\/_next\/static\/"\)/);
+  assert.match(sw, /Each screen has script and style files of its own/);
+});
+
+test("the servers run in one named region, next to the database", () => {
+  const config = JSON.parse(readFileSync(path.join(root, "vercel.json"), "utf8"));
+  assert.ok(Array.isArray(config.regions) && config.regions.length === 1, "vercel.json must pin one region so the servers sit next to the database");
+});

@@ -1,6 +1,6 @@
-const SHELL = "mavren-shell-v11";
-const PAGES = "mavren-pages-v11";
-const DATA = "mavren-data-v11";
+const SHELL = "mavren-shell-v12";
+const PAGES = "mavren-pages-v12";
+const DATA = "mavren-data-v12";
 const ROUTES = [
   "/", "/about", "/approval-limit", "/assets", "/certificates", "/core-check", "/crews", "/delete-account", "/detection-quality", "/fuel", "/held-payments", "/hires", "/investigations", "/morning", "/orders",
   "/payables", "/payroll", "/phases", "/platform-support", "/practice", "/privacy", "/procurement", "/projects", "/purchasing", "/rates", "/register", "/screen", "/security", "/spot-checks", "/stock", "/tip", "/tips", "/witness", "/witnesses",
@@ -33,20 +33,28 @@ function listed(html) {
 async function warm(cache) {
   const res = await fetch("/");
   if (res.ok) await cache.put("/", res.clone());
+  // Each screen has script and style files of its own. Saving only the page would let it open with no signal but not respond to a tap,
+  // so the files every screen asks for are saved with it.
+  const more = new Set();
   await Promise.all(
     ROUTES.filter((r) => r !== "/").map(async (route) => {
       try {
         const page = await fetch(route, { credentials: "same-origin" });
         // Only a real page is kept. A sign-in redirect or an error is not.
-        if (page.ok && !page.redirected) await (await caches.open(PAGES)).put(route, page);
+        if (page.ok && !page.redirected) {
+          const text = await page.clone().text();
+          await (await caches.open(PAGES)).put(route, page);
+          for (const url of listed(text)) if (url.startsWith("/_next/static/")) more.add(url);
+        }
       } catch {
         /* a route that is not reachable now is fetched when it is first opened */
       }
     }),
   );
   const html = await res.text();
+  for (const url of listed(html)) more.add(url);
   await Promise.all(
-    listed(html).map(async (url) => {
+    [...more].map(async (url) => {
       try {
         const file = await fetch(url);
         if (file.ok) await cache.put(url, file);

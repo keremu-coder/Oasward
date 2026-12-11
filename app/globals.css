@@ -1114,3 +1114,12 @@ button.quiet-link, a.quiet-link { background: transparent; border: 0; color: var
 }
 @media (prefers-reduced-transparency: reduce) { .dock, .card, .home-hero, .more button, .more-link { background: var(--card); } }
 @media (prefers-reduced-motion: reduce) { .dock, .card, .more button, .more-link { transition: none; } }
+.prac-how { border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; display: grid; gap: 8px; font-size: 14px; line-height: 1.5; }
+.prac-how ol { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.prac-seat { display: grid; gap: 6px; }
+.prac-seat select { min-height: 46px; }
+.prac-wait span:first-child { color: var(--soft); font-weight: 700; }
+.prac-actions { grid-template-columns: 1fr 1fr; }
+.prac-actions .warn, .prac-actions button:nth-child(3) { grid-column: auto; }
+.prac-record { border: 1px dashed var(--line); border-radius: 14px; padding: 12px 14px; display: grid; gap: 6px; font-size: 14px; }
+.prac-record ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; }

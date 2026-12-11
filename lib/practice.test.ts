@@ -17,3 +17,29 @@ test("the sign-in screen offers the sample bills, and that link does not open a 
   assert.match(desk, /href="\/practice"/);
   assert.match(desk, /See sample bills before you sign in/);
 });
+
+test("the practice desk uses the same refusals, seat limits and chain words as the real desk", () => {
+  const practice = readFileSync(path.join(dir, "book.tsx"), "utf8");
+  const real = readFileSync(path.join(__dirname, "ledger.ts"), "utf8");
+  const words = [
+    "Procurement cannot release money. A different seat holds the second key.",
+    "This seat does not release money.",
+    "Nobody outside the bosses has counted this. Pay does not invent a count.",
+    "Hard stop. Only the chairman can override, and the override is kept.",
+    "Only finance or the owner can refuse a payment.",
+    "You can request. You cannot release. Vendors tied to your family stay frozen.",
+    "You count what arrived, under your own name. You cannot request or release money, and nobody can file a count for you.",
+    "You may release a junior’s bill under the line. You cannot release an officer’s bill. You are one of them.",
+    "Officers can all sign an officer’s bill. Those signatures are one hand. Yours is the other. An override stays in the record.",
+    "The officers can all sign. Those signatures are one hand. They do not close the chain.",
+    "The chain stops here until the owner sees it.",
+    "Finance can close a junior bill only after the gate is a real count.",
+    "Counted at the gate",
+    "A real company",
+    "Officer signatures",
+  ];
+  for (const text of words) {
+    assert.ok(real.includes(text), `the real desk no longer says: ${text}`);
+    assert.ok(practice.includes(text), `the practice desk does not say: ${text}`);
+  }
+});

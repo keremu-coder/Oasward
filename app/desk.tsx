@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type InputHTMLAttributes } from "react";
+import Link from "next/link";
 import { BRAND } from "@/lib/brand";
 import { within } from "@/lib/within";
 import { LegalLinks } from "./legal";
@@ -1544,6 +1545,7 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
               <button type="button" className="quiet-link" onClick={() => setStep("recover")}>
                 The phone is gone and I do not remember the code
               </button>
+              <Link href="/practice" className="quiet-link">See sample bills before you sign in</Link>
             </div>
           ) : null}
           {step === "factor" || step === "setup" ? (

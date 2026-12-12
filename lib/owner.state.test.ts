@@ -58,3 +58,58 @@ test("the sign-in route refuses a body that is not JSON or names nobody, instead
     assert.ok(!/not given you a code/.test(JSON.stringify(await response.json())));
   }
 });
+
+test("the sign-in route accepts well-formed JSON and answers a wrong code as a refusal, not as a malformed request", async () => {
+  const { POST } = await import("../app/api/enter/route");
+  const response = await POST(new Request("https://example.test/api/enter", { method: "POST", body: JSON.stringify({ id: "owner", code: "a different synthetic phrase", company: "home" }), headers: { "content-type": "application/json" } }));
+  assert.equal(response.status, 401);
+  assert.match(JSON.stringify(await response.json()), /does not match/);
+});
+
+test("for anyone but the owner, a missing seat, a seat with no code and a wrong code get the same answer", async () => {
+  writeFileSync("data/codes.json", JSON.stringify({ owner: OWNER_CODE, amaka: "synthetic amaka code 55" }));
+  const { beginSignIn } = await import("./door.server");
+  const asked: Record<string, Awaited<ReturnType<typeof beginSignIn>>> = {
+    missingSeat: await beginSignIn("nobody-here", "synthetic guess one", "src-a"),
+    noCode: await beginSignIn("chinedu", "synthetic guess two", "src-b"),
+    wrongCode: await beginSignIn("amaka", "synthetic guess three", "src-c"),
+    unknownCompany: await beginSignIn("amaka", "synthetic guess four", "src-d", "co-00000000"),
+  };
+  const messages = Object.values(asked).map((item) => ("error" in item ? item.error : "NO ERROR"));
+  assert.equal(new Set(messages).size, 1, `the four refusals must be identical, got: ${JSON.stringify(messages)}`);
+  assert.equal(messages[0], "That person and code do not match.");
+  for (const item of Object.values(asked)) assert.ok(!("locked" in item && item.locked), "one miss is not a lock");
+});
+
+test("the same route status and body come back for those cases, and the right code still works", async () => {
+  const { POST } = await import("../app/api/enter/route");
+  const call = async (id: string, code: string, source: string) => {
+    const response = await POST(new Request("https://example.test/api/enter", { method: "POST", body: JSON.stringify({ id, code }), headers: { "content-type": "application/json", "x-forwarded-for": source } }));
+    return { status: response.status, body: JSON.stringify(await response.json()) };
+  };
+  const [missing, none, wrong] = [await call("nobody-here", "synthetic guess five", "10.0.0.1"), await call("chinedu", "synthetic guess six", "10.0.0.2"), await call("amaka", "synthetic guess seven", "10.0.0.3")];
+  assert.deepEqual(missing, none);
+  assert.deepEqual(none, wrong);
+  assert.equal(wrong.status, 401);
+  const right = await call("amaka", "synthetic amaka code 55", "10.0.0.4");
+  assert.equal(right.status, 200);
+});
+
+test("the reasons go to the server log, and what was typed never does", async () => {
+  const { beginSignIn } = await import("./door.server");
+  const lines: string[] = [];
+  const original = console.warn;
+  console.warn = (...args: unknown[]) => void lines.push(args.map(String).join(" "));
+  try {
+    await beginSignIn("nobody-here", "TYPED-SECRET-ONE", "log-a");
+    await beginSignIn("chinedu", "TYPED-SECRET-TWO", "log-b");
+    await beginSignIn("amaka", "TYPED-SECRET-THREE", "log-c");
+  } finally {
+    console.warn = original;
+  }
+  const reasons = lines.map((line) => JSON.parse(line)).map((entry) => entry.reason).sort();
+  assert.deepEqual(reasons, ["no_code", "seat_unknown", "wrong_code"]);
+  const all = lines.join("\n");
+  assert.ok(!/TYPED-SECRET|nobody-here/.test(all), "no submitted code and no unknown seat name may be logged");
+  assert.ok(!/log-a|log-b|log-c/.test(all), "the source address is not logged");
+});

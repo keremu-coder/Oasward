@@ -132,7 +132,7 @@ test("a code and an added person belong to one company and do not open another",
   assert.match(other, /^co-/);
 
   const crossed = await beginSignIn("amaka", "home-44", "here", other);
-  assert.match("error" in crossed ? crossed.error : "", /has not given you a code/);
+  assert.equal("error" in crossed ? crossed.error : "", "That person and code do not match.");
   const stillHome = await beginSignIn("amaka", "home-44", "here", "home");
   assert.equal("error" in stillHome, false);
 

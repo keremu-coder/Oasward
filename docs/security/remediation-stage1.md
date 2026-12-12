@@ -49,3 +49,13 @@ On 11 December the owner lost the phone that held the six-number app and asked t
 
 ## 6. Checks that did not run
 GitHub Actions has not run on this branch (account billing limit). Not run anywhere for this change: the project typecheck, lint, the production build, the full unit suite, the database test suite (`bash db/test.sh`, not affected by this change), the browser and accessibility jobs, the dependency audit and the secret-scan job. What did run, locally: the tests listed in section 2 and these existing door and route tests: `seats`, `account.erase`, `guard.door`, `counter.door`, `store.door`, `rotate.door`, `door`, `codehash`, `source`, `routes.sweep`, `routes.authority` (all passed), with a stand-in for the passkey package. Passkey sign-in and enrolment were not exercised and nothing here verifies passkey security.
+
+## Stage A — session-generation logout defect (separate PR)
+
+**Root cause.** `endSignIn` opened the signed, unexpired seat cookie but never compared the cookie's generation `v` with the seat's current generation, then bumped the account-wide generation. A cookie that had already been ended or revoked (and was still inside its signed lifetime) could therefore be replayed to keep ending the person's newer sign-ins.
+
+**Fix.** `endSignIn` now bumps only through `bumpGenIfCurrent`, which, inside the per-scope `exclusive` lock, bumps only if the cookie's `v` equals the current generation. It also requires the cookie's company to match a company held by this door. Revocation by code change, staff removal and other `bumpGen` callers is unchanged; revocation was not removed.
+
+**Tests** (`lib/session.logout.test.ts`, 7): normal logout; replayed logout; expired cookie; wrong-secret cookie; concurrent logouts; old cookie after code change and after removal; cross-company isolation.
+
+**Checks that did not run:** project typecheck, lint, build, full suite, DB tests, CI (billing-blocked), and the passkey paths (a stand-in for the WebAuthn library was used; no passkey security claim is made).

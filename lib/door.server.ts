@@ -258,6 +258,21 @@ async function bumpGen(id: string, company = "home"): Promise<void> {
   });
 }
 
+/**
+ * Ends a seat's sign-ins, but only for a sign-in that is still the current one. The check and the change happen under one lock, so a
+ * cookie that was already ended, replaced or expired cannot end the newer sign-ins, however many times it is sent.
+ */
+async function bumpGenIfCurrent(id: string, company: string, seen: number): Promise<boolean> {
+  const scope = id === "owner" ? "home" : company;
+  return exclusive(`gens:${scope}`, async () => {
+    const gens = await readGens(scope);
+    if ((gens[id] ?? 0) !== seen) return false;
+    gens[id] = seen + 1;
+    await writeSealed(scopePath(GENS, scope), gens);
+    return true;
+  });
+}
+
 /** A sign-in that carries this seat's current version. An older copy stops working. The company is part of the signature. */
 export async function issueSeat(personId: string, company = "home"): Promise<string> {
   const scope = personId === "owner" ? "home" : company;
@@ -303,10 +318,11 @@ export async function liveSeat(token: string | null): Promise<{ id: string; name
 }
 
 export async function endSignIn(token: string | null): Promise<string[]> {
-  const parsed = openBody<{ id: string; co?: string }>("seat", token);
+  // openBody refuses a forged or expired cookie. The generation check refuses one that was already ended or replaced.
+  const parsed = openBody<{ id: string; v?: number; co?: string }>("seat", token);
   if (parsed?.id) {
     const company = parsed.id === "owner" ? "home" : await heldCompany(parsed.co || "home");
-    if (company) await bumpGen(parsed.id, company);
+    if (company && (parsed.id === "owner" || !parsed.co || parsed.co === company)) await bumpGenIfCurrent(parsed.id, company, parsed.v ?? 0);
   }
   return clearedCookies();
 }

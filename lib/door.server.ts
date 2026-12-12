@@ -873,12 +873,15 @@ export async function doorState(signedIn = false, company = "home", revealNames 
   const book = signedIn ? await readBook(scope) : null;
   const seen: Record<string, number> = {};
   const chairs = scope === "home" ? DOOR : [CEO_PERSON, ...DOOR];
+  // Whether the owner has a code is already public (needsOwnerCode, which the first-claim screen needs), so the owner seat reports it
+  // truthfully and the two fields can never disagree. Every other seat still shows true to a stranger, so the list does not reveal who has a code.
+  const ownerHasCode = Boolean((homeCodes ?? codes).owner);
   const people = [...chairs, ...extras].map((person) => {
     const added = !chairs.some((item) => item.id === person.id);
     return {
       id: person.id,
       name: signedIn ? book?.seats[person.id] || person.name : hiddenLabel(person, seen),
-      hasCode: signedIn ? Boolean(codes[person.id]) : true,
+      hasCode: signedIn ? Boolean(codes[person.id]) : person.id === "owner" ? ownerHasCode : true,
       role: person.role,
       added,
     };
@@ -891,7 +894,7 @@ export async function doorState(signedIn = false, company = "home", revealNames 
       : [{ id: "home", name: "This book" }, ...group.companies.map((item, index) => ({ id: item.id, name: `Company ${index + 2}` }))],
     companyId: scope,
     seats: { used: people.length, included: seatCap() },
-    needsOwnerCode: !(homeCodes ?? codes).owner,
+    needsOwnerCode: !ownerHasCode,
     company: signedIn && book ? { name: book.name, seats: book.seats, ownBills: book.payments.length, live: book.live } : null,
   };
 }
@@ -994,22 +997,41 @@ export function beginSignIn(id: string, code: string, source = "here", company =
   return exclusive(`attempt:code:${company}:${id}`, () => beginSignInNow(id, code, source, company));
 }
 
+/** What a stranger is told when a sign-in for anyone but the owner fails, whatever the reason. The reason goes to the server log only. */
+export const GENERIC_REFUSAL = "That person and code do not match.";
+
+let dummyHash: string | null = null;
+const spareHash = (): string => (dummyHash ??= hashSecretCode(randomBytes(12).toString("hex")));
+
+/** Why a sign-in was refused, for the people who run the server. It never carries what was typed, and a seat name is logged only when it is a real seat. */
+function refused(reason: "company_unknown" | "seat_unknown" | "no_code" | "wrong_code", seat: string, scope: string): void {
+  console.warn(JSON.stringify({ event: "signin_refused", reason, seat, scope: scope === "home" ? "home" : "company" }));
+}
+
 async function beginSignInNow(id: string, code: string, source: string, company: string): Promise<Begun> {
-  const scope = id === "owner" ? "home" : await heldCompany(company);
-  if (!scope) return { error: "That company is not on this door." };
+  const ownerSeat = id === "owner";
+  const scope = ownerSeat ? "home" : await heldCompany(company);
+  if (!scope) {
+    // Take the same time as a real check, so how long the answer takes does not say that the company is missing.
+    codeOk(spareHash(), code);
+    refused("company_unknown", "unknown", "company");
+    return { error: GENERIC_REFUSAL };
+  }
   const [person, left, codes] = await Promise.all([
     personById(id, scope),
     lockedFor("code", id, source, scope),
     readCodes(scope),
   ]);
   if (person && left > 0) return { error: tooMany(left), locked: true };
-  if (!person || !codes[id] || !codeOk(codes[id], code)) {
-    if (!codes[id]) {
-      if (person) await missed("code", id, source, scope);
-      return { error: "The owner has not given you a code." };
-    }
+  const stored = person ? codes[id] : undefined;
+  // One hash check on every path. Without it, a seat with no code would answer faster than a seat with one.
+  const matched = stored ? codeOk(stored, code) : (codeOk(spareHash(), code), false);
+  if (!person || !stored || !matched) {
     if (person) await missed("code", id, source, scope);
-    return { error: "That code does not match that person." };
+    refused(!person ? "seat_unknown" : !stored ? "no_code" : "wrong_code", person ? person.id : "unknown", scope);
+    // Whether the owner has a code is already public (needsOwnerCode), so the owner keeps the plain sentences.
+    if (ownerSeat) return { error: stored ? "That code does not match that person." : "The owner has not given you a code." };
+    return { error: GENERIC_REFUSAL };
   }
   if (!isHashed(codes[id])) await saveCode(id, code, scope);
   const [, , factors] = await Promise.all([forgiven("code", id, source, scope), rememberSource(id, source, scope), readFactors(scope)]);

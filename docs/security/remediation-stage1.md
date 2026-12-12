@@ -59,3 +59,13 @@ GitHub Actions has not run on this branch (account billing limit). Not run anywh
 **Tests** (`lib/session.logout.test.ts`, 7): normal logout; replayed logout; expired cookie; wrong-secret cookie; concurrent logouts; old cookie after code change and after removal; cross-company isolation.
 
 **Checks that did not run:** project typecheck, lint, build, full suite, DB tests, CI (billing-blocked), and the passkey paths (a stand-in for the WebAuthn library was used; no passkey security claim is made).
+
+## Stage A — sign-in request-body validation (separate PR)
+
+`POST /api/enter` now rejects with 400 and one fixed message ("Send the person and the code as JSON.") any body that is not JSON, not a plain object (null, array, number, string), has a missing, empty, non-string or over-long `id` (max 64) or `code` (max 256), or a `company` that is not absent/null/empty, `"home"`, or the exact form `co-` plus 8 lowercase hex digits. Extra and nested fields are ignored and never read. Only `id`, `code` and `company` are passed on. Malformed requests are refused before any seat lookup, hash check or failure counting.
+
+Tests (`lib/signin.body.test.ts`, 4): malformed bodies (21 variants), wrong-type or wrong-shape company (11 variants), well-formed requests that are not called malformed (unknown seat, wrong code, unknown company, empty/null company), and extra/nested/`__proto__` fields ignored.
+
+Observation for the rate-limiting stage: the existing per-source flood limiter (`lib/flood.ts`) counts every request from a source, including malformed ones, and answered 429 in the test after about 28 requests from one address. How that limiter is shared across serverless instances is reviewed in the rate-limiting change, not here.
+
+Not run: project typecheck, lint, build, full suite, DB tests, CI (billing-blocked); passkey paths use a stand-in and are not verified.

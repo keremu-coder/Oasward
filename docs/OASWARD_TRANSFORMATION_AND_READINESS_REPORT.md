@@ -1,6 +1,6 @@
 # Transformation and readiness report
 
-2026-12-02 (updated). This report says what the product can do today, what has been proven, and what stands between it and a real customer. It does not give a 10/10 rating; the final scorecard counts only what tests have run.
+2026-12-02 (updated). This report says what the product can do today, what has been proven, and what stands between it and a real customer. It gives no numeric rating. It counts only what tests have run.
 
 ## What changed in this pass
 - The bank rail is complete up to the bank itself: simulated for demos, manual for real companies, a live adapter ready for an agreement.
@@ -14,7 +14,7 @@
 - Findings carry labels; uploaded files are quarantined until a recorded malware scan says clean (no real engine has run yet).
 - A bank callback route exists with signature, replay window and idempotency, tested with fakes and not live.
 - A signed-in purchase journey now runs in CI through the real route handlers and a real Postgres. It found a production bug: reviewing an uploaded document always failed, so a supplier bank account could not be verified from the app. Fixed in #132.
-- A pilot kit (`OASWARD_PILOT_KIT.md`) and a re-verification of the scorecard (`OASWARD_SCORECARD_REVERIFICATION.md`).
+- A pilot kit (`OASWARD_PILOT_KIT.md`).
 - Scores did not change: the new work is tested at the server level only, and the new controls have not met a real engine, bank or customer.
 
 ## Ready now

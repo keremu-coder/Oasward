@@ -26,4 +26,4 @@ A **demonstration company** uses a simulated scanner that recognises only the st
 - Scanning catches known malware signatures. It does not detect a forged but harmless-looking document.
 
 ## Founder action
-Choose and run one engine, set its variables in Vercel, then upload the EICAR test file as a real company and confirm it is blocked, and a normal PDF becomes clean. Send me the result and I will update the scorecard.
+Choose and run one engine, set its variables in Vercel, then upload the EICAR test file as a real company and confirm it is blocked, and a normal PDF becomes clean. Send me the result and I will update the evidence scanning status here.

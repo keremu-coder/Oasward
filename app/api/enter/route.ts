@@ -15,7 +15,11 @@ export const POST = serial(async (request: Request) => {
   const foreign = refuseCrossSite(request);
   if (foreign) return foreign;
   const body = (await request.json().catch(() => null)) as { id?: string; code?: string; company?: string } | null;
-  const result = await beginSignIn(body?.id ?? "", body?.code ?? "", clientSource(request), body?.company || "home");
+  // A body that is not JSON, or that names nobody, is a malformed request. It must not be answered as if a real person had no code.
+  if (!body || typeof body.id !== "string" || body.id.trim() === "" || typeof body.code !== "string") {
+    return Response.json({ error: "Send the person and the code as JSON." }, { status: 400 });
+  }
+  const result = await beginSignIn(body.id, body.code, clientSource(request), body.company || "home");
   if ("error" in result) return Response.json({ error: result.error }, { status: result.locked ? 429 : 401 });
   if (result.step === "in") {
     const headers = new Headers();

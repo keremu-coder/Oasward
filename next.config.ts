@@ -2,6 +2,8 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  // Do not announce the framework in every response.
+  poweredByHeader: false,
   async headers() {
     return [
       {

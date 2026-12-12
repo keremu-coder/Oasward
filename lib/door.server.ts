@@ -873,12 +873,15 @@ export async function doorState(signedIn = false, company = "home", revealNames 
   const book = signedIn ? await readBook(scope) : null;
   const seen: Record<string, number> = {};
   const chairs = scope === "home" ? DOOR : [CEO_PERSON, ...DOOR];
+  // Whether the owner has a code is already public (needsOwnerCode, which the first-claim screen needs), so the owner seat reports it
+  // truthfully and the two fields can never disagree. Every other seat still shows true to a stranger, so the list does not reveal who has a code.
+  const ownerHasCode = Boolean((homeCodes ?? codes).owner);
   const people = [...chairs, ...extras].map((person) => {
     const added = !chairs.some((item) => item.id === person.id);
     return {
       id: person.id,
       name: signedIn ? book?.seats[person.id] || person.name : hiddenLabel(person, seen),
-      hasCode: signedIn ? Boolean(codes[person.id]) : true,
+      hasCode: signedIn ? Boolean(codes[person.id]) : person.id === "owner" ? ownerHasCode : true,
       role: person.role,
       added,
     };
@@ -891,7 +894,7 @@ export async function doorState(signedIn = false, company = "home", revealNames 
       : [{ id: "home", name: "This book" }, ...group.companies.map((item, index) => ({ id: item.id, name: `Company ${index + 2}` }))],
     companyId: scope,
     seats: { used: people.length, included: seatCap() },
-    needsOwnerCode: !(homeCodes ?? codes).owner,
+    needsOwnerCode: !ownerHasCode,
     company: signedIn && book ? { name: book.name, seats: book.seats, ownBills: book.payments.length, live: book.live } : null,
   };
 }

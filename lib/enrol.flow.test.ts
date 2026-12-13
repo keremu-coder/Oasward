@@ -79,3 +79,25 @@ test("no cookie, or a forged one, gets a fresh key, never someone else's", async
   const c = await call("/api/enter", enter, { id: "owner", code: "a long synthetic phrase for the owner", company: "home" }, "10.20.30.43");
   assert.notEqual(b.body.secret, c.body.secret, "a forged cookie is ignored");
 });
+
+test("a wrong clock or a wrong key is explained, and the numbers are still refused", async () => {
+  const { rmSync } = await import("node:fs");
+  rmSync("data/factors.json", { force: true });
+  const enter = (await import("../app/api/enter/route")).POST;
+  const factor = (await import("../app/api/enter/factor/route")).POST;
+  const { randomSecret } = await import("./totp");
+  jar.clear();
+  const begun = await call("/api/enter", enter, { id: "owner", code: "a long synthetic phrase for the owner", company: "home" }, "10.20.30.50");
+  const secret = String(begun.body.secret);
+  const ahead = await call("/api/enter/factor", factor, { code: totp(secret, Date.now() + 5 * 60_000) }, "10.20.30.50");
+  assert.equal(ahead.status, 401);
+  assert.match(String(ahead.body.error), /about 5 minutes ahead of the real time/);
+  const behind = await call("/api/enter/factor", factor, { code: totp(secret, Date.now() - 90_000) }, "10.20.30.50");
+  assert.match(String(behind.body.error), /about 90 seconds behind the real time/);
+  const other = await call("/api/enter/factor", factor, { code: totp(randomSecret()) }, "10.20.30.50");
+  assert.match(String(other.body.error), /may hold a different key/);
+  const letters = await call("/api/enter/factor", factor, { code: "abcdef" }, "10.20.30.50");
+  assert.match(String(letters.body.error), /do not match the key/);
+  const fine = await call("/api/enter/factor", factor, { code: totp(secret) }, "10.20.30.50");
+  assert.equal(fine.status, 200, "the right numbers are still accepted after the explained refusals");
+});

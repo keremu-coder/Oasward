@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { enterShelf } from "./shelf.server";
 import { floodGuard } from "./flood";
+import { sharedGuard } from "./ratelimit";
 import { randomUUID } from "node:crypto";
 import { mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import path from "node:path";
@@ -19,6 +20,8 @@ export interface Store {
    * exclusive() already puts changes in a line, so it leaves this out.
    */
   critical?<T>(job: () => Promise<T>): Promise<T>;
+  /** Counts one request under a hashed key in a fixed window and returns the count so far. Shared by every server. Needs no lease. Optional. */
+  hit?(key: string, windowSeconds: number): Promise<number>;
 }
 
 export class FileStore implements Store {
@@ -124,6 +127,12 @@ export class SupabaseStore implements Store {
     context.seen.set(name, Number(version));
   }
 
+  async hit(key: string, windowSeconds: number): Promise<number> {
+    const counted = await this.send("rpc/mavren_rate_hit", { method: "POST", body: JSON.stringify({ p_key: key, p_window_seconds: windowSeconds }) });
+    if (typeof counted !== "number") throw new Error("The shared request count gave an answer Mavren does not understand.");
+    return counted;
+  }
+
   async critical<T>(job: () => Promise<T>): Promise<T> {
     // A change inside a change (one request calling another step) already holds the lease.
     if (held.getStore()) return job();
@@ -170,12 +179,16 @@ export function store(): Store {
 
 /** Runs one request as one change, for a store shared by several servers. A one-server store needs nothing here. */
 export function serial<A extends unknown[], R>(handler: (...args: A) => Promise<R>): (...args: A) => Promise<R> {
-  return (...args: A) => {
+  return async (...args: A) => {
     // Refuse a flood before taking the shared lease, so a stranger cannot make everyone else wait.
     const first = args[0];
     if (first instanceof Request) {
       const refused = floodGuard(first);
-      if (refused) return Promise.resolve(refused as unknown as R);
+      if (refused) return refused as unknown as R;
+      // Sign-in writes are also counted in the shared database, so the limit holds across server instances.
+      const shared = store();
+      const sharedRefusal = await sharedGuard(first, shared.hit?.bind(shared));
+      if (sharedRefusal) return sharedRefusal as unknown as R;
     }
     return enterShelf(() => {
     const shared = store();

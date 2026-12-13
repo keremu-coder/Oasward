@@ -1,0 +1,69 @@
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { totp } from "./totp";
+
+// The whole authenticator setup through the real routes, with the cookie carried between them the way a browser carries it.
+process.chdir(mkdtempSync(path.join(tmpdir(), "oasward-enrol-")));
+process.env.MAVREN_SESSION_SECRET = "e".repeat(40);
+process.env.NODE_ENV = "test";
+delete process.env.MAVREN_STORE;
+mkdirSync("data", { recursive: true });
+writeFileSync("data/codes.json", JSON.stringify({ owner: "a long synthetic phrase for the owner" }));
+
+const jar = new Map<string, string>();
+function keep(response: Response) {
+  for (const line of response.headers.getSetCookie()) {
+    const [pair] = line.split(";");
+    const at = pair.indexOf("=");
+    const name = pair.slice(0, at), value = pair.slice(at + 1);
+    if (/Max-Age=0/i.test(line) || value === "") jar.delete(name); else jar.set(name, value);
+  }
+}
+const cookieHeader = () => [...jar].map(([k, v]) => `${k}=${v}`).join("; ");
+async function call(route: string, handler: (r: Request) => Promise<Response>, body: unknown, source = "10.20.30.40") {
+  const response = await handler(new Request(`https://example.test${route}`, { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json", cookie: cookieHeader(), "x-forwarded-for": source } }));
+  keep(response);
+  return { status: response.status, body: (await response.json()) as Record<string, unknown> };
+}
+
+test("first sign-in shows a key, and the six numbers the key makes are accepted", async () => {
+  const enter = (await import("../app/api/enter/route")).POST;
+  const factor = (await import("../app/api/enter/factor/route")).POST;
+  const first = await call("/api/enter", enter, { id: "owner", code: "a long synthetic phrase for the owner", company: "home" });
+  assert.equal(first.status, 200);
+  assert.equal(first.body.step, "setup");
+  const secret = String(first.body.secret);
+  const done = await call("/api/enter/factor", factor, { code: totp(secret) });
+  assert.equal(done.status, 200, JSON.stringify(done.body));
+  assert.ok(done.body.step === "face-setup" || done.body.step === "face");
+});
+
+test("an owner who is already enrolled is asked for the numbers only, never shown a key again, and a wrong number is refused", async () => {
+  jar.clear();
+  const enter = (await import("../app/api/enter/route")).POST;
+  const factor = (await import("../app/api/enter/factor/route")).POST;
+  // The key is already enrolled, so this is the normal second sign-in: the server asks for the numbers only.
+  const again = await call("/api/enter", enter, { id: "owner", code: "a long synthetic phrase for the owner", company: "home" }, "10.20.30.41");
+  assert.equal(again.body.step, "factor");
+  assert.equal(again.body.secret, undefined, "an enrolled owner is never shown a key again");
+  assert.equal((await call("/api/enter/factor", factor, { code: "000000" }, "10.20.30.41")).status, 401);
+});
+
+test("starting again before finishing makes a NEW key; the old key's numbers are then refused and the new key's accepted", async () => {
+  jar.clear();
+  const { rmSync } = await import("node:fs");
+  rmSync("data/factors.json", { force: true });
+  const enter = (await import("../app/api/enter/route")).POST;
+  const factor = (await import("../app/api/enter/factor/route")).POST;
+  const one = await call("/api/enter", enter, { id: "owner", code: "a long synthetic phrase for the owner", company: "home" }, "10.20.30.42");
+  const two = await call("/api/enter", enter, { id: "owner", code: "a long synthetic phrase for the owner", company: "home" }, "10.20.30.42");
+  assert.notEqual(one.body.secret, two.body.secret, "each start makes a new key");
+  const stale = await call("/api/enter/factor", factor, { code: totp(String(one.body.secret)) }, "10.20.30.42");
+  assert.equal(stale.status, 401);
+  assert.match(String(stale.body.error), /do not match the key/);
+  const fresh = await call("/api/enter/factor", factor, { code: totp(String(two.body.secret)) }, "10.20.30.42");
+  assert.equal(fresh.status, 200, JSON.stringify(fresh.body));
+});

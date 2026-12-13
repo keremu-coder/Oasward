@@ -1,4 +1,4 @@
-import { beginSignIn, clientSource, endSignIn, doorState, isOwner, liveSeat, readCookie, refuseCrossSite } from "@/lib/door.server";
+import { beginSignIn, clientSource, endSignIn, doorState, isOwner, liveSeat, readCookie, readWait, refuseCrossSite } from "@/lib/door.server";
 import { serial } from "@/lib/store";
 
 export async function GET(request: Request) {
@@ -22,7 +22,7 @@ export const POST = serial(async (request: Request) => {
   const { id, code, company } = body as Record<string, unknown>;
   if (typeof id !== "string" || id.trim() === "" || id.length > 64 || typeof code !== "string" || code.length > 256) return bad();
   if (company !== undefined && company !== null && company !== "" && (typeof company !== "string" || !(company === "home" || /^co-[a-f0-9]{8}$/.test(company)))) return bad();
-  const result = await beginSignIn(id, code, clientSource(request), (company as string | null | undefined) || "home");
+  const result = await beginSignIn(id, code, clientSource(request), (company as string | null | undefined) || "home", readWait(request));
   if ("error" in result) return Response.json({ error: result.error }, { status: result.locked ? 429 : 401 });
   if (result.step === "in") {
     const headers = new Headers();

@@ -1009,8 +1009,8 @@ type Begun =
   | { step: "in"; person: { id: string; name: string; role: Role }; cookies: string[] };
 
 /** One attempt at a time per person, so many guesses sent together cannot all be checked before the first miss is counted. */
-export function beginSignIn(id: string, code: string, source = "here", company = "home"): Promise<Begun> {
-  return exclusive(`attempt:code:${company}:${id}`, () => beginSignInNow(id, code, source, company));
+export function beginSignIn(id: string, code: string, source = "here", company = "home", waiting: string | null = null): Promise<Begun> {
+  return exclusive(`attempt:code:${company}:${id}`, () => beginSignInNow(id, code, source, company, waiting));
 }
 
 /** What a stranger is told when a sign-in for anyone but the owner fails, whatever the reason. The reason goes to the server log only. */
@@ -1024,7 +1024,7 @@ function refused(reason: "company_unknown" | "seat_unknown" | "no_code" | "wrong
   console.warn(JSON.stringify({ event: "signin_refused", reason, seat, scope: scope === "home" ? "home" : "company" }));
 }
 
-async function beginSignInNow(id: string, code: string, source: string, company: string): Promise<Begun> {
+async function beginSignInNow(id: string, code: string, source: string, company: string, waiting: string | null = null): Promise<Begun> {
   const ownerSeat = id === "owner";
   const scope = ownerSeat ? "home" : await heldCompany(company);
   if (!scope) {
@@ -1053,7 +1053,11 @@ async function beginSignInNow(id: string, code: string, source: string, company:
   const [, , factors] = await Promise.all([forgiven("code", id, source, scope), rememberSource(id, source, scope), readFactors(scope)]);
   const factor = factors[person.id];
   if (!factor) {
-    const secret = randomSecret();
+    // Starting again before the phone is set up must not change the key the person has already put in the app.
+    // Only a still-valid setup cookie that this same person got after the right code is reused; anything else makes a new key.
+    const earlier = openBody<Wait>("wait", waiting);
+    const reuse = earlier && earlier.kind === "setup" && earlier.id === person.id && (earlier.co || "home") === scope && /^[A-Z2-7]{32}$/.test(earlier.secret) ? earlier.secret : null;
+    const secret = reuse ?? randomSecret();
     const backups = Array.from({ length: 8 }, () => spareCode());
     const token = sealBody("wait", { id: person.id, kind: "setup", secret, backup: backups.map(hashCode), co: scope }, 10 * 60 * 1000);
     return { step: "setup", secret, backups, cookie: waitCookie(token) };

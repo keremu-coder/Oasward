@@ -950,7 +950,7 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
       if (data.step === "face" || data.step === "face-setup") {
         setCanSkip(Boolean(data.canSkip));
         setStep(data.step);
-        setNotice(null);
+        setNotice(typeof data.note === "string" ? data.note : null);
         return;
       }
       const bookRes = await fetch("/api/ledger", { signal: within(8000) });

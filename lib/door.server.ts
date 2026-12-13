@@ -1357,8 +1357,9 @@ export async function finishSignIn(
         const skew = clockSkew(wait.secret, digits);
         if (skew !== null && Math.abs(skew) >= 2) {
           const seconds = Math.abs(skew) * 30;
-          const span = seconds >= 120 ? `${Math.round(seconds / 60)} minutes` : `${seconds} seconds`;
-          return { error: `Your phone's clock is about ${span} ${skew > 0 ? "ahead of" : "behind"} the real time, so its numbers are refused. In the phone's settings turn on automatic date and time, wait a minute, then type the next numbers.` };
+          const span = seconds >= 5400 ? `${Math.round(seconds / 360) / 10} hours` : seconds >= 120 ? `${Math.round(seconds / 60)} minutes` : `${seconds} seconds`;
+          const zone = seconds >= 1800 ? " This looks like a wrong time zone. Turn on automatic time zone as well." : "";
+          return { error: `Your phone's clock is about ${span} ${skew > 0 ? "ahead of" : "behind"} the real time, so its numbers are refused.${zone} In the phone's settings turn on automatic date and time, wait a minute, then type the next numbers.` };
         }
         if (skew === null && /^\d{6}$/.test(digits.replace(/\s/g, ""))) {
           return { error: "Those six numbers do not match the key. The app may hold a different key: delete the Oasward entry in the app, then scan or paste the key shown on this screen again." };

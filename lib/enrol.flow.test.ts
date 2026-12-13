@@ -101,3 +101,19 @@ test("a wrong clock or a wrong key is explained, and the numbers are still refus
   const fine = await call("/api/enter/factor", factor, { code: totp(secret) }, "10.20.30.50");
   assert.equal(fine.status, 200, "the right numbers are still accepted after the explained refusals");
 });
+
+test("a phone an hour out, as with a wrong time zone, is told so; the key is still refused", async () => {
+  const { rmSync } = await import("node:fs");
+  rmSync("data/factors.json", { force: true });
+  const enter = (await import("../app/api/enter/route")).POST;
+  const factor = (await import("../app/api/enter/factor/route")).POST;
+  jar.clear();
+  const begun = await call("/api/enter", enter, { id: "owner", code: "a long synthetic phrase for the owner", company: "home" }, "10.20.30.60");
+  const secret = String(begun.body.secret);
+  const hour = await call("/api/enter/factor", factor, { code: totp(secret, Date.now() - 60 * 60_000) }, "10.20.30.60");
+  assert.equal(hour.status, 401);
+  assert.match(String(hour.body.error), /about 60 minutes behind|about 1 hours? behind/);
+  assert.match(String(hour.body.error), /wrong time zone/);
+  const fine = await call("/api/enter/factor", factor, { code: totp(secret) }, "10.20.30.60");
+  assert.equal(fine.status, 200);
+});

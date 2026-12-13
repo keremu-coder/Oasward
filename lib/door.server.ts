@@ -21,7 +21,7 @@ import { setSeatVerifier, sourceOf } from "./flood";
 import { trialLeft, trialSentence } from "./trial";
 import { afterMiss, FREE_TRIES_ALL, tooMany, waitMs, type Strikes } from "./guard";
 import { checkSecret, checkSetupKey } from "./secret";
-import { hashCode, randomSecret, spareCode, totpMatches, codeMatches } from "./totp";
+import { hashCode, randomSecret, spareCode, totpMatches, codeMatches, clockSkew } from "./totp";
 import { isSealed, lockBox, lockBoxFor, newDataKey, openAny, scopeOfSealed } from "./vault";
 
 const SEAT = "mavren-seat";
@@ -1353,6 +1353,16 @@ export async function finishSignIn(
       if (left > 0) return { error: tooMany(left), locked: true };
       if (!totpMatches(wait.secret, digits)) {
         await missed("factor", person.id, "", scope);
+        // Say why, in words the person can act on. This only explains a refusal; the numbers are still refused.
+        const skew = clockSkew(wait.secret, digits);
+        if (skew !== null && Math.abs(skew) >= 2) {
+          const seconds = Math.abs(skew) * 30;
+          const span = seconds >= 120 ? `${Math.round(seconds / 60)} minutes` : `${seconds} seconds`;
+          return { error: `Your phone's clock is about ${span} ${skew > 0 ? "ahead of" : "behind"} the real time, so its numbers are refused. In the phone's settings turn on automatic date and time, wait a minute, then type the next numbers.` };
+        }
+        if (skew === null && /^\d{6}$/.test(digits.replace(/\s/g, ""))) {
+          return { error: "Those six numbers do not match the key. The app may hold a different key: delete the Oasward entry in the app, then scan or paste the key shown on this screen again." };
+        }
         return { error: "Those six numbers do not match the key. Wait for the next ones on your phone." };
       }
       await forgiven("factor", person.id, "", scope);

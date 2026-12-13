@@ -60,3 +60,16 @@ export function spareCode(): string {
   const raw = randomBytes(4).toString("hex").toUpperCase();
   return `${raw.slice(0, 4)}-${raw.slice(4)}`;
 }
+
+/** How many 30-second steps the phone's clock is ahead (positive) or behind (negative) the server's, judged from numbers made by this key.
+ *  Looks up to 40 steps (20 minutes) each way. Null when no step fits, which means the app holds a different key. Used only to explain a refusal, never to accept one. */
+export function clockSkew(secret: string, token: string, at = Date.now()): number | null {
+  const clean = token.replace(/\s/g, "");
+  if (!/^\d{6}$/.test(clean)) return null;
+  const counter = Math.floor(at / 30_000);
+  for (let step = 0; step <= 40; step++) {
+    if (hotp(secret, counter + step) === clean) return step;
+    if (step > 0 && hotp(secret, counter - step) === clean) return -step;
+  }
+  return null;
+}

@@ -27,6 +27,8 @@ import { isSealed, lockBox, lockBoxFor, newDataKey, openAny, scopeOfSealed } fro
 const SEAT = "mavren-seat";
 const SEAT_SECONDS = 7 * 24 * 60 * 60;
 const WAIT = "mavren-wait";
+/** The widest phone clock error accepted at setup: 16 hours, which covers any wrong time zone. */
+const MAX_CLOCK_STEPS = 1920;
 const AWAY = "mavren-away";
 const FILE = path.join(process.cwd(), "data", "ledger.json");
 const FACTORS = path.join(process.cwd(), "data", "factors.json");
@@ -200,7 +202,14 @@ async function publicDoor(id: string, company = "home"): Promise<string> {
   return label;
 }
 
-type Factor = { secret: string; backup: string[] };
+/** `offset` is how many 30-second steps this person's phone clock runs ahead (+) or behind (-), found when the phone was set up. */
+type Factor = { secret: string; backup: string[]; offset?: number };
+
+/** The six numbers, as made by the key on a phone whose clock is right, or whose clock was out by the amount found at setup. */
+function factorMatches(factor: Factor, digits: string): boolean {
+  if (totpMatches(factor.secret, digits)) return true;
+  return typeof factor.offset === "number" && factor.offset !== 0 && totpMatches(factor.secret, digits, Date.now() + factor.offset * 30_000);
+}
 type Wait =
   | { id: string; exp: number; kind: "factor"; co?: string }
   | { id: string; exp: number; kind: "setup"; secret: string; backup: string[]; co?: string }
@@ -1340,34 +1349,40 @@ async function recordInAudit(text: string, company = "home"): Promise<void> {
 export async function finishSignIn(
   token: string | null,
   digits: string,
-): Promise<{ error: string; locked?: boolean } | { person: { id: string; name: string; role: Role }; cookies: string[] } | { step: "face" | "face-setup"; canSkip: boolean; cookies: string[] }> {
+): Promise<{ error: string; locked?: boolean } | { person: { id: string; name: string; role: Role }; cookies: string[]; note?: string } | { step: "face" | "face-setup"; canSkip: boolean; cookies: string[]; note?: string }> {
   const wait = openBody<Wait>("wait", token);
   if (!wait || (wait.kind !== "setup" && wait.kind !== "factor")) return { error: "Enter your code again, then the six numbers." };
   const scope = wait.id === "owner" ? "home" : (await heldCompany(wait.co || "home"));
   if (!scope) return { error: "That company is not on this door." };
   const person = await personById(wait.id, scope);
   if (!person) return { error: "That person is not on the door." };
+  let note: string | undefined;
   if (wait.kind === "setup") {
     const refused = await exclusive(`factors:${scope}`, async (): Promise<{ error: string; locked?: boolean } | null> => {
       const left = await lockedFor("factor", person.id, "", scope);
       if (left > 0) return { error: tooMany(left), locked: true };
+      let offset = 0;
       if (!totpMatches(wait.secret, digits)) {
-        await missed("factor", person.id, "", scope);
-        // Say why, in words the person can act on. This only explains a refusal; the numbers are still refused.
+        // A phone with a wrong clock or time zone makes numbers that are right for the key and wrong for the time.
+        // The person has already given the right code, and the numbers prove they hold this key, so accept it and remember
+        // how far out the phone is. Sign-in then allows for that offset (and for the phone being corrected later).
         const skew = clockSkew(wait.secret, digits);
-        if (skew !== null && Math.abs(skew) >= 2) {
+        if (skew !== null && Math.abs(skew) >= 2 && Math.abs(skew) <= MAX_CLOCK_STEPS) {
+          offset = skew;
           const seconds = Math.abs(skew) * 30;
-          const span = seconds >= 120 ? `${Math.round(seconds / 60)} minutes` : `${seconds} seconds`;
-          return { error: `Your phone's clock is about ${span} ${skew > 0 ? "ahead of" : "behind"} the real time, so its numbers are refused. In the phone's settings turn on automatic date and time, wait a minute, then type the next numbers.` };
+          const span = seconds >= 5400 ? `${Math.round(seconds / 360) / 10} hours` : `${Math.round(seconds / 60)} minutes`;
+          note = `Your phone's clock is about ${span} ${skew > 0 ? "ahead of" : "behind"} the real time. Oasward has allowed for it. Turn on automatic date and time on the phone when you can.`;
+        } else {
+          await missed("factor", person.id, "", scope);
+          if (skew === null && /^\d{6}$/.test(digits.replace(/\s/g, ""))) {
+            return { error: "Those six numbers do not match the key. The app may hold a different key: delete the Oasward entry in the app, then scan or paste the key shown on this screen again." };
+          }
+          return { error: "Those six numbers do not match the key. Wait for the next ones on your phone." };
         }
-        if (skew === null && /^\d{6}$/.test(digits.replace(/\s/g, ""))) {
-          return { error: "Those six numbers do not match the key. The app may hold a different key: delete the Oasward entry in the app, then scan or paste the key shown on this screen again." };
-        }
-        return { error: "Those six numbers do not match the key. Wait for the next ones on your phone." };
       }
       await forgiven("factor", person.id, "", scope);
       const factors = await readFactors(scope);
-      factors[person.id] = { secret: wait.secret, backup: wait.backup };
+      factors[person.id] = offset ? { secret: wait.secret, backup: wait.backup, offset } : { secret: wait.secret, backup: wait.backup };
       await writeFactors(factors, scope);
       return null;
     });
@@ -1379,7 +1394,7 @@ export async function finishSignIn(
       if (!factor) return { error: "Set up the phone first." };
       const left = await lockedFor("factor", person.id, "", scope);
       if (left > 0) return { error: tooMany(left), locked: true };
-      if (!totpMatches(factor.secret, digits)) {
+      if (!factorMatches(factor, digits)) {
         const index = factor.backup.findIndex((hash) => codeMatches(hash, digits));
         if (index < 0) {
           await missed("factor", person.id, "", scope);
@@ -1398,9 +1413,9 @@ export async function finishSignIn(
     const keys = await readKeys();
     const step = keys.some((key) => key.person === person.id) ? "face" : "face-setup";
     const held = sealBody("wait", { id: person.id, kind: step, co: "home" }, 10 * 60 * 1000);
-    return { step, canSkip: !strictDevice(), cookies: [waitCookie(held)] };
+    return { step, canSkip: !strictDevice(), cookies: [waitCookie(held)], note };
   }
-  return { person, cookies: [setCookie(await issueSeat(person.id, scope)), clearWait()] };
+  return { person, cookies: [setCookie(await issueSeat(person.id, scope)), clearWait()], note };
 }
 
 /** The six numbers again. A sign-in cookie is not enough to move where a red bill is sent. */
@@ -1411,7 +1426,7 @@ export async function confirmOwnerPhone(digits: string): Promise<{ error: string
     const factors = await readFactors("home");
     const factor = factors.owner;
     if (!factor) return { error: "Set up the six numbers on your phone first. A stolen sign-in cannot change where alerts go." };
-    if (!totpMatches(factor.secret, digits)) {
+    if (!factorMatches(factor, digits)) {
       const index = factor.backup.findIndex((hash) => codeMatches(hash, digits));
       if (index < 0) {
         await missed("alert", "owner", "", "home");
@@ -1439,7 +1454,7 @@ export async function confirmCompanyOwnerPhone(request: Request, digits: string)
     const factors = await readFactors(scope);
     const factor = factors[person.id];
     if (!factor) return { error: "Set up the six numbers for this owner account first." };
-    if (!totpMatches(factor.secret, digits)) {
+    if (!factorMatches(factor, digits)) {
       const index = factor.backup.findIndex((hash) => codeMatches(hash, digits));
       if (index < 0) {
         await missed("alert", person.id, source, scope);

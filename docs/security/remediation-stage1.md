@@ -69,3 +69,11 @@ Tests (`lib/signin.body.test.ts`, 4): malformed bodies (21 variants), wrong-type
 Observation for the rate-limiting stage: the existing per-source flood limiter (`lib/flood.ts`) counts every request from a source, including malformed ones, and answered 429 in the test after about 28 requests from one address. How that limiter is shared across serverless instances is reviewed in the rate-limiting change, not here.
 
 Not run: project typecheck, lint, build, full suite, DB tests, CI (billing-blocked); passkey paths use a stand-in and are not verified.
+
+## Authenticator setup: phones whose clock is out
+
+Six-number codes depend on the phone's clock. A phone set by hand, or to the wrong time zone, makes numbers that are right for the key and wrong for the time, and people were locked out of setup without any explanation.
+
+At setup only, after the right owner code and with the sealed setup cookie, numbers that match the key at an offset of 2 to 1920 half-minute steps (up to 16 hours, any time zone) are accepted. The offset is stored with that person's factor record (`offset`, in 30-second steps), and the person is told their clock is out. Sign-in then accepts the usual three steps at the phone's clock as it was at setup, and also at the correct clock, so a later correction of the phone does not lock anyone out. Numbers from another key, from a clock more than 16 hours out, or that are not six digits are still refused and counted as misses.
+
+Security reasoning: the setup step already shows the key to whoever holds the owner code and no factor is enrolled yet, so matching a wider window at that moment gives no new access. At sign-in the number of accepted codes at any moment is at most six (three per clock) instead of three. Per-person lockout is unchanged. Not run: project typecheck, lint, build, CI, a real authenticator app.

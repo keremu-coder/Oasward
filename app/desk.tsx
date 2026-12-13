@@ -7,6 +7,7 @@ import { within } from "@/lib/within";
 import { LegalLinks } from "./legal";
 import { BankPanel, Centre } from "./centre";
 import { RecoveryPanel } from "./recovery-panel";
+import { SetupQr } from "./setup-qr";
 import { RegistryPanel } from "./registry-panel";
 import { CeoCodePanel } from "./ceo-code-panel";
 import { OwnerAccessPanel } from "./owner-access-panel";
@@ -1553,8 +1554,9 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
               {step === "setup" && setup ? (
                 <div className="setup-box">
                   <p>
-                    <b className="num">1</b> Open an authenticator app on your phone (Google or Microsoft Authenticator). Choose "enter a setup key" and paste this key.
+                    <b className="num">1</b> Open an authenticator app on your phone (Google or Microsoft Authenticator) and add an account. Scan the picture, or choose "enter a setup key" (time based) and paste the key below.
                   </p>
+                  <SetupQr secret={setup.secret} account={person?.name ?? seatNames[who] ?? who} />
                   <button type="button" className="keybox" onClick={() => void copyText(setup.secret, "key")}>
                     <span>{setup.secret.replace(/(.{4})/g, "$1 ").trim()}</span>
                     <em>{copied === "key" ? "Copied. Now paste it in the app." : "Tap to copy the key"}</em>
@@ -1573,6 +1575,7 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
                   <p>
                     <b className="num">3</b> The app now shows a <strong>6-digit number</strong> for Oasward. It changes every 30 seconds. Type that number below.
                   </p>
+                  <p className="setup-note">Do not go back and start again once the app has the key: starting again makes a new key, and the one in your app stops working.</p>
                 </div>
               ) : (
                 <p>Type the six numbers on your phone. A spare code from the paper works once if the phone is gone and you still know the code.</p>

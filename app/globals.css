@@ -1192,3 +1192,8 @@ button.quiet-link, a.quiet-link { background: transparent; border: 0; color: var
   .demo-scene p { font-size: 14px; }
 }
 .demo-bar { padding: 0; }
+
+.setup-qr { margin: 0; display: grid; justify-items: center; gap: 6px; }
+.setup-qr svg { width: min(220px, 70vw); height: auto; border-radius: 10px; border: 1px solid var(--line); background: #fff; }
+.setup-qr figcaption { font-size: 12px; color: var(--muted, inherit); text-align: center; }
+.setup-box .setup-note { font-size: 13px; color: var(--accent); }

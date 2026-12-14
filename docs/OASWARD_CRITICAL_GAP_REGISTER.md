@@ -101,3 +101,5 @@ Nothing below is FIXED AND VERIFIED: every item was tested locally only, CI has 
 - PR-F1b (2026-12-14): logistics-to-stock reconciliation questions added in code (`db/core/066_stock_trip_flags.sql`, test 68 passes locally; depends on unapproved 064). Not applied; thresholds unmeasured. Category: Medium risk until applied and tuned. Supplier risk holds not started.
 
 - PR-F1a (2026-12-14): hired-equipment payment above certified value is now held in code (`db/core/065_hire_payment_hold.sql`, test 67 passes locally). Not applied to production: waiting for approval, see `docs/security/migration-065-approval.md`. Category: Medium risk until applied. The remaining Phase 2 items (logistics-to-stock reconciliation, supplier risk holds) are not started.
+
+- PR-F1c (2026-12-14): supplier risk holds in code (`db/core/067_supplier_account_hold.sql`, test 69 passes locally). Not applied to production; needs 065 first. Category: Medium risk until applied. Phase 2 code items now all built but none applied.

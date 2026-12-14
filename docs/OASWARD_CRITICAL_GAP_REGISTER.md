@@ -51,3 +51,25 @@ Payment outbox and a real bank connector (none exists, so no money moves); evide
 ## Rules followed
 
 No production migration, key rotation, or live setting change has been made in this mission. Production variables were listed by name only.
+
+## Production-readiness mission ledger (opened 2026-12-14)
+
+One line per finding. Categories: Critical blocker / High risk / Medium risk / Low risk / Verified complete. Nothing is "Verified complete" without live or CI evidence, and none exists yet.
+
+| ID | Finding | Status in code | Category |
+|---|---|---|---|
+| PR-A1 | Owner authenticator and recovery work on a real phone and recovery path | Setup and clock fixes merged (#212, #214, #215, #217); recovery on a real phone not tested | High risk (single factor point of failure until spare codes and recovery key are on paper) |
+| PR-A2 | Strict device check | Not enabled, correctly | Medium risk (enable only after approved recovery test) |
+| PR-B1 | Evidence scanning with a real engine | Code exists; no real engine run | Critical blocker for any claim "files are scanned" |
+| PR-B2 | Content checks before storing | PR #223, tests local, not merged | Medium risk until merged and live |
+| PR-C1 | Legacy record store (global lease) migrated into Core DB | Not started; plan is phased, not per-company locks | High risk (scale) |
+| PR-D1 | Shared rate limit for sign-in | PR #211, SQL not applied | High risk |
+| PR-D2 | Rate limits for tips, witness, uploads, exports | Map written (`docs/security/rate-limit-coverage-map.md`); not built | Medium risk |
+| PR-D3 | Bank webhook signature verification before live bank | Not verified; no live bank | Critical blocker for live bank only |
+| PR-E1 | Document intelligence (OCR, extraction, comparison) | Not built | Phase 3 |
+| PR-F1 | Hired-equipment payment blocking, logistics-to-stock reconciliation, supplier risk holds | Not built | Phase 2 |
+| PR-G1 | Group/site/department hierarchy, investigations centre, command centre, onboarding and demo | Not built | Phases 4-5 |
+| PR-H1 | Fraud detection measurement, mobile testing, pen test | Not done | Phase 6 / founder |
+| PR-I1 | CI never runs (GitHub billing) | Founder action | High risk |
+
+Open PRs awaiting the founder's word: #211, #218, #219, #220, #221, #222, #223. Migration 064 and `db/mavren_ratelimit.sql` are not approved for production.

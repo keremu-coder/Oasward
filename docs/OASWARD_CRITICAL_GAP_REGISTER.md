@@ -97,3 +97,5 @@ Nothing below is FIXED AND VERIFIED: every item was tested locally only, CI has 
 | S-RECOVERY-STRICT | Recovery never tested on a real phone; strict device check not on | NEEDS OWNER APPROVAL | test first, then set `MAVREN_DEVICE_CHECK=strict` |
 | S-PENTEST | No independent penetration test | NOT FIXED | founder to commission |
 | S-CI | CI cannot run (GitHub billing) | NOT FIXED | founder to fix billing; until then no change is independently checked |
+
+- PR-F1a (2026-12-14): hired-equipment payment above certified value is now held in code (`db/core/065_hire_payment_hold.sql`, test 67 passes locally). Not applied to production: waiting for approval, see `docs/security/migration-065-approval.md`. Category: Medium risk until applied. The remaining Phase 2 items (logistics-to-stock reconciliation, supplier risk holds) are not started.

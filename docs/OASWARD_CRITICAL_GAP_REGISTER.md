@@ -103,3 +103,5 @@ Nothing below is FIXED AND VERIFIED: every item was tested locally only, CI has 
 - PR-F1a (2026-12-14): hired-equipment payment above certified value is now held in code (`db/core/065_hire_payment_hold.sql`, test 67 passes locally). Not applied to production: waiting for approval, see `docs/security/migration-065-approval.md`. Category: Medium risk until applied. The remaining Phase 2 items (logistics-to-stock reconciliation, supplier risk holds) are not started.
 
 - PR-F1c (2026-12-14): supplier risk holds in code (`db/core/067_supplier_account_hold.sql`, test 69 passes locally). Not applied to production; needs 065 first. Category: Medium risk until applied. Phase 2 code items now all built but none applied.
+
+- PR-E1a (2026-12-14): document intelligence first layer in code (`lib/docintel.ts`, 7 tests pass locally, synthetic text; one synthetic PDF and PNG checked by hand). Not connected to uploads, no storage, no production worker, no external AI. Design and open decisions in `docs/OASWARD_DOCUMENT_INTELLIGENCE.md`. Category: Medium risk if anyone presents it as live.

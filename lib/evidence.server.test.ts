@@ -30,7 +30,8 @@ function vault(written: unknown[]): Vault {
   return { async write(_c, id, doc) { written.push({ id, ...doc }); }, async read() { return { name: "proof.pdf", mime: "application/pdf", data: Buffer.from("hello").toString("base64") }; } };
 }
 
-const good = { type: "bank_confirmation", subjectType: "supplier_bank_account", subjectRef: EV, name: "bank letter.pdf", mime: "application/pdf", bytes: Buffer.from("%PDF-1.4 hello") };
+const PDF = "%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n";
+const good = { type: "bank_confirmation", subjectType: "supplier_bank_account", subjectRef: EV, name: "bank letter.pdf", mime: "application/pdf", bytes: Buffer.from(PDF) };
 
 test("a bad file is refused before anything is stored", async () => {
   const written: unknown[] = [];
@@ -52,10 +53,10 @@ test("an upload seals the file, then records its fingerprint in the database", a
   const out = await uploadDocument(company, "home", ME, good, vault(written));
   assert.deepEqual(out, { ok: true, id: EV, scan: "pending" }, "with no scanner configured the file is stored but stays pending");
   assert.equal(written.length, 1);
-  assert.equal(Buffer.from(written[0].data, "base64").toString(), "%PDF-1.4 hello");
+  assert.equal(Buffer.from(written[0].data, "base64").toString(), PDF);
   const call = log.find((line) => line.startsWith("core.submit_evidence"))!;
   assert.ok(call.includes(`sealed:${written[0].id}`));
-  assert.ok(call.includes(JSON.stringify(createHash("sha256").update("%PDF-1.4 hello").digest())), "the fingerprint of the exact bytes is recorded");
+  assert.ok(call.includes(JSON.stringify(createHash("sha256").update(PDF).digest())), "the fingerprint of the exact bytes is recorded");
 });
 
 test("accept runs the review steps in order; reject needs a reason; an already checked document is refused", async () => {

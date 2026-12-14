@@ -27,7 +27,7 @@ function fake(log: string[], opts: { failWith?: string; paymentState?: string } 
   return { query: client.query, connect: async () => client };
 }
 const vault = (): Vault => ({ async write() {}, async read() { return null; } });
-const inv = { order: P, invoiceNo: "INV-1", quantity: "10", naira: "580,000", accountNo: "1012 345 678", name: "i.pdf", mime: "application/pdf", bytes: Buffer.from("%PDF-1.4 x") };
+const inv = { order: P, invoiceNo: "INV-1", quantity: "10", naira: "580,000", accountNo: "1012 345 678", name: "i.pdf", mime: "application/pdf", bytes: Buffer.from("%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n") };
 
 test("bad input never reaches the database", async () => {
   const log: string[] = [];

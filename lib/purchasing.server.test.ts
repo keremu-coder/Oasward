@@ -27,7 +27,7 @@ function fake(log: string[], failWith?: string): Pool {
   return { query: client.query, connect: async () => client };
 }
 const vault = (): Vault => ({ async write() {}, async read() { return null; } });
-const quote = { requisition: R, supplier: S, naira: "580,000", validUntil: "2026-12-30", name: "q.pdf", mime: "application/pdf", bytes: Buffer.from("%PDF-1.4 x") };
+const quote = { requisition: R, supplier: S, naira: "580,000", validUntil: "2026-12-30", name: "q.pdf", mime: "application/pdf", bytes: Buffer.from("%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n") };
 
 test("naira becomes kobo without floating point, and nonsense is refused", () => {
   assert.equal(parseNaira("1,250,000.50"), 125000050);

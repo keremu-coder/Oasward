@@ -2,6 +2,7 @@
 // check-and-accept or reject, and use accepted bank proof to verify a supplier account. The database decides who may do what and that
 // the checker is not the person who uploaded. This module checks the file, uses the restricted login, and says why in plain words.
 import { createHash, randomUUID } from "node:crypto";
+import { inspectBytes } from "./filecheck";
 import { withTenant } from "./core.server";
 import { nameMatch } from "./namematch";
 import { plainCause } from "./shadow.server";
@@ -66,6 +67,9 @@ export async function uploadDocument(company: Owner, key: string, me: string, in
   const clean = cleanUpload({ ...input, size: input.bytes.length });
   if ("error" in clean) return clean;
   if (!looksLike(clean.mime, input.bytes)) return { error: "That file is not really a " + MIME[clean.mime].toUpperCase() + ". Choose the right file." };
+  // Look inside the file: malformed, cut short, a picture far bigger than its size suggests, a PDF with scripts, or a compressed bomb. Refused before storing.
+  const inside = inspectBytes(clean.mime, input.bytes);
+  if (!inside.ok) return { error: "This file was not accepted: " + inside.reason + "." };
   const docs = vault ?? (await door());
   const doc = randomUUID();
   const sha = createHash("sha256").update(input.bytes).digest();

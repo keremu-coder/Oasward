@@ -73,3 +73,27 @@ One line per finding. Categories: Critical blocker / High risk / Medium risk / L
 | PR-I1 | CI never runs (GitHub billing) | Founder action | High risk |
 
 Open PRs awaiting the founder's word: #211, #218, #219, #220, #221, #222, #223. Migration 064 and `db/mavren_ratelimit.sql` are not approved for production.
+
+
+## Added 2026-12-14: consolidated security directive (statuses use: FIXED AND VERIFIED / FIXED BUT NOT FULLY VERIFIED / NOT FIXED / NEEDS OWNER APPROVAL / ACCEPTED RISK)
+Nothing below is FIXED AND VERIFIED: every item was tested locally only, CI has not run, and the live site could not be reached from the working environment.
+
+| ID | Finding | Status | Evidence / next |
+|---|---|---|---|
+| S-LOGOUT | A replayed ended, revoked or expired seat cookie could end the person's newer sign-ins | FIXED BUT NOT FULLY VERIFIED (merged #209) | `lib/session.logout.test.ts` 7; live behaviour unchecked |
+| S-OWNER-STATE | Public list said the owner had a code when none existed; malformed body answered as "no code" | FIXED BUT NOT FULLY VERIFIED (#208, #210) | `owner.state` 9, `signin.body` 4 |
+| S-GENERIC | Non-owner sign-in told apart seat unknown, no code and wrong code | FIXED BUT NOT FULLY VERIFIED (#208) | one sentence, one hash check on every path, reasons only in the server log |
+| S-UNKNOWN-LOCK | Unknown seat names are never locked after repeated misses | ACCEPTED RISK | seat list is public; a record per unknown name is an attacker-controlled growth; per-source limits bound the work; review after #211 and firewall rules |
+| S-RATE | Request limit was per server instance | NEEDS OWNER APPROVAL (#211 open; SQL not applied) | code falls back to the old limit until the SQL exists |
+| S-CHALLENGE | A passkey challenge cookie stayed valid ten minutes and could be replayed | FIXED BUT NOT FULLY VERIFIED (#218 open) | one-time use, fail closed; library cryptography and a real device untested |
+| S-COUNTER | A passkey counter that went back was not checked by us | FIXED BUT NOT FULLY VERIFIED (#218 open) | tested as a function only |
+| S-SPARE | Spare codes were 32 bits with an unsalted fast hash | FIXED BUT NOT FULLY VERIFIED (#219 open) | new codes 80 bits, scrypt; old codes still work, so old weak codes remain until their owners make new sets (plan in `docs/security/spare-codes.md`, needs approval) |
+| S-SETUP-CLOCK | People locked out of authenticator setup by a wrong phone clock or time zone | FIXED BUT NOT FULLY VERIFIED (#214, #215, #217 merged) | not tried with a real authenticator app by me |
+| S-MATCHED-PATH | `X-Matched-Path` response header | NOT FIXED (platform header) | cannot be removed from the app; low risk |
+| S-SECURITY-TXT | No `security.txt` | NEEDS OWNER APPROVAL | needs a monitored contact and expiry (#220) |
+| S-FIREWALL | No edge rate-limit rules | NEEDS OWNER APPROVAL | suggested rules in #220 |
+| S-TENANT-DB | Tenant isolation in the core database | FIXED BUT NOT FULLY VERIFIED | `bash db/test.sh` 66 SQL and 3 shell tests pass locally (#221); not run against production |
+| S-TENANT-LEGACY | Older record store isolates companies by record name, not by the database | NOT FIXED | needs the phased move into `core` (C-LOCK, C-LEGACY-KEY), owner approval |
+| S-RECOVERY-STRICT | Recovery never tested on a real phone; strict device check not on | NEEDS OWNER APPROVAL | test first, then set `MAVREN_DEVICE_CHECK=strict` |
+| S-PENTEST | No independent penetration test | NOT FIXED | founder to commission |
+| S-CI | CI cannot run (GitHub billing) | NOT FIXED | founder to fix billing; until then no change is independently checked |

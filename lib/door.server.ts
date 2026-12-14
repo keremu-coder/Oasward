@@ -21,7 +21,7 @@ import { setSeatVerifier, sourceOf } from "./flood";
 import { trialLeft, trialSentence } from "./trial";
 import { afterMiss, FREE_TRIES_ALL, tooMany, waitMs, type Strikes } from "./guard";
 import { checkSecret, checkSetupKey } from "./secret";
-import { hashCode, randomSecret, spareCode, totpMatches, codeMatches, clockSkew } from "./totp";
+import { hashCode, hashSpare, randomSecret, strongSpareCode, totpMatches, codeMatches, clockSkew } from "./totp";
 import { isSealed, lockBox, lockBoxFor, newDataKey, openAny, scopeOfSealed } from "./vault";
 
 const SEAT = "mavren-seat";
@@ -34,6 +34,7 @@ const FILE = path.join(process.cwd(), "data", "ledger.json");
 const FACTORS = path.join(process.cwd(), "data", "factors.json");
 const CODES = path.join(process.cwd(), "data", "codes.json");
 const KEYS = path.join(process.cwd(), "data", "keys.json");
+const CHALLENGES = path.join(process.cwd(), "data", "challenges.json");
 const STRIKES = path.join(process.cwd(), "data", "strikes.json");
 const GENS = path.join(process.cwd(), "data", "gens.json");
 const KNOWN = path.join(process.cwd(), "data", "known-sources.json");
@@ -1067,8 +1068,8 @@ async function beginSignInNow(id: string, code: string, source: string, company:
     const earlier = openBody<Wait>("wait", waiting);
     const reuse = earlier && earlier.kind === "setup" && earlier.id === person.id && (earlier.co || "home") === scope && /^[A-Z2-7]{32}$/.test(earlier.secret) ? earlier.secret : null;
     const secret = reuse ?? randomSecret();
-    const backups = Array.from({ length: 8 }, () => spareCode());
-    const token = sealBody("wait", { id: person.id, kind: "setup", secret, backup: backups.map(hashCode), co: scope }, 10 * 60 * 1000);
+    const backups = Array.from({ length: 8 }, () => strongSpareCode());
+    const token = sealBody("wait", { id: person.id, kind: "setup", secret, backup: backups.map(hashSpare), co: scope }, 10 * 60 * 1000);
     return { step: "setup", secret, backups, cookie: waitCookie(token) };
   }
   const token = sealBody("wait", { id: person.id, kind: "factor", co: scope }, 10 * 60 * 1000);
@@ -1520,6 +1521,35 @@ function toBytes(value: string): Uint8Array<ArrayBuffer> {
   return new Uint8Array(Buffer.from(value, "base64url"));
 }
 
+/** How long a used challenge is remembered. Longer than the ten minutes a challenge cookie lives, so a used one cannot come back. */
+const CHALLENGE_MEMORY_MS = 20 * 60 * 1000;
+
+/**
+ * A face or fingerprint challenge may be answered once. The challenge rides in a sealed cookie that stays valid for ten minutes,
+ * so without this a captured cookie and answer could be sent again. The first caller to present a challenge gets true, whether
+ * or not its answer then verifies; everyone after, however close behind, gets false. A store that cannot be read throws, so the
+ * request fails closed rather than skipping the check.
+ */
+export async function consumeChallenge(challenge: string, now = Date.now()): Promise<boolean> {
+  const mark = createHash("sha256").update(challenge).digest("base64url").slice(0, 32);
+  return exclusive("challenges", async () => {
+    const stored = await readSealed<Record<string, number>>(CHALLENGES, {});
+    const live: Record<string, number> = {};
+    if (stored && typeof stored === "object") for (const [key, at] of Object.entries(stored)) if (typeof at === "number" && now - at < CHALLENGE_MEMORY_MS) live[key] = at;
+    if (live[mark] !== undefined) return false;
+    live[mark] = now;
+    await writeSealed(CHALLENGES, live);
+    return true;
+  });
+}
+
+/** A passkey's use counter must move forward. Passkeys that never count (always zero) stay allowed. A counter that went back means a cloned key. */
+export function counterMoved(stored: number, next: number): boolean {
+  if (!Number.isFinite(stored) || !Number.isFinite(next)) return false;
+  if (stored === 0 && next === 0) return true;
+  return next > stored;
+}
+
 export async function faceOptions(request: Request): Promise<{ error: string } | { step: "face" | "face-setup"; options: unknown; cookie: string; canSkip: boolean }> {
   const wait = openBody<Wait>("wait", readWait(request));
   if (!wait || (wait.kind !== "face" && wait.kind !== "face-setup")) return { error: "The six numbers come first." };
@@ -1565,7 +1595,9 @@ export async function faceCheck(
   // Older phones that cannot check a face or fingerprint: only when the installer set MAVREN_DEVICE_CHECK=relaxed.
   if (skip && (wait.kind === "face" || wait.kind === "face-setup")) return { person, cookies: [setCookie(await issueSeat(person.id)), clearWait()] };
   const challenge = wait.challenge;
-  if (!challenge) return { error: "Start the face check again." };
+  if (!challenge || wait.id !== "owner") return { error: "Start the face check again." };
+  // One answer per challenge. A replayed cookie and answer, or two sent at once, find it already used.
+  if (!(await consumeChallenge(challenge))) return { error: "Start the face check again." };
   if (wait.kind === "face-setup") {
     const verified = await verifyRegistrationResponse({
       response: response as RegistrationResponseJSON,
@@ -1598,6 +1630,10 @@ export async function faceCheck(
       credential: { id: key.id, publicKey: toBytes(key.publicKey), counter: key.counter },
     }).catch(() => null);
     if (!verified?.verified) return { error: "This device did not check your face or fingerprint." };
+    if (!counterMoved(key.counter, verified.authenticationInfo.newCounter)) {
+      console.warn(JSON.stringify({ event: "passkey_counter_rollback", purpose: "face" }));
+      return { error: "This device did not check your face or fingerprint." };
+    }
     key.counter = verified.authenticationInfo.newCounter;
     await writeKeys(keys);
   }
@@ -1624,7 +1660,8 @@ export async function recoverSeat(
   nextCode: string,
 ): Promise<{ error: string; locked?: boolean } | { step: "setup"; secret: string; backups: string[]; cookie: string }> {
   const wait = openBody<Wait>("wait", readWait(request));
-  if (!wait || wait.kind !== "recover" || !wait.challenge) return { error: "Start again from a device you still have." };
+  if (!wait || wait.kind !== "recover" || !wait.challenge || wait.id !== "owner") return { error: "Start again from a device you still have." };
+  if (!(await consumeChallenge(wait.challenge))) return { error: "Start again from a device you still have." };
   const code = nextCode.trim();
   const weak = codeProblem("owner", code);
   if (weak) return { error: weak };
@@ -1641,6 +1678,10 @@ export async function recoverSeat(
     credential: { id: key.id, publicKey: toBytes(key.publicKey), counter: key.counter },
   }).catch(() => null);
   if (!verified?.verified || (strictDevice() && !verified.authenticationInfo.userVerified)) return { error: "This device did not check your face or fingerprint." };
+  if (!counterMoved(key.counter, verified.authenticationInfo.newCounter)) {
+    console.warn(JSON.stringify({ event: "passkey_counter_rollback", purpose: "recover" }));
+    return { error: "This device did not check your face or fingerprint." };
+  }
   return exclusive("factors", async () => {
     const fresh = await readFactors();
     const current = fresh.owner;
@@ -1661,10 +1702,10 @@ export async function recoverSeat(
     await saveCode("owner", code);
     await recordInAudit("The owner reset his code from a device he holds, with a spare code.");
     const secret = randomSecret();
-    const backups = Array.from({ length: 8 }, () => spareCode());
+    const backups = Array.from({ length: 8 }, () => strongSpareCode());
     delete fresh.owner;
     await writeFactors(fresh);
-    const cookie = waitCookie(sealBody("wait", { id: "owner", kind: "setup", secret, backup: backups.map(hashCode) }, 10 * 60 * 1000));
+    const cookie = waitCookie(sealBody("wait", { id: "owner", kind: "setup", secret, backup: backups.map(hashSpare) }, 10 * 60 * 1000));
     return { step: "setup" as const, secret, backups, cookie };
   });
 }
@@ -1693,6 +1734,7 @@ export async function awaySave(request: Request, response: RegistrationResponseJ
   if (!isOwner(person)) return { error: "Only the owner can add the device kept away from the house." };
   const held = openBody<{ id: string; challenge?: string }>("away", readCookie(request, AWAY));
   if (!held?.challenge || held.id !== "owner") return { error: "Start again on the device that is kept away from the house." };
+  if (!(await consumeChallenge(held.challenge))) return { error: "Start again on the device that is kept away from the house." };
   const { origin, rpID } = relyingParty(request);
   const verified = await verifyRegistrationResponse({
     response,
@@ -1945,8 +1987,8 @@ export function completeRecovery(
     await writeRecovery({});
     await recordInAudit("The owner seat was taken back with the recovery key. Every old device and sign-in was removed.");
     const secret = randomSecret();
-    const backups = Array.from({ length: 8 }, () => spareCode());
-    const cookie = waitCookie(sealBody("wait", { id: "owner", kind: "setup", secret, backup: backups.map(hashCode) }, 10 * 60 * 1000));
+    const backups = Array.from({ length: 8 }, () => strongSpareCode());
+    const cookie = waitCookie(sealBody("wait", { id: "owner", kind: "setup", secret, backup: backups.map(hashSpare) }, 10 * 60 * 1000));
     return { step: "setup" as const, secret, backups, cookie };
   });
 }

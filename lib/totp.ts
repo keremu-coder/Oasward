@@ -1,4 +1,5 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "crypto";
+import { codeOk, hashSecretCode, isHashed } from "./codehash";
 
 const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 
@@ -46,19 +47,53 @@ export function totpMatches(secret: string, token: string, at = Date.now()): boo
   return [-1, 0, 1].some((skew) => hotp(secret, counter + skew) === clean);
 }
 
+/** The older, fast hash. Kept so that spare codes made before the stronger ones still verify. Do not use it for new spare codes. */
 export function hashCode(code: string): string {
   return createHash("sha256").update(code.replace(/-/g, "").toUpperCase()).digest("hex");
 }
 
+const SPARE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const STRONG_SHAPE = /^[A-HJ-NP-Z2-9]{16}$/;
+
+function plain(code: string): string {
+  return code.replace(/[\s-]/g, "").toUpperCase();
+}
+
+/** A spare code kept as a salted, slow hash (scrypt), for the stronger 16-character codes. */
+export function hashSpare(code: string): string {
+  return hashSecretCode(plain(code));
+}
+
+/** True when the stored value is a strong (scrypt) spare-code hash, false for an older fast one. */
+export function isStrongSpareHash(stored: string): boolean {
+  return isHashed(stored);
+}
+
+/**
+ * Whether a typed code matches a stored spare-code hash, old format or new.
+ * Input that cannot be the format the stored hash was made from is refused without any hashing, so six typed numbers
+ * never cost a slow hash and the older codes keep working exactly as before.
+ */
 export function codeMatches(hash: string, code: string): boolean {
+  const typed = plain(code);
+  if (isHashed(hash)) return STRONG_SHAPE.test(typed) && codeOk(hash, typed);
+  // The older fast hash is also what the recovery key and invitation codes use, so it is compared exactly as it always was.
   const next = Buffer.from(hashCode(code));
   const prev = Buffer.from(hash);
   return next.length === prev.length && timingSafeEqual(next, prev);
 }
 
-export function spareCode(): string {
+/** The older spare code: eight hex characters, 32 bits. Kept only so tests can make the old shape. New codes use strongSpareCode. */
+export function legacySpareCode(): string {
   const raw = randomBytes(4).toString("hex").toUpperCase();
   return `${raw.slice(0, 4)}-${raw.slice(4)}`;
+}
+
+/** A spare code of sixteen characters from a 32-letter-and-number alphabet (80 bits), written as four groups of four. */
+export function strongSpareCode(): string {
+  const bytes = randomBytes(16);
+  const chars = Array.from(bytes, (byte) => SPARE_ALPHABET[byte & 31]).join("");
+  return chars.match(/.{4}/g)!.join("-");
 }
 
 /** How many 30-second steps the phone's clock is ahead (positive) or behind (negative) the server's, judged from numbers made by this key.

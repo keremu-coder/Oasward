@@ -21,7 +21,7 @@ import { setSeatVerifier, sourceOf } from "./flood";
 import { trialLeft, trialSentence } from "./trial";
 import { afterMiss, FREE_TRIES_ALL, tooMany, waitMs, type Strikes } from "./guard";
 import { checkSecret, checkSetupKey } from "./secret";
-import { hashCode, randomSecret, spareCode, totpMatches, codeMatches, clockSkew } from "./totp";
+import { hashCode, hashSpare, randomSecret, strongSpareCode, totpMatches, codeMatches, clockSkew } from "./totp";
 import { isSealed, lockBox, lockBoxFor, newDataKey, openAny, scopeOfSealed } from "./vault";
 
 const SEAT = "mavren-seat";
@@ -1068,8 +1068,8 @@ async function beginSignInNow(id: string, code: string, source: string, company:
     const earlier = openBody<Wait>("wait", waiting);
     const reuse = earlier && earlier.kind === "setup" && earlier.id === person.id && (earlier.co || "home") === scope && /^[A-Z2-7]{32}$/.test(earlier.secret) ? earlier.secret : null;
     const secret = reuse ?? randomSecret();
-    const backups = Array.from({ length: 8 }, () => spareCode());
-    const token = sealBody("wait", { id: person.id, kind: "setup", secret, backup: backups.map(hashCode), co: scope }, 10 * 60 * 1000);
+    const backups = Array.from({ length: 8 }, () => strongSpareCode());
+    const token = sealBody("wait", { id: person.id, kind: "setup", secret, backup: backups.map(hashSpare), co: scope }, 10 * 60 * 1000);
     return { step: "setup", secret, backups, cookie: waitCookie(token) };
   }
   const token = sealBody("wait", { id: person.id, kind: "factor", co: scope }, 10 * 60 * 1000);
@@ -1702,10 +1702,10 @@ export async function recoverSeat(
     await saveCode("owner", code);
     await recordInAudit("The owner reset his code from a device he holds, with a spare code.");
     const secret = randomSecret();
-    const backups = Array.from({ length: 8 }, () => spareCode());
+    const backups = Array.from({ length: 8 }, () => strongSpareCode());
     delete fresh.owner;
     await writeFactors(fresh);
-    const cookie = waitCookie(sealBody("wait", { id: "owner", kind: "setup", secret, backup: backups.map(hashCode) }, 10 * 60 * 1000));
+    const cookie = waitCookie(sealBody("wait", { id: "owner", kind: "setup", secret, backup: backups.map(hashSpare) }, 10 * 60 * 1000));
     return { step: "setup" as const, secret, backups, cookie };
   });
 }
@@ -1987,8 +1987,8 @@ export function completeRecovery(
     await writeRecovery({});
     await recordInAudit("The owner seat was taken back with the recovery key. Every old device and sign-in was removed.");
     const secret = randomSecret();
-    const backups = Array.from({ length: 8 }, () => spareCode());
-    const cookie = waitCookie(sealBody("wait", { id: "owner", kind: "setup", secret, backup: backups.map(hashCode) }, 10 * 60 * 1000));
+    const backups = Array.from({ length: 8 }, () => strongSpareCode());
+    const cookie = waitCookie(sealBody("wait", { id: "owner", kind: "setup", secret, backup: backups.map(hashSpare) }, 10 * 60 * 1000));
     return { step: "setup" as const, secret, backups, cookie };
   });
 }

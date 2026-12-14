@@ -107,3 +107,5 @@ Nothing below is FIXED AND VERIFIED: every item was tested locally only, CI has 
 - PR-G1a (2026-12-14): sites, departments and project placement in code (`db/core/068_sites_departments.sql`, test 70 passes locally). Not applied; no screen uses it. Group roll-up, site-scoped roles and legacy group migration are NOT built. Design in `docs/OASWARD_ENTERPRISE_STRUCTURE.md`. Category: foundation only.
 
 - PR-E1a (2026-12-14): document intelligence first layer in code (`lib/docintel.ts`, 7 tests pass locally, synthetic text; one synthetic PDF and PNG checked by hand). Not connected to uploads, no storage, no production worker, no external AI. Design and open decisions in `docs/OASWARD_DOCUMENT_INTELLIGENCE.md`. Category: Medium risk if anyone presents it as live.
+
+- PR-G2a (2026-12-14): investigations queue in code (`db/core/069_case_queue.sql`, test 71 passes locally): source, assignee, due date, overdue and unassigned call-outs. Not applied; no screen calls it yet. Category: foundation only.

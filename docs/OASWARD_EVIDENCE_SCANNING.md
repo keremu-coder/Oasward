@@ -27,3 +27,22 @@ A **demonstration company** uses a simulated scanner that recognises only the st
 
 ## Founder action
 Choose and run one engine, set its variables in Vercel, then upload the EICAR test file as a real company and confirm it is blocked, and a normal PDF becomes clean. Send me the result and I will update the evidence scanning status here.
+
+## Content checks before storing (added 2026-12-14, Phase 1B)
+
+`lib/filecheck.ts` runs after the first-bytes check and before anything is sealed or recorded. It is not malware scanning; it refuses files that are not what they claim or are built to hurt a viewer:
+
+- PNG: full chunk walk, header present, `IDAT` and `IEND` present, no more than 60 megapixels or 16,000 px a side, no large trailing data.
+- JPEG: frame header found, size within 60 megapixels, end marker present.
+- PDF: version header, `%%EOF` at the end, no active-content names (`/JavaScript`, `/JS`, `/Launch`, `/OpenAction`, `/AA`, `/EmbeddedFile`, `/RichMedia`, `/XFA`, `/SubmitForm`, `/ImportData`, `/GoToR`, `/GoToE`), names written with `#xx` escapes refused, at most 20,000 objects, each Flate stream unpacked with a 25 MB cap and 100 MB in total (zlib bomb).
+- Tested with synthetic buffers only (`lib/filecheck.test.ts`, 5 tests). Not tested with real-world scanner-grade malware, and a PDF that a real invoice tool wrote with one of those names will be refused; the person is told to print it to a new PDF.
+
+Still true: nothing is called clean without a scanner verdict, and no real ClamAV has been run by us.
+
+## Scanner deployment procedure (founder action; nothing here is live)
+
+1. Run ClamAV (`clamd`) on a small private machine in the same region as the database. Do not expose port 3310 to the internet; allow only the app's outbound addresses, or put it behind a service that requires a key (`OASWARD_SCAN_URL` + `OASWARD_SCAN_KEY`).
+2. Set `OASWARD_CLAMD_HOST` and `OASWARD_CLAMD_PORT` (or the HTTP pair) in the host's settings. Never in the repository or logs.
+3. Keep signatures current (`freshclam` daily) and alert if the database is older than 2 days.
+4. Test with the harmless EICAR string saved as a PDF-named file in a test company: it must end as `infected`, be impossible to open, and never be cleared by a rescan. Then stop the scanner and upload a good file: it must stay `pending` and be impossible to open. Then start it and use rescan: it must become `clean`.
+5. Only after step 4 is recorded in `docs/OASWARD_TEST_EVIDENCE.md` with the date may anyone say production scanning is active.

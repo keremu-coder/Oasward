@@ -31,7 +31,7 @@ test('evidence persistence holds the record lease but scanning releases it for a
     const result = await uploadDocument(
       { tenant: '11111111-1111-4111-8111-111111111111', owner: '22222222-2222-4222-8222-222222222222' },
       'co-12345678', '22222222-2222-4222-8222-222222222222',
-      { type: 'external_document', subjectType: 'invoice', subjectRef: 'invoice-1', name: 'invoice.pdf', mime: 'application/pdf', bytes: Buffer.from('%PDF-1.4 test') },
+      { type: 'external_document', subjectType: 'invoice', subjectRef: 'invoice-1', name: 'invoice.pdf', mime: 'application/pdf', bytes: Buffer.from('%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n') },
       { write: async () => { assert.equal(held, true); writes++; }, read: async () => null },
       async () => {
         assert.equal(held, false, 'external scanner cannot retain the shared record lease');

@@ -99,3 +99,5 @@ Nothing below is FIXED AND VERIFIED: every item was tested locally only, CI has 
 | S-CI | CI cannot run (GitHub billing) | NOT FIXED | founder to fix billing; until then no change is independently checked |
 
 - PR-F1b (2026-12-14): logistics-to-stock reconciliation questions added in code (`db/core/066_stock_trip_flags.sql`, test 68 passes locally; depends on unapproved 064). Not applied; thresholds unmeasured. Category: Medium risk until applied and tuned. Supplier risk holds not started.
+
+- PR-F1a (2026-12-14): hired-equipment payment above certified value is now held in code (`db/core/065_hire_payment_hold.sql`, test 67 passes locally). Not applied to production: waiting for approval, see `docs/security/migration-065-approval.md`. Category: Medium risk until applied. The remaining Phase 2 items (logistics-to-stock reconciliation, supplier risk holds) are not started.

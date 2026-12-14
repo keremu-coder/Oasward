@@ -97,3 +97,5 @@ Nothing below is FIXED AND VERIFIED: every item was tested locally only, CI has 
 | S-RECOVERY-STRICT | Recovery never tested on a real phone; strict device check not on | NEEDS OWNER APPROVAL | test first, then set `MAVREN_DEVICE_CHECK=strict` |
 | S-PENTEST | No independent penetration test | NOT FIXED | founder to commission |
 | S-CI | CI cannot run (GitHub billing) | NOT FIXED | founder to fix billing; until then no change is independently checked |
+
+- PR-F1b (2026-12-14): logistics-to-stock reconciliation questions added in code (`db/core/066_stock_trip_flags.sql`, test 68 passes locally; depends on unapproved 064). Not applied; thresholds unmeasured. Category: Medium risk until applied and tuned. Supplier risk holds not started.

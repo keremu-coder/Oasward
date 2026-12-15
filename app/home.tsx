@@ -1,8 +1,10 @@
 "use client";
 
-import type { ReactNode } from "react";
-import { moneyBoard, threatLevel, topThreats } from "@/lib/centre";
-import { naira, nairaFull, type Ledger } from "@/lib/ledger";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { activityFeed } from "@/lib/centre";
+import type { Ledger } from "@/lib/ledger";
+import type { Morning } from "@/lib/morning.server";
+import { buildOwnerHome, type CoreView } from "@/lib/ownerhome";
 import { pendingCount } from "./decide";
 
 export type OwnerView = "home" | "decide" | "holds" | "more";
@@ -48,7 +50,86 @@ export function Dock({ view, ledger, onGo }: { view: string; ledger: Ledger; onG
   );
 }
 
-/** One number, one button. What needs the owner now, and what Oasward found. */
+const TONE_MARK: Record<string, string> = { critical: "▲", review: "●", ok: "✓", info: "i", neutral: "–" };
+const TONE_WORD: Record<string, string> = { critical: "Critical", review: "Review", routine: "Routine" };
+
+function useCoreView(company: string): CoreView {
+  const [view, setView] = useState<{ company: string; core: CoreView }>({ company, core: { state: "loading" } });
+  useEffect(() => {
+    let live = true;
+    fetch("/api/core/morning", { cache: "no-store" })
+      .then(async (res) => {
+        if (!live) return;
+        if (res.status === 401 || res.status === 403 || res.status === 404) return setView({ company, core: { state: "not_configured" } });
+        if (!res.ok) return setView({ company, core: { state: "unavailable" } });
+        const morning = (await res.json()) as Morning;
+        setView({ company, core: { state: "ok", morning } });
+      })
+      .catch(() => { if (live) setView({ company, core: { state: "unavailable" } }); });
+    return () => { live = false; };
+  }, [company]);
+  // never show another company's figures while this one loads
+  return view.company === company ? view.core : { state: "loading" };
+}
+
+function FreezeControl({ frozen, company, onFreeze }: { frozen: boolean; company: string; onFreeze: (on: boolean) => void }) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const first = useRef<HTMLButtonElement>(null);
+  const back = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    first.current?.focus();
+    const key = (event: KeyboardEvent) => { if (event.key === "Escape") setOpen(false); };
+    document.addEventListener("keydown", key);
+    return () => { document.removeEventListener("keydown", key); back.current?.focus(); };
+  }, [open]);
+  useEffect(() => { setBusy(false); setOpen(false); }, [frozen]);
+  const confirm = () => { if (busy) return; setBusy(true); onFreeze(!frozen); };
+  return (
+    <div className={`oh-freeze ${frozen ? "on" : ""}`}>
+      <div>
+        <h2 className="oh-h">Payment freeze</h2>
+        <p className="oh-freeze-state" role="status">{frozen ? "Freeze active: every payment is stopped." : "Freeze off: payments follow your normal approvals."}</p>
+      </div>
+      <button type="button" ref={back} className={frozen ? "oh-btn" : "oh-btn oh-danger"} onClick={() => setOpen(true)} aria-haspopup="dialog">
+        {frozen ? "Lift the freeze…" : "Freeze every payment…"}
+      </button>
+      {open ? (
+        <div className="oh-scrim" onClick={(event) => { if (event.target === event.currentTarget) setOpen(false); }}>
+          <div className="oh-dialog" role="alertdialog" aria-modal="true" aria-labelledby="oh-fz-title" aria-describedby="oh-fz-body">
+            <h2 id="oh-fz-title">{frozen ? "Lift the payment freeze?" : "Freeze every payment?"}</h2>
+            <div id="oh-fz-body">
+              {frozen ? (
+                <ul>
+                  <li>Scope: {company || "this company"} only.</li>
+                  <li>Bills can be released again, each still needing the answers and approvals it needed before.</li>
+                  <li>Only the owner (chairman) can lift the freeze.</li>
+                </ul>
+              ) : (
+                <ul>
+                  <li>Scope: {company || "this company"} only. No other company is affected.</li>
+                  <li>Every bill release on the owner screens stops until you lift the freeze.</li>
+                  <li>It does not call back a payment that was already sent by the bank or made outside Oasward.</li>
+                  <li>Only the owner (chairman) can freeze or lift it. It uses your current signed-in session; it does not ask for a fresh sign-in or a written reason.</li>
+                  <li>The change is written to the record of this company.</li>
+                </ul>
+              )}
+            </div>
+            <div className="oh-dialog-actions">
+              <button type="button" ref={first} className="oh-btn" onClick={() => setOpen(false)}>Cancel</button>
+              <button type="button" className={frozen ? "oh-btn primary" : "oh-btn oh-danger solid"} onClick={confirm} disabled={busy} aria-busy={busy}>
+                {busy ? "Working…" : frozen ? "Yes, lift the freeze" : "Yes, freeze every payment"}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** What is happening, where money could be lost, and what needs the owner's decision. Real figures only; every state says what it is. */
 export function Home({
   ledger,
   company,
@@ -60,80 +141,120 @@ export function Home({
   onDecide: () => void;
   onFreeze: (on: boolean) => void;
 }) {
-  const waiting = pendingCount(ledger);
-  const board = moneyBoard(ledger);
-  const level = threatLevel(ledger);
-  const threats = topThreats(ledger, 3);
-  const more = Math.max(0, waiting - threats.length);
-  const frozen = ledger.frozen;
+  const core = useCoreView(company);
+  const [now] = useState(() => Date.now());
+  const home = useMemo(() => buildOwnerHome(ledger, core, now), [ledger, core, now]);
+  const shown = home.decisions.slice(0, 5);
+  const activity = activityFeed(ledger).slice(0, 6);
+  const p = home.protection;
+  const pTone = p.state === "clear" ? "ok" : p.state === "attention" || p.state === "frozen" ? "critical" : "review";
 
   return (
-    <section className="home" aria-label="Home">
-      <div className={`home-hero ${frozen ? "frozen" : level.level}`}>
-        <div className="home-top">
-          <span className="home-label">{frozen ? "Lockdown" : "Waiting on you"}</span>
-          <span className={`level ${level.level}`}>{level.title}</span>
+    <section className="oh" aria-label="Home">
+      <header className="oh-context">
+        <div>
+          <p className="oh-co">{company || "Your company"}</p>
+          <p className="oh-meta">Owner view · whole company{home.asOf ? ` · records as of ${new Date(home.asOf).toLocaleTimeString("en-NG", { hour: "2-digit", minute: "2-digit" })}` : ""}</p>
         </div>
-        {frozen ? (
-          <>
-            <p className="home-big small">Every payment is frozen</p>
-            <p className="home-line">Nothing leaves until you lift it.</p>
-            <button type="button" className="go" onClick={() => onFreeze(false)}>Lift the freeze</button>
-          </>
-        ) : waiting > 0 ? (
-          <>
-            <p className="home-big">{waiting}</p>
-            <p className="home-line">
-              {waiting === 1 ? "bill needs" : "bills need"} your answer. <strong>{nairaFull(board.held)}</strong> is held and has not moved.
-            </p>
-            <button type="button" className="go" onClick={onDecide}>Start deciding</button>
-          </>
-        ) : (
-          <>
-            <p className="home-big small">All clear</p>
-            <p className="home-line">Every bill has an answer. Oasward keeps watching new ones.</p>
-          </>
-        )}
-      </div>
+        <span className={`oh-level ${home.level}`}>{home.levelTitle}</span>
+      </header>
 
-      <div className="home-stats">
-        <div><span>Held</span><b>{naira(board.held)}</b></div>
-        <div><span>Refused</span><b>{naira(board.stopped)}</b></div>
-        <div><span>At risk</span><b className={board.atRisk > 0 ? "alert" : ""}>{naira(board.atRisk)}</b></div>
-      </div>
-
-      {threats.length ? (
-        <>
-          <h2 className="home-h">What Oasward found</h2>
-          <ul className="found">
-            {threats.map((row) => (
-              <li key={row.id}>
-                <button type="button" onClick={onDecide}>
-                  <i aria-hidden="true" />
-                  <span><strong>{row.title}</strong><small>{row.detail}</small></span>
-                  <em>{row.id}</em>
-                </button>
+      <div className={`oh-protect ${pTone}`} role="status">
+        <span className="oh-mark" aria-hidden="true">{TONE_MARK[pTone]}</span>
+        <div>
+          <h2 className="oh-protect-head">{p.headline}</h2>
+          <p className="oh-sub">{p.sentence}</p>
+          <ul className="oh-checks">
+            {p.checks.map((c) => (
+              <li key={c.id} className={c.state}>
+                <span aria-hidden="true">{c.state === "ok" ? "✓" : c.state === "attention" ? "▲" : "…"}</span>
+                <span>{c.label}: <strong>{c.text}</strong></span>
+                <span className="oh-sr">{c.state === "ok" ? "Checked, nothing open" : c.state === "attention" ? "Needs attention" : "Not checked"}</span>
               </li>
             ))}
-            {more > 0 ? (
-              <li>
-                <button type="button" onClick={onDecide}>
-                  <i className="gold" aria-hidden="true" />
-                  <span><strong>{more} more {more === 1 ? "bill needs" : "bills need"} a look</strong></span>
-                  <em>See all</em>
-                </button>
-              </li>
-            ) : null}
           </ul>
-        </>
-      ) : null}
+        </div>
+      </div>
 
-      {!frozen ? (
-        <button type="button" className="quiet" onClick={() => onFreeze(true)}>
-          Freeze every payment
-        </button>
-      ) : null}
-      {company ? <p className="home-co">{company}</p> : null}
+      <ul className="oh-tiles" aria-label="Overview">
+        {home.tiles.map((t) => (
+          <li key={t.id} className={`oh-tile ${t.tone} ${t.state}`}>
+            <span className="oh-tile-label">{t.label}</span>
+            <b className="oh-fig">{t.value}</b>
+            <span className="oh-badge"><span aria-hidden="true">{TONE_MARK[t.tone]}</span> {t.word}</span>
+            {t.note ? <span className="oh-note">{t.note}</span> : null}
+          </li>
+        ))}
+      </ul>
+
+      <div className="oh-cols">
+        <div className="oh-col">
+          <div className="oh-row-h">
+            <h2 className="oh-h">Needs your decision</h2>
+            {home.decisions.length > shown.length ? <button type="button" className="oh-link" onClick={onDecide}>See all {home.decisions.length}</button> : null}
+          </div>
+          {shown.length === 0 ? (
+            <p className="oh-empty">{ledger.frozen ? "Payments are frozen." : "Nothing is waiting for you. New bills and decisions appear here."}</p>
+          ) : (
+            <ul className="oh-decisions">
+              {shown.map((d) => (
+                <li key={d.id} className={`oh-decision ${d.severity}`}>
+                  <div className="oh-decision-top">
+                    <span className={`oh-sev ${d.severity}`}><span aria-hidden="true">{d.severity === "critical" ? "▲" : "●"}</span> {TONE_WORD[d.severity]}</span>
+                    {d.amount ? <b className="oh-fig sm">{d.amount}</b> : null}
+                  </div>
+                  <strong className="oh-decision-title">{d.title}</strong>
+                  <p className="oh-why">{d.why}</p>
+                  <dl className="oh-facts">
+                    {d.who ? <div><dt>Asked by</dt><dd>{d.who}</dd></div> : null}
+                    {d.where ? <div><dt>Site</dt><dd>{d.where}</dd></div> : null}
+                    <div><dt>Evidence</dt><dd>{d.evidence}</dd></div>
+                    {d.waiting ? <div><dt>Waiting</dt><dd>{d.waiting}</dd></div> : null}
+                    <div><dt>Authority</dt><dd>{d.authority}</dd></div>
+                  </dl>
+                  {d.href ? <a className="oh-btn" href={d.href}>Open the record</a> : <button type="button" className="oh-btn" onClick={onDecide}>Review and decide</button>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <div className="oh-col">
+          <h2 className="oh-h">Findings to check</h2>
+          {core.state === "loading" ? <p className="oh-empty">Loading findings from the records…</p>
+            : core.state === "unavailable" ? <p className="oh-empty warn">Findings could not be loaded. They are not shown as zero. Try again shortly.</p>
+            : core.state === "not_configured" ? <p className="oh-empty">The records view is not set up for this company, so only the bills above are checked.</p>
+            : home.findings.length === 0 ? <p className="oh-empty">No stock, fuel, invoice or payment exceptions are open.</p>
+            : (
+              <ul className="oh-findings">
+                {home.findings.slice(0, 6).map((f) => (
+                  <li key={f.id}>
+                    <a href={f.href}>
+                      <span className={`oh-sev ${f.severity}`}><span aria-hidden="true">{f.severity === "critical" ? "▲" : "●"}</span> {TONE_WORD[f.severity]}</span>
+                      <strong>{f.title}</strong>
+                      <small>{f.module}{f.amount ? ` · ${f.amount}` : ""}{f.detail ? ` · ${f.detail}` : ""}</small>
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+          <h2 className="oh-h">Recent activity</h2>
+          {activity.length === 0 ? <p className="oh-empty">No activity yet.</p> : (
+            <ol className="oh-timeline">
+              {activity.map((a) => (
+                <li key={a.id} className={a.tone}>
+                  <span className="oh-t-text">{a.text}</span>
+                  <small>{a.actor} · {a.at}</small>
+                </li>
+              ))}
+            </ol>
+          )}
+          <p className="oh-note">Activity is a record. It cannot be edited or removed here.</p>
+        </div>
+      </div>
+
+      <FreezeControl frozen={home.frozen} company={company} onFreeze={onFreeze} />
     </section>
   );
 }

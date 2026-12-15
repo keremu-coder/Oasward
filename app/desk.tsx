@@ -48,7 +48,6 @@ import {
   sameGoods,
   setIndustry,
   setRollout,
-  statusLabel,
   statusOf,
   todayStamp,
   totals,
@@ -66,6 +65,7 @@ import { validPin } from "@/lib/devicelock";
 import { clearYard, deviceState, hasUnsent, isUnlocked, loadYard, lockYard, saveYard, setPin, syncOutbox, unlock, type CompanyDraft, type SyncOutcome, type YardCompany } from "@/lib/yard";
 import { Decide } from "./decide";
 import { Dock, Home, MoreView } from "./home";
+import { billCounts, billLine } from "@/lib/billstatus";
 
 const DOOR_NAMES = [
   { id: "owner", name: "The owner", hasCode: true },
@@ -1966,6 +1966,7 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
               <button type="submit" className="primary">File it under my name</button>
             </form>
           ) : null}
+          <BillsSummary ledger={ledger} live={live} />
           <div className="chips">
             {(
               [
@@ -2376,6 +2377,25 @@ export function DeskView({
   );
 }
 
+export function BillsSummary({ ledger, live }: { ledger: Ledger; live: boolean }) {
+  const c = billCounts(ledger, live);
+  const items: [string, number, string][] = [
+    ["▲ Hard stop", c.hard, "critical"],
+    ["● Needs proof", c.proof, "review"],
+    ["● Needs the owner", c.owner, "review"],
+    ["i Ready for second key", c.ready, "info"],
+    ...(live ? ([["● Released, not confirmed paid", c.releasedUnconfirmed, "review"], ["✓ Paid, confirmed", c.paid, "ok"]] as [string, number, string][]) : []),
+    ["– Refused", c.refused, "neutral"],
+  ];
+  return (
+    <ul className="bill-summary" aria-label="Bills by status">
+      {items.map(([label, n, tone]) => (
+        <li key={label} className={`${tone} ${n === 0 ? "zero" : ""}`}><b className="oh-fig sm">{n}</b><span>{label}</span></li>
+      ))}
+    </ul>
+  );
+}
+
 export function HoldCard({
   payment,
   ledger,
@@ -2418,6 +2438,7 @@ export function HoldCard({
   const flags = flagsFor(payment, ledger);
   const block = releaseBlock(payment, ledger);
   const proofBlock = confirmBlock(payment, ledger);
+  const line = billLine(payment, ledger, live);
   return (
     <article className="hold">
       <div className="hold-head">
@@ -2431,10 +2452,11 @@ export function HoldCard({
       </div>
       <div className="tags">
         <span className={`tag ${status === "hard" ? "hard" : status === "needs-proof" ? "proof" : status === "needs-owner" ? "watch" : status === "ready" ? "ready" : ""}`}>
-          {statusLabel(status)}
+          <span aria-hidden="true">{line.mark}</span> {line.label}
         </span>
         <span className="tag">{payment.site}</span>
       </div>
+      <p className="oh-note bill-note">{line.note}</p>
       <div className="actions" style={{ marginTop: 12 }}>
         <button type="button" onClick={onToggle}>
           {open ? "Close" : "Open"}

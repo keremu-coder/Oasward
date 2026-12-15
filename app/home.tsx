@@ -144,7 +144,8 @@ export function Home({
   const core = useCoreView(company);
   const [now] = useState(() => Date.now());
   const home = useMemo(() => buildOwnerHome(ledger, core, now), [ledger, core, now]);
-  const shown = home.decisions.slice(0, 5);
+  const bills = home.decisions.filter((d) => d.source === "bills");
+  const records = home.decisions.filter((d) => d.source === "records");
   const activity = activityFeed(ledger).slice(0, 6);
   const p = home.protection;
   const pTone = p.state === "clear" ? "ok" : p.state === "attention" || p.state === "frozen" ? "critical" : "review";
@@ -187,43 +188,44 @@ export function Home({
         ))}
       </ul>
 
+      {bills.length > 0 ? (
+        <div className={`oh-waiting ${bills[0].severity}`}>
+          <div>
+            <span className={`oh-sev ${bills[0].severity}`}><span aria-hidden="true">{bills[0].severity === "critical" ? "▲" : "●"}</span> {bills.length} {bills.length === 1 ? "bill needs" : "bills need"} your answer</span>
+            <p className="oh-why">Most urgent: {bills[0].title}{bills[0].amount ? ` · ${bills[0].amount}` : ""}</p>
+          </div>
+          <button type="button" className="oh-btn primary" onClick={onDecide}>Decide</button>
+        </div>
+      ) : null}
+
       <div className="oh-cols">
         <div className="oh-col">
-          <div className="oh-row-h">
-            <h2 className="oh-h">Needs your decision</h2>
-            {home.decisions.length > shown.length ? <button type="button" className="oh-link" onClick={onDecide}>See all {home.decisions.length}</button> : null}
-          </div>
-          {shown.length === 0 ? (
-            <p className="oh-empty">{ledger.frozen ? "Payments are frozen." : "Nothing is waiting for you. New bills and decisions appear here."}</p>
-          ) : (
-            <ul className="oh-decisions">
-              {shown.map((d) => (
-                <li key={d.id} className={`oh-decision ${d.severity}`}>
-                  <div className="oh-decision-top">
+          <h2 className="oh-h">Waiting in your records</h2>
+          {core.state === "loading" ? <p className="oh-empty">Loading from the records…</p>
+            : core.state === "unavailable" ? <p className="oh-empty warn">The records could not be loaded. They are not shown as empty. Try again shortly.</p>
+            : core.state === "not_configured" ? <p className="oh-empty">The records view is not set up for this company. Bills are in the Decide and Bills tabs.</p>
+            : records.length === 0 ? <p className="oh-empty">No payroll, order, project, hire or crew decisions are waiting.</p>
+            : (
+              <ul className="oh-decisions">
+                {records.map((d) => (
+                  <li key={d.id} className={`oh-decision ${d.severity}`}>
                     <span className={`oh-sev ${d.severity}`}><span aria-hidden="true">{d.severity === "critical" ? "▲" : "●"}</span> {TONE_WORD[d.severity]}</span>
-                    {d.amount ? <b className="oh-fig sm">{d.amount}</b> : null}
-                  </div>
-                  <strong className="oh-decision-title">{d.title}</strong>
-                  <p className="oh-why">{d.why}</p>
-                  <dl className="oh-facts">
-                    {d.who ? <div><dt>Asked by</dt><dd>{d.who}</dd></div> : null}
-                    {d.where ? <div><dt>Site</dt><dd>{d.where}</dd></div> : null}
-                    <div><dt>Evidence</dt><dd>{d.evidence}</dd></div>
-                    {d.waiting ? <div><dt>Waiting</dt><dd>{d.waiting}</dd></div> : null}
-                    <div><dt>Authority</dt><dd>{d.authority}</dd></div>
-                  </dl>
-                  {d.href ? <a className="oh-btn" href={d.href}>Open the record</a> : <button type="button" className="oh-btn" onClick={onDecide}>Review and decide</button>}
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
+                    <strong className="oh-decision-title">{d.title}</strong>
+                    <p className="oh-why">{d.why}</p>
+                    <dl className="oh-facts">
+                      {d.waiting ? <div><dt>Waiting</dt><dd>{d.waiting}</dd></div> : null}
+                      <div><dt>Authority</dt><dd>{d.authority}</dd></div>
+                    </dl>
+                    <a className="oh-btn" href={d.href ?? "#"}>Open the record</a>
+                  </li>
+                ))}
+              </ul>
+            )}
 
-        <div className="oh-col">
           <h2 className="oh-h">Findings to check</h2>
           {core.state === "loading" ? <p className="oh-empty">Loading findings from the records…</p>
             : core.state === "unavailable" ? <p className="oh-empty warn">Findings could not be loaded. They are not shown as zero. Try again shortly.</p>
-            : core.state === "not_configured" ? <p className="oh-empty">The records view is not set up for this company, so only the bills above are checked.</p>
+            : core.state === "not_configured" ? <p className="oh-empty">The records view is not set up for this company, so only the bills are checked.</p>
             : home.findings.length === 0 ? <p className="oh-empty">No stock, fuel, invoice or payment exceptions are open.</p>
             : (
               <ul className="oh-findings">
@@ -238,7 +240,9 @@ export function Home({
                 ))}
               </ul>
             )}
+        </div>
 
+        <div className="oh-col">
           <h2 className="oh-h">Recent activity</h2>
           {activity.length === 0 ? <p className="oh-empty">No activity yet.</p> : (
             <ol className="oh-timeline">

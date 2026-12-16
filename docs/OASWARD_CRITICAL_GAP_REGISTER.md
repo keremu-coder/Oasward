@@ -111,3 +111,5 @@ Nothing below is FIXED AND VERIFIED: every item was tested locally only, CI has 
 - PR-U1 (2026-12-15): owner Home redesigned (see `docs/OASWARD_OWNER_HOME_REDESIGN.md`). Verified in a browser harness only, not in the real app; navigation restructure, charts, onboarding states and company switcher not done. Category: Medium risk until checked in the real app on a preview deployment.
 
 - PR-G2a (2026-12-14): investigations queue in code (`db/core/069_case_queue.sql`, test 71 passes locally): source, assignee, due date, overdue and unassigned call-outs. Not applied; no screen calls it yet. Category: foundation only.
+
+- PR-H1 (2026-12-16): payment freeze across both payment systems and permanent refused-attempt records in code (`db/core/070_payment_freeze.sql`, `071_security_attempts.sql`; development only, NOT approved for production, applied only to throwaway databases). Tests 72 to 75 pass locally. Real-phone recovery and real notification delivery are NOT tested. See `docs/OASWARD_PAYMENT_FREEZE_AND_SECURITY_AUDIT.md`.

@@ -80,3 +80,7 @@ Read `docs/security/legacy-store-migration-plan.md`, `docs/security/fraud-detect
 ## A-CUMULATIVE (2026-12-05)
 
 `db/core/052_cumulative_approval.sql` adds `procurement_policy.cumulative_window_days` (default 7), `core.supplier_exposure`, and replaces `decide_purchase_order` and `approve_payment` (copied from 025 with the cumulative check added). Apply order if the founder agrees: 050, 051, 052. Each is independent in effect; 052 is the one that adds friction for real users. Founder decision recorded in `docs/security/fraud-detection-measurement.md`.
+
+## Handover 2026-12-16
+
+Migrations 070 and 071 are development only and not approved for production; apply nothing without backup and owner approval. Code falls back to the bill-book freeze if 070 is missing and refuses releases if the freeze cannot be read. #232 must not merge alone; merge #233 on top of it only on the owner's word.

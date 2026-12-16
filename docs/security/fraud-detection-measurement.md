@@ -15,7 +15,7 @@ Run `bash db/measure/run.sh`. It runs two labelled sets and fails the build if d
 
 | Set | What it is | Result |
 |---|---|---|
-| A. Supplier invoice patterns (`fraud_eval.sql`) | 18 variants, 11 of them evasions, 9 look-alikes, 120 ordinary suppliers | 16 of 18 flagged. A 17th (an uneven two-piece split) is stopped by the cumulative approval control, not flagged. Look-alikes flagged 5 of 9. Ordinary suppliers flagged 10 of 60 (mid-size) and 6 of 60 (small), unchanged by 064 |
+| A. Supplier invoice patterns (`fraud_eval.sql`) | 18 variants, 11 of them evasions, 9 look-alikes, 120 ordinary suppliers | After 070: 18 of 18 flagged, including the three harder evasions. Look-alikes flagged 5 of 9. Ordinary suppliers flagged 0 of 60 (mid-size) and 0 of 60 (small). Before 070 this was 16 of 18, and 10 of 60 and 6 of 60. The quieter ordinary set is because a long invoice history is no longer asked about a split or a near-copy. It is not a real-world rate |
 | B. Insider and procurement types (`fraud_eval_wide.sql`, tuned) | 26 fraud variants across 13 types (12 evasions), 3 more the database refuses outright, 8 look-alikes, 190 ordinary records | 26 of 26 flagged and 3 of 3 refused. Look-alikes flagged 1 of 8 (two real people with one common name). Ordinary records flagged 0 of 190 |
 | C. Holdout (in the same file, `holdout:` types) | 14 variants written after the rules were fixed, never used to tune | First look: 4 of 14. After fixing the five defensible gaps (middle-name and one-letter name duplicates, leading-zero heat numbers, a worker paid into a replaced supplier account, close-together large invoices) and keeping false alarms at zero: 8 of 14. Those five are now tuned; the holdout needs rewriting before it can be used as a holdout again |
 
@@ -95,7 +95,7 @@ What this does **not** mean: it is not a real-world catch rate. The ordinary sup
 - **Pieces spread over more than the window** (31 days at most): by then they are separate purchases.
 - **Totals that stay under the limit:** by definition within what the policy lets finance approve alone; lowering that is a business choice.
 - **Invoices at 780k** on a short history are now a clustered-size question (migration 064) and stayed detected. Lowering that band for every supplier would still flood a busy account. These do not avoid any approval, so they are not a control gap.
-- **Amounts 2 percent apart:** ordinary invoices differ by that much constantly; the order cap and the match stop the duplicate being paid.
+- **Amounts 2 percent apart** on a short history (8 or fewer invoices in 180 days), both at least half the approval limit, within 7 days: asked about since 070. The same pair inside a longer history is left alone, because ordinary invoices differ by that much. The order cap and the match still stop the duplicate being paid.
 - **Foreign-currency invoices with no confirmed rate:** cannot be valued; a payment in that currency is refused until a rate is confirmed.
 - **Insider flags** are measured separately in `fraud_eval_wide.sql` (see Current results).
 

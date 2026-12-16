@@ -15,6 +15,11 @@ export const LABELS: Record<Label, { name: string; means: string; notMeans: stri
 };
 
 const BY_RULE: Record<string, Label> = {
+  // stock trips (migration 066)
+  trip_surplus: "anomaly",
+  stock_trip_unstarted: "control_deviation",
+  stock_trip_overdue: "control_deviation",
+  driver_repeated_short: "suspicious_pattern",
   // supplier flags
   account_recently_verified: "verification_incomplete",
   account_changed_before: "potential_risk",

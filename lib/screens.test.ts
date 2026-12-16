@@ -59,7 +59,7 @@ const MARK: Record<(typeof PANELS)[number], string> = {
   week: "Week for the owner",
   gates: "A live bill stays shut",
   bank: "This book does not sit on the account",
-  lock: "Lock down every payment",
+  lock: "The payment freeze stops every bill release",
 };
 
 function noop() {}
@@ -285,7 +285,7 @@ test("practice company renders every screen without throwing", () => {
     React.createElement(ui.Centre, { ledger: frozen, offline: false, company: "Practice", onOpen: noop, onFreeze: noop, onChange: noop }),
     "frozen today",
   );
-  assert.match(held, /Everything is held|Lockdown/);
+  assert.match(held, /Everything is held|Payments frozen/);
 
   const parsed = ui.parseStatement("Date,Debit,Credit,Account,Narration,Balance\n05/11/2026,1000,,0123456789,Diesel,9000\n");
   assert.ok("ok" in parsed, "error" in parsed ? parsed.error : "");
@@ -361,8 +361,8 @@ test("the owner's home, dock and one-bill flow render for a practice book, an em
   const practiceBook = { ...practice(), role: "chairman" };
   const noop2 = () => undefined;
   const home = paint(React.createElement(ui.Home, { ledger: practiceBook, company: "Practice", onDecide: noop2, onFreeze: noop2 }), "home");
-  assert.match(home, /Waiting on you/);
-  assert.match(home, /Start deciding/);
+  assert.match(home, /bills? need(<!-- -->)? ?(<!-- -->)? ?your answer/);
+  assert.match(home, />Decide</);
   const dock = paint(React.createElement(ui.Dock, { view: "home", ledger: practiceBook, onGo: noop2 }), "dock");
   assert.match(dock, /Decide/);
   const decide = paint(React.createElement(ui.Decide, { ledger: practiceBook, onRelease: noop2, onRefuse: noop2, onDone: noop2 }), "decide");
@@ -371,11 +371,13 @@ test("the owner's home, dock and one-bill flow render for a practice book, an em
   paint(React.createElement(ui.MoreView, { onOpen: noop2 }), "more");
 
   const frozen = paint(React.createElement(ui.Home, { ledger: { ...practiceBook, frozen: true }, company: "Practice", onDecide: noop2, onFreeze: noop2 }), "frozen home");
-  assert.match(frozen, /Lift the freeze/);
+  assert.match(frozen, /Lift the payment freeze/);
 
   const empty = { ...liveEmpty(), role: "chairman" };
   const clear = paint(React.createElement(ui.Home, { ledger: empty, company: "Harbour Test", onDecide: noop2, onFreeze: noop2 }), "empty home");
-  assert.match(clear, /All clear/);
+  assert.doesNotMatch(clear, /All clear/);
+  assert.match(clear, /Some checks have not completed|Bank activity/);
   const none = paint(React.createElement(ui.Decide, { ledger: empty, onRelease: noop2, onRefuse: noop2, onDone: noop2 }), "empty decide");
-  assert.match(none, /Nothing is waiting on you/);
+  assert.match(none, /No bills are waiting for your answer/);
+  assert.match(none, /does not mean the company has no risks/);
 });

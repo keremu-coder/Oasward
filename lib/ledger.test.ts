@@ -295,7 +295,7 @@ test("the same invoice number is one bill", () => {
 
 test("a freeze stops every payment, and an officer cannot set it", () => {
   const frozen = { ...initialLedger(), frozen: true, role: "chairman" as const };
-  assert.match(releaseBlock(paymentById("PW-0901"), frozen) ?? "", /frozen/);
+  assert.match(releaseBlock(paymentById("PW-0901"), frozen) ?? "", /freeze is on/);
   const finance = { ...initialLedger(), role: "finance" as const };
   assert.equal(seatChange(finance, { ...finance, frozen: true }, "finance"), ownerOnly("finance"));
 });

@@ -1,3 +1,4 @@
+import { recordSeatRefusal } from "@/lib/seatrefusal.server";
 import { exclusive } from "@/lib/exclusive";
 import { acceptLedger, alertCompany, forPerson, liveSeat, readCompany, readCookie, readGroup, readLedger, refuseCrossSite, scopeOf, trialView, writeLedger } from "@/lib/door.server";
 import { tellIfNew } from "@/lib/alert.server";
@@ -78,10 +79,10 @@ export const POST = serial(async (request: Request) => {
         }
         return Response.json({ error: result.error }, { status: 403 });
       }
-      // The freeze is switched in the database first. If it cannot be lifted there, it is not lifted here either.
+      // The freeze is never changed here. Turning it on or off needs the owner's fresh six numbers and goes through /api/freeze,
+      // which saves the database first. A bill-book save that tries to change it is refused, so no session alone can do it.
       if (Boolean(result.ok.frozen) !== Boolean(stored.frozen)) {
-        const saved = await writeFreeze(key, book.name, Boolean(result.ok.frozen), result.ok.frozen ? "Owner froze payments" : "Owner lifted the freeze");
-        if ("error" in saved && !result.ok.frozen) return Response.json({ error: saved.error }, { status: 503 });
+        return Response.json({ error: "Freezing or lifting payments needs your six numbers. Use the Payment freeze button." }, { status: 403 });
       }
       await writeLedger(result.ok, scope);
       // Copy any new owner decision into the core database. This runs after the live save, ignores its own failures,
@@ -109,6 +110,7 @@ export const PUT = serial(async (request: Request) => {
   const person = await liveSeat(readCookie(request));
   if (!person) return Response.json({ error: "Sign in as yourself." }, { status: 401 });
   if (person.role !== "chairman") {
+    await recordSeatRefusal(person, "sample_restore");
     return Response.json({ error: "Only the company owner can restore the sample. A decision cannot be wiped." }, { status: 403 });
   }
   try {

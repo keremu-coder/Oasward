@@ -97,3 +97,5 @@ Decided not to change: unknown seat names are not locked after repeated misses. 
 Founder items raised by this work: GitHub billing so CI runs; test recovery on a real phone before `MAVREN_DEVICE_CHECK=strict`; approve or decline the #211 SQL and migration 064; a monitored security contact for `security.txt`; firewall rules; an independent penetration test.
 
 Hardening round 2026-12-16: migrations 070 (payment freeze) and 071 (security attempts) added, development only. Routes wired, recovery wait floor 72 hours, refused attempts recorded. PRs #232 and #233 stay open and unmerged.
+
+Final correction round 2026-12-17: freeze now needs fresh six numbers via /api/freeze; failed database writes stop the change; screens state real coverage; INSERT paths guarded in 070 (dev only); more refusals recorded. PRs #232 and #233 stay open and unmerged.

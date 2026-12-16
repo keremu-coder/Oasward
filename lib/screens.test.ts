@@ -59,7 +59,7 @@ const MARK: Record<(typeof PANELS)[number], string> = {
   week: "Week for the owner",
   gates: "A live bill stays shut",
   bank: "This book does not sit on the account",
-  lock: "The payment freeze stops every bill release",
+  lock: "The payment freeze stops Oasward from releasing payments",
 };
 
 function noop() {}

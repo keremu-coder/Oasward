@@ -217,6 +217,7 @@ export function Centre({
       {today ? (
         <Today
           ledger={ledger}
+          company={company}
           onOpen={onOpen}
           onChange={onChange}
           onFreeze={onFreeze}
@@ -313,6 +314,7 @@ export function Centre({
 
 function Today({
   ledger,
+  company,
   onOpen,
   onChange,
   onFreeze,
@@ -320,6 +322,7 @@ function Today({
   onBank,
 }: {
   ledger: Ledger;
+  company?: string;
   onOpen: (id: string) => void;
   onChange: (next: Ledger, message: string) => void;
   onFreeze: (on: boolean) => void;
@@ -371,7 +374,7 @@ function Today({
         <button type="button" className="primary" onClick={onBank}>Open the account</button>
       ) : null}
       {card.action === "lift" ? (
-        <button type="button" className="primary" onClick={() => onFreeze(false)}>Lift it</button>
+        <FreezeControl compact frozen company={company ?? ""} onFreeze={onFreeze} />
       ) : null}
       {ledger.role === "chairman" && !ledger.pace ? (
         <button type="button" className="ghost" onClick={() => onChange({ ...ledger, pace: true }, "Pace is on. A clean bill can move.")}>
@@ -1756,7 +1759,7 @@ export function BankPanel({ ledger, company, onChange }: { ledger: Ledger; compa
 function Lock({ ledger, company, onFreeze }: { ledger: Ledger; company: string; onFreeze: (on: boolean) => void }) {
   return (
     <>
-      <p className="muted">The payment freeze stops every bill release on the owner screens, until the owner lifts it. A bill already sent is not called back. The bank is not frozen: a payment from the bank app, a branch or a standing order can still leave. Payments handled in the company records, such as Payments held for you, are not stopped yet. The next statement you paste holds everything here until you file what the bank said.</p>
+      <p className="muted">The payment freeze stops Oasward from releasing payments, in the bill book and, when the company-records freeze is available, in the company records too. Open the freeze to see exactly what it can stop right now. A payment already sent to the bank is not called back, and a payment made outside Oasward (the bank app, a branch, a standing order) is not stopped. Only the owner can turn it on or off, with a fresh six-number check. The next statement you paste holds everything here until you file what the bank said.</p>
       {ledger.role === "chairman" ? (
         <FreezeControl compact frozen={Boolean(ledger.frozen)} company={company} onFreeze={onFreeze} />
       ) : (

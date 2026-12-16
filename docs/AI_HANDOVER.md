@@ -84,3 +84,7 @@ Read `docs/security/legacy-store-migration-plan.md`, `docs/security/fraud-detect
 ## Handover 2026-12-16
 
 Migrations 070 and 071 are development only and not approved for production; apply nothing without backup and owner approval. Code falls back to the bill-book freeze if 070 is missing and refuses releases if the freeze cannot be read. #232 must not merge alone; merge #233 on top of it only on the owner's word.
+
+## Handover 2026-12-17
+
+/api/freeze is the only freeze switch and needs the owner six numbers. 070 and 071 remain development only and are not approved for production. A six-number code is reusable inside its roughly 90 second window (existing behaviour).

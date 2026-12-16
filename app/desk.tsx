@@ -531,17 +531,12 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
 
   const figures = useMemo(() => (ledger ? totals(ledger) : null), [ledger, booksTick]);
 
+  // Called only after the server confirmed the change (with the owner's fresh six numbers) and wrote every store that holds the freeze.
+  // Nothing is queued for later and nothing is shown as changed before then.
   function freeze(on: boolean) {
     if (!ledger) return;
-    const blocked = ownerOnly(ledger.role);
-    if (blocked) {
-      setNotice(blocked);
-      return;
-    }
-    update(
-      { ...ledger, frozen: on },
-      on ? "Payment freeze is on. Bills cannot be released until you lift it." : "The freeze is lifted.",
-    );
+    setLedger({ ...ledger, frozen: on });
+    setNotice(on ? "Payment freeze is on. Oasward will not release a payment until you lift it." : "The freeze is lifted.");
   }
 
   function setLine(line: number) {
@@ -1703,7 +1698,7 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
         <p>
           {ledger.role === "chairman"
             ? ledger.frozen
-              ? "Payment freeze is on. Bills cannot be released until you lift it."
+              ? "Payment freeze is on. Oasward will not release a payment until you lift it."
               : "One door for every department. You say yes or no."
             : `${seat.person}. ${seat.limit}`}
         </p>

@@ -208,7 +208,7 @@ export function threatLevel(ledger: Ledger): { level: Level; title: string; sent
     return {
       level: "lockdown",
       title: "Payments frozen",
-      sentence: "The payment freeze is on. No bill can be released until you lift it.",
+      sentence: "The payment freeze is on. Oasward will not release a payment until you lift it. Payments made outside Oasward are not affected.",
     };
   }
   const board = moneyBoard(ledger);

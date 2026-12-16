@@ -1,3 +1,4 @@
+import { recordSeatRefusal } from "@/lib/seatrefusal.server";
 import { alertCompany, confirmCompanyOwnerPhone, isCompanyOwner, liveSeat, readBankLink, readCookie, refuseCrossSite, writeBankLink, scopeOf } from "@/lib/door.server";
 import { feedReady, pullAccount, startLink } from "@/lib/feed.server";
 import { siteOrigin } from "@/lib/site";
@@ -42,7 +43,10 @@ export async function POST(request: Request) {
     if (pulled.account && pulled.account !== link.account) await writeBankLink({ id: link.id, account: pulled.account }, company);
     return Response.json({ ok: true, lines: pulled.ok, account: `····${pulled.account.slice(-4)}` });
   }
-  if (!isCompanyOwner(person)) return Response.json({ error: "Only this company's owner can link the bank." }, { status: 403 });
+  if (!isCompanyOwner(person)) {
+    await recordSeatRefusal(person, "bank_link");
+    return Response.json({ error: "Only this company's owner can link the bank." }, { status: 403 });
+  }
   const confirmed = await confirmCompanyOwnerPhone(request, body.code ?? "");
   if ("error" in confirmed) return Response.json({ error: confirmed.error }, { status: confirmed.locked ? 429 : 401 });
   const email = typeof body.email === "string" ? body.email.trim() : "";

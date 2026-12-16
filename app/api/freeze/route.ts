@@ -1,0 +1,90 @@
+import { exclusive } from "@/lib/exclusive";
+import { acceptLedger, confirmCompanyOwnerPhone, forPerson, liveSeat, readCompany, readCookie, readGroup, readLedger, refuseCrossSite, scopeOf, writeLedger } from "@/lib/door.server";
+import { serial } from "@/lib/store";
+import { readFreeze, writeFreeze } from "@/lib/freeze.server";
+import { coreOwner } from "@/lib/support.server";
+import { coreEnabled } from "@/lib/core.server";
+import { recordRefusal } from "@/lib/securityaudit.server";
+
+// The company-wide payment freeze: read its state, turn it on, lift it.
+//
+// Turning it on or off needs the owner's own seat AND a fresh proof of the owner's six numbers (the same check that guards a held-payment
+// release). A signed-in session alone is not enough, and no staff seat can do it. The database is told first. If the database cannot be
+// told, nothing is changed here and the owner is told it failed. Success is reported only after every store that holds the freeze has been written.
+
+async function key(person: { id: string }, scope: string | undefined): Promise<string> {
+  const group = await readGroup();
+  return scope ?? group.openBy[person.id] ?? group.open ?? "home";
+}
+
+const noStore = { "cache-control": "no-store" };
+
+/** What a screen may say: "database" only when the database freeze exists and answered. */
+function coverage(state: string): "database" | "bill_book_only" | "unknown" {
+  if (state === "on" || state === "off") return "database";
+  if (state === "unreadable") return "unknown";
+  return "bill_book_only";
+}
+
+export async function GET(request: Request) {
+  const foreign = refuseCrossSite(request);
+  if (foreign) return foreign;
+  const person = await liveSeat(readCookie(request));
+  if (!person) return Response.json({ error: "Sign in as yourself." }, { status: 401 });
+  const scope = scopeOf(person);
+  const book = await readCompany(person.id, scope);
+  const read = await readFreeze(await key(person, scope), book.name);
+  const stored = await readLedger(scope);
+  return Response.json({ state: read.state, coverage: coverage(read.state), frozen: read.state === "on" || Boolean(stored.frozen) }, { headers: noStore });
+}
+
+export const POST = serial(async (request: Request) => {
+  const foreign = refuseCrossSite(request);
+  if (foreign) return foreign;
+  const person = await liveSeat(readCookie(request));
+  if (!person) return Response.json({ error: "Sign in as yourself." }, { status: 401 });
+  const body = (await request.json().catch(() => null)) as { on?: unknown; code?: unknown } | null;
+  if (typeof body?.on !== "boolean") return Response.json({ error: "Say whether to freeze or lift." }, { status: 400 });
+  const on = body.on;
+  const scope = scopeOf(person);
+  const refuse = async (reason: string) => {
+    if (!coreEnabled()) return;
+    const book = await readCompany(person.id, scope);
+    await coreOwner(await key(person, scope), book.name)
+      .then((who) => recordRefusal({ tenant: who.tenant, seat: person.id, action: "payment.freeze_refused", subjectType: "bill_book", subjectRef: "payment_freeze", reason }))
+      .catch(() => undefined);
+  };
+  if (person.role !== "chairman") {
+    await refuse("owner_authority_required");
+    return Response.json({ error: "Only the company owner can freeze or lift payments." }, { status: 403 });
+  }
+  const proof = await confirmCompanyOwnerPhone(request, String(body?.code ?? ""));
+  if ("error" in proof) {
+    await refuse(proof.locked ? "owner_proof_locked" : "owner_proof_failed");
+    return Response.json({ error: proof.error }, { status: proof.locked ? 429 : 401, headers: noStore });
+  }
+  try {
+    return await exclusive("ledger", async () => {
+      const book = await readCompany(person.id, scope);
+      const companyId = await key(person, scope);
+      const stored = await readLedger(scope);
+      // 1. The database first. If it cannot be told, nothing else changes and nothing is reported as done.
+      const saved = await writeFreeze(companyId, book.name, on, on ? "Owner froze payments" : "Owner lifted the freeze");
+      if ("error" in saved) return Response.json({ error: saved.error }, { status: 503, headers: noStore });
+      // 2. The bill book, through the normal rules, so the change is written to the record.
+      const prev = forPerson(stored, person.role);
+      const result = acceptLedger(prev, { ...prev, frozen: on }, person.role, person.name);
+      if ("error" in result) return Response.json({ error: result.error }, { status: 403, headers: noStore });
+      try {
+        await writeLedger(result.ok, scope);
+      } catch {
+        return Response.json({ error: on ? "The freeze was saved in the company records but the bill book could not be updated. Try again." : "The company records were told to lift the freeze but the bill book could not be updated, so bills stay frozen. Try again.", partial: true }, { status: 503, headers: noStore });
+      }
+      return Response.json({ ok: true, frozen: on, coverage: coverage(saved.state) }, { headers: noStore });
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    if (message.startsWith("The record")) return Response.json({ error: message }, { status: 503, headers: noStore });
+    throw error;
+  }
+});

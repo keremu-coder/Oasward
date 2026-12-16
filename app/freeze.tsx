@@ -3,13 +3,17 @@
 import { useEffect, useRef, useState } from "react";
 
 /**
- * The one payment-freeze control. Every screen that offers the freeze uses this, so the name,
- * the confirmation and the wording are the same everywhere.
+ * The one payment-freeze control. Every screen that offers the freeze uses this, so the name, the confirmation, the
+ * six-number check and the wording are the same everywhere.
  *
- * What it really does (lib/ledger.ts releaseBlock): while the freeze is on, no bill can be released
- * from the owner screens. It does not touch payments in the company records (Payments held for you,
- * payables), because those run on the newer records, which do not read this flag yet. The wording
- * below says so, and must keep saying so until that is connected.
+ * Turning the freeze on or off needs the owner's fresh six numbers (POST /api/freeze). The control sends them itself and calls
+ * onFreeze only after the server has confirmed that every store holding the freeze was written. On any failure it shows the
+ * reason and nothing changes on screen.
+ *
+ * What the wording may claim depends on what the server says it can enforce (GET /api/freeze `coverage`):
+ *  - "database": the company-records freeze (migration 070) exists and answered, so Oasward-managed releases in the bill book and in the
+ *    company records are stopped.
+ *  - anything else: only the bill-book freeze applies. The words say so and do not claim more.
  */
 export const FREEZE_NAME = "Payment freeze";
 
@@ -21,12 +25,16 @@ export function FreezeControl({
 }: {
   frozen: boolean;
   company: string;
+  /** Called only after the server confirmed the change. */
   onFreeze: (on: boolean) => void;
   /** Button only, for the Command centre and the old Home. Same dialog, same words. */
   compact?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [code, setCode] = useState("");
+  const [problem, setProblem] = useState("");
+  const [cover, setCover] = useState<"database" | "bill_book_only" | "unknown" | "checking">("checking");
   const first = useRef<HTMLButtonElement>(null);
   const back = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -36,8 +44,38 @@ export function FreezeControl({
     document.addEventListener("keydown", key);
     return () => { document.removeEventListener("keydown", key); back.current?.focus(); };
   }, [open]);
-  useEffect(() => { setBusy(false); setOpen(false); }, [frozen]);
-  const confirm = () => { if (busy) return; setBusy(true); onFreeze(!frozen); };
+  useEffect(() => { setBusy(false); setOpen(false); setCode(""); setProblem(""); }, [frozen]);
+  useEffect(() => {
+    let live = true;
+    fetch("/api/freeze", { cache: "no-store" })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data: { coverage?: string } | null) => {
+        if (!live) return;
+        setCover(data?.coverage === "database" ? "database" : data?.coverage === "bill_book_only" ? "bill_book_only" : "unknown");
+      })
+      .catch(() => { if (live) setCover("unknown"); });
+    return () => { live = false; };
+  }, [frozen, open]);
+  const confirm = async () => {
+    if (busy) return;
+    if (!code.trim()) { setProblem("Type the six numbers from your phone."); return; }
+    setBusy(true);
+    setProblem("");
+    try {
+      const response = await fetch("/api/freeze", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ on: !frozen, code }) });
+      const data = (await response.json().catch(() => ({}))) as { error?: string; ok?: boolean };
+      if (!response.ok || !data.ok) {
+        setProblem(data.error ?? "The payment freeze was not changed. Try again.");
+        setBusy(false);
+        return;
+      }
+      setCode("");
+      onFreeze(!frozen);
+    } catch {
+      setProblem("The signal is slow. The payment freeze was not changed. Try again.");
+      setBusy(false);
+    }
+  };
   const who = company || "this company";
 
   const button = (
@@ -53,25 +91,35 @@ export function FreezeControl({
           {frozen ? (
             <ul>
               <li>Only {who}. No other company is affected.</li>
-              <li>Bills can be released again. Each one still needs every answer and approval it needed before.</li>
-              <li>Only the owner (chairman) can lift it. Nobody else can, and no employee can remove it.</li>
-              <li>The change is written to the record.</li>
+              <li>Oasward-managed payments can be released again. Each one still needs every answer and approval it needed before.</li>
+              <li>Only the owner can lift it. No staff member can, whatever their permissions.</li>
+              <li>Needs your six numbers now. A sign-in alone is not enough. The change is written to the record.</li>
             </ul>
           ) : (
             <ul>
               <li>Only {who}. No other company is affected.</li>
-              <li><b>Stops:</b> every bill release on the owner screens, until you lift the freeze.</li>
-              <li><b>Already released or sent:</b> not called back. A bill that was approved but not yet released waits until you lift the freeze.</li>
-              <li><b>Does not stop:</b> a payment made from the bank app, a branch or a standing order. The bank is not frozen.</li>
-              <li><b>Does not stop yet:</b> payments handled in the company records, such as Payments held for you. Review those separately.</li>
-              <li>Only the owner (chairman) can freeze or lift it. No employee can remove it. It uses your current signed-in session and does not ask for a fresh sign-in or a written reason.</li>
-              <li>The change is written to the record.</li>
+              {cover === "database" ? (
+                <li><b>Stops, in the company records themselves:</b> approving, instructing or sending a payment, releasing a held payment, creating a bank dispatch, and approving payroll or a crew sheet. This holds even if someone uses another route.</li>
+              ) : cover === "checking" ? (
+                <li>Checking what the freeze can stop here…</li>
+              ) : (
+                <li><b>Stops only:</b> bill releases in the bill book. <b>Payments in the company records are NOT frozen</b>, because the company-records freeze is not available here right now ({cover === "unknown" ? "it could not be checked" : "it is not installed"}). Review those separately.</li>
+              )}
+              <li><b>Already sent to the bank:</b> not called back. Oasward cannot recall a payment the bank already has. Anything approved but not yet sent waits until you lift the freeze.</li>
+              <li><b>Never stopped:</b> payments made outside Oasward, such as the bank app, a branch, a standing order or cash. The bank itself is not frozen.</li>
+              <li><b>Still works:</b> rejecting a payment, collecting evidence, investigations, and recording a bank confirmation.</li>
+              <li>Only the owner can freeze it. No staff member can, whatever their permissions. Needs your six numbers now. The change is written to the record.</li>
             </ul>
           )}
+          <label className="oh-field">
+            <span>Your six numbers</span>
+            <input inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(event) => setCode(event.target.value)} aria-invalid={problem ? true : undefined} aria-describedby={problem ? "oh-fz-err" : undefined} />
+          </label>
+          {problem ? <p id="oh-fz-err" role="alert" className="oh-fz-err">{problem}</p> : null}
         </div>
         <div className="oh-dialog-actions">
           <button type="button" ref={first} className="oh-btn" onClick={() => setOpen(false)}>Cancel</button>
-          <button type="button" className={frozen ? "oh-btn primary" : "oh-btn oh-danger solid"} onClick={confirm} disabled={busy} aria-busy={busy}>
+          <button type="button" className={frozen ? "oh-btn primary" : "oh-btn oh-danger solid"} onClick={confirm} disabled={busy || cover === "checking"} aria-busy={busy}>
             {busy ? "Working…" : frozen ? "Yes, lift the freeze" : "Yes, freeze payments"}
           </button>
         </div>
@@ -84,8 +132,8 @@ export function FreezeControl({
     <div className={`oh-freeze ${frozen ? "on" : ""}`}>
       <div>
         <h2 className="oh-h">{FREEZE_NAME}</h2>
-        <p className="oh-freeze-state" role="status">{frozen ? "Freeze on: bills cannot be released." : "Freeze off: bills follow your normal approvals."}</p>
-        <p className="oh-freeze-note">Stops bill releases here. It does not stop the bank, or payments in the company records.</p>
+        <p className="oh-freeze-state" role="status">{frozen ? "Freeze on: Oasward-managed payments cannot be released." : "Freeze off: payments follow your normal approvals."}</p>
+        <p className="oh-freeze-note">{cover === "database" ? "Stops Oasward-managed payment releases in the bill book and the company records. Does not stop payments made outside Oasward, and cannot recall a payment the bank already has." : cover === "checking" ? "Checking what the freeze can stop…" : "Stops bill releases in the bill book only. Payments in the company records are not covered right now. Does not stop payments made outside Oasward."}</p>
       </div>
       {button}
       {dialog}

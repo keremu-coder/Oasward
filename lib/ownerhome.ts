@@ -158,7 +158,7 @@ export function buildOwnerHome(ledger: Ledger, core: CoreView, now: number): Own
   const attention = checks.filter((c) => c.state === "attention").length;
   const notRun = checks.some((c) => c.state === "not_run");
   let protection: Protection;
-  if (ledger.frozen) protection = { state: "frozen", headline: "Every payment is frozen", sentence: "Nothing leaves until you lift the freeze.", checks };
+  if (ledger.frozen) protection = { state: "frozen", headline: "Payments are frozen", sentence: "Oasward will not release a payment until you lift the freeze. Payments made outside Oasward are not affected.", checks };
   else if (attention > 0) protection = { state: "attention", headline: `${attention} ${attention === 1 ? "area needs" : "areas need"} your attention`, sentence: "These are questions for a person to check, not conclusions.", checks };
   else if (notRun) protection = { state: core.state === "loading" ? "checking" : "incomplete", headline: core.state === "loading" ? "Checking" : "Some checks have not completed", sentence: core.state === "loading" ? "The records are still loading." : "Not everything could be checked. Nothing found so far is not the same as safe.", checks };
   else protection = { state: "clear", headline: "All clear", sentence: "Every check shown here has run and found nothing open. Oasward only sees payments that go through it.", checks };

@@ -131,6 +131,20 @@ begin
   insert into core.crew_sheets (id, tenant_id, project_id, work_date, line_count, total_minor, submitted_by) values (gen_random_uuid(), tn, pr, current_date, 1, 1000000, sto) returning id into sh;
   perform t.expect_error(format('update core.crew_sheets set state = ''APPROVED'' where id = %L', sh), 'payment_frozen');
 
+  -- 4b. a row can also be CREATED already past the gate, so direct inserts are refused too (migration 070 guards insert as well as update)
+  foreach who in array array['APPROVED','INSTRUCTED','SUBMITTED'] loop
+    perform t.expect_error(format('insert into core.payments (tenant_id, invoice_id, order_id, supplier_id, bank_account_id, amount_minor, currency, state, requested_by) select tenant_id, invoice_id, order_id, supplier_id, bank_account_id, amount_minor, currency, %L, requested_by from core.payments where id = %L', who, p2), 'payment_frozen');
+  end loop;
+  begin
+    insert into core.payments (tenant_id, invoice_id, order_id, supplier_id, bank_account_id, amount_minor, currency, state, requested_by)
+      select tenant_id, invoice_id, order_id, supplier_id, bank_account_id, amount_minor, currency, 'PENDING_APPROVAL', requested_by from core.payments where id = p2;
+  exception when others then
+    get stacked diagnostics who = message_text;
+    perform t.ok(who not like '%payment_frozen%', 'a payment created as a request is not blocked by the freeze: ' || who);
+  end;
+  perform t.expect_error(format('insert into core.payroll_runs (tenant_id, month, total_minor, line_count, prepared_by, state) values (%L, ''2026-11'', 4000000, 1, %L, ''APPROVED'')', tn, fin), 'payment_frozen');
+  perform t.expect_error(format('insert into core.crew_sheets (id, tenant_id, project_id, work_date, line_count, total_minor, submitted_by, state) values (gen_random_uuid(), %L, %L, current_date - 1, 1, 1000000, %L, ''APPROVED'')', tn, pr, sto), 'payment_frozen');
+
   -- 5. what must keep working during a freeze: refusing, evidence, investigation, and the record of money already sent
   perform core.reject_payment(tn, own, p1, 'Not paying while frozen, rejected by the owner', 'c');
   perform t.eq((select state from core.payments where id = p1), 'REJECTED', 'the owner can still reject a payment');

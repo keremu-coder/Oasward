@@ -52,23 +52,24 @@ create function core.payment_freeze_guard() returns trigger
 language plpgsql security definer set search_path = core, pg_temp
 as $$
 begin
-  if new.state is distinct from old.state and new.state in ('APPROVED', 'INSTRUCTED', 'SUBMITTED') then
+  -- A payment can also be created already approved, instructed or submitted, so the insert is checked as well as the update.
+  if new.state in ('APPROVED', 'INSTRUCTED', 'SUBMITTED') and (tg_op = 'INSERT' or new.state is distinct from old.state) then
     perform core.assert_not_frozen(new.tenant_id, 'this payment');
   end if;
   return new;
 end $$;
-create trigger payment_freeze_guard before update on payments for each row execute function core.payment_freeze_guard();
+create trigger payment_freeze_guard before insert or update on payments for each row execute function core.payment_freeze_guard();
 
 create function core.hold_freeze_guard() returns trigger
 language plpgsql security definer set search_path = core, pg_temp
 as $$
 begin
-  if new.state is distinct from old.state and new.state in ('RELEASED_BY_OWNER', 'RELEASE_PENDING') then
+  if new.state in ('RELEASED_BY_OWNER', 'RELEASE_PENDING') and (tg_op = 'INSERT' or new.state is distinct from old.state) then
     perform core.assert_not_frozen(new.tenant_id, 'a held payment');
   end if;
   return new;
 end $$;
-create trigger hold_freeze_guard before update on critical_holds for each row execute function core.hold_freeze_guard();
+create trigger hold_freeze_guard before insert or update on critical_holds for each row execute function core.hold_freeze_guard();
 
 create function core.dispatch_freeze_guard() returns trigger
 language plpgsql security definer set search_path = core, pg_temp
@@ -83,23 +84,23 @@ create function core.payroll_freeze_guard() returns trigger
 language plpgsql security definer set search_path = core, pg_temp
 as $$
 begin
-  if new.state is distinct from old.state and new.state = 'APPROVED' then
+  if new.state = 'APPROVED' and (tg_op = 'INSERT' or new.state is distinct from old.state) then
     perform core.assert_not_frozen(new.tenant_id, 'a payroll run');
   end if;
   return new;
 end $$;
-create trigger payroll_freeze_guard before update on payroll_runs for each row execute function core.payroll_freeze_guard();
+create trigger payroll_freeze_guard before insert or update on payroll_runs for each row execute function core.payroll_freeze_guard();
 
 create function core.crew_freeze_guard() returns trigger
 language plpgsql security definer set search_path = core, pg_temp
 as $$
 begin
-  if new.state is distinct from old.state and new.state = 'APPROVED' then
+  if new.state = 'APPROVED' and (tg_op = 'INSERT' or new.state is distinct from old.state) then
     perform core.assert_not_frozen(new.tenant_id, 'a casual-labour sheet');
   end if;
   return new;
 end $$;
-create trigger crew_freeze_guard before update on crew_sheets for each row execute function core.crew_freeze_guard();
+create trigger crew_freeze_guard before insert or update on crew_sheets for each row execute function core.crew_freeze_guard();
 
 -- The only way to change the freeze. An active owner authority is required; nobody else, whatever permissions they hold.
 create function core.set_payment_freeze(p_tenant uuid, p_actor uuid, p_on boolean, p_reason text, p_correlation text) returns jsonb

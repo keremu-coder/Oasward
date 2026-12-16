@@ -1,10 +1,11 @@
 "use client";
 
+import { FreezeControl } from "./freeze";
+import { useCoreView } from "./coreview";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { activityFeed } from "@/lib/centre";
 import type { Ledger } from "@/lib/ledger";
-import type { Morning } from "@/lib/morning.server";
-import { buildOwnerHome, type CoreView } from "@/lib/ownerhome";
+import { buildOwnerHome, FIGURE_SOURCE, type CoreView } from "@/lib/ownerhome";
 import { pendingCount } from "./decide";
 
 export type OwnerView = "home" | "decide" | "holds" | "more";
@@ -53,81 +54,6 @@ export function Dock({ view, ledger, onGo }: { view: string; ledger: Ledger; onG
 const TONE_MARK: Record<string, string> = { critical: "▲", review: "●", ok: "✓", info: "i", neutral: "–" };
 const TONE_WORD: Record<string, string> = { critical: "Critical", review: "Review", routine: "Routine" };
 
-function useCoreView(company: string): CoreView {
-  const [view, setView] = useState<{ company: string; core: CoreView }>({ company, core: { state: "loading" } });
-  useEffect(() => {
-    let live = true;
-    fetch("/api/core/morning", { cache: "no-store" })
-      .then(async (res) => {
-        if (!live) return;
-        if (res.status === 401 || res.status === 403 || res.status === 404) return setView({ company, core: { state: "not_configured" } });
-        if (!res.ok) return setView({ company, core: { state: "unavailable" } });
-        const morning = (await res.json()) as Morning;
-        setView({ company, core: { state: "ok", morning } });
-      })
-      .catch(() => { if (live) setView({ company, core: { state: "unavailable" } }); });
-    return () => { live = false; };
-  }, [company]);
-  // never show another company's figures while this one loads
-  return view.company === company ? view.core : { state: "loading" };
-}
-
-function FreezeControl({ frozen, company, onFreeze }: { frozen: boolean; company: string; onFreeze: (on: boolean) => void }) {
-  const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const first = useRef<HTMLButtonElement>(null);
-  const back = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    first.current?.focus();
-    const key = (event: KeyboardEvent) => { if (event.key === "Escape") setOpen(false); };
-    document.addEventListener("keydown", key);
-    return () => { document.removeEventListener("keydown", key); back.current?.focus(); };
-  }, [open]);
-  useEffect(() => { setBusy(false); setOpen(false); }, [frozen]);
-  const confirm = () => { if (busy) return; setBusy(true); onFreeze(!frozen); };
-  return (
-    <div className={`oh-freeze ${frozen ? "on" : ""}`}>
-      <div>
-        <h2 className="oh-h">Payment freeze</h2>
-        <p className="oh-freeze-state" role="status">{frozen ? "Freeze active: every payment is stopped." : "Freeze off: payments follow your normal approvals."}</p>
-      </div>
-      <button type="button" ref={back} className={frozen ? "oh-btn" : "oh-btn oh-danger"} onClick={() => setOpen(true)} aria-haspopup="dialog">
-        {frozen ? "Lift the freeze…" : "Freeze every payment…"}
-      </button>
-      {open ? (
-        <div className="oh-scrim" onClick={(event) => { if (event.target === event.currentTarget) setOpen(false); }}>
-          <div className="oh-dialog" role="alertdialog" aria-modal="true" aria-labelledby="oh-fz-title" aria-describedby="oh-fz-body">
-            <h2 id="oh-fz-title">{frozen ? "Lift the payment freeze?" : "Freeze every payment?"}</h2>
-            <div id="oh-fz-body">
-              {frozen ? (
-                <ul>
-                  <li>Scope: {company || "this company"} only.</li>
-                  <li>Bills can be released again, each still needing the answers and approvals it needed before.</li>
-                  <li>Only the owner (chairman) can lift the freeze.</li>
-                </ul>
-              ) : (
-                <ul>
-                  <li>Scope: {company || "this company"} only. No other company is affected.</li>
-                  <li>Every bill release on the owner screens stops until you lift the freeze.</li>
-                  <li>It does not call back a payment that was already sent by the bank or made outside Oasward.</li>
-                  <li>Only the owner (chairman) can freeze or lift it. It uses your current signed-in session; it does not ask for a fresh sign-in or a written reason.</li>
-                  <li>The change is written to the record of this company.</li>
-                </ul>
-              )}
-            </div>
-            <div className="oh-dialog-actions">
-              <button type="button" ref={first} className="oh-btn" onClick={() => setOpen(false)}>Cancel</button>
-              <button type="button" className={frozen ? "oh-btn primary" : "oh-btn oh-danger solid"} onClick={confirm} disabled={busy} aria-busy={busy}>
-                {busy ? "Working…" : frozen ? "Yes, lift the freeze" : "Yes, freeze every payment"}
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
-    </div>
-  );
-}
 
 /** What is happening, where money could be lost, and what needs the owner's decision. Real figures only; every state says what it is. */
 export function Home({
@@ -187,6 +113,7 @@ export function Home({
           </li>
         ))}
       </ul>
+      <p className="oh-note oh-source">{FIGURE_SOURCE}</p>
 
       {bills.length > 0 ? (
         <div className={`oh-waiting ${bills[0].severity}`}>

@@ -1,5 +1,6 @@
 "use client";
 
+import { FreezeControl } from "./freeze";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type InputHTMLAttributes } from "react";
 import Link from "next/link";
 import { BRAND } from "@/lib/brand";
@@ -539,7 +540,7 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
     }
     update(
       { ...ledger, frozen: on },
-      on ? "Every payment is frozen. Nothing leaves until you lift it." : "The freeze is lifted.",
+      on ? "Payment freeze is on. Bills cannot be released until you lift it." : "The freeze is lifted.",
     );
   }
 
@@ -1691,7 +1692,7 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
 
       {ledger.frozen ? (
         <p className="lock-banner" role="status">
-          Lockdown. Every payment is frozen. Nothing leaves until you lift it.
+          Payment freeze is on. Bills cannot be released until you lift it.
         </p>
       ) : null}
 
@@ -1702,14 +1703,12 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
         <p>
           {ledger.role === "chairman"
             ? ledger.frozen
-              ? "Every payment is frozen. Nothing leaves until you lift it."
+              ? "Payment freeze is on. Bills cannot be released until you lift it."
               : "One door for every department. You say yes or no."
             : `${seat.person}. ${seat.limit}`}
         </p>
         {ledger.role === "chairman" ? (
-          <button type="button" onClick={() => freeze(!ledger.frozen)}>
-            {ledger.frozen ? "Lift the freeze" : "Freeze every payment"}
-          </button>
+          <FreezeControl compact frozen={Boolean(ledger.frozen)} company={companyName} onFreeze={freeze} />
         ) : null}
       </section>
       )}
@@ -1824,7 +1823,7 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
         <Home ledger={ledger} company={companyName} onDecide={() => setView("decide")} onFreeze={(on) => freeze(on)} />
       ) : null}
       {view === "decide" && ledger.role === "chairman" ? (
-        <Decide ledger={ledger} message={notice} onRelease={(id, why) => release(id, why)} onRefuse={(id, why) => refuse(id, why)} onDone={() => setView("home")} />
+        <Decide ledger={ledger} company={companyName} message={notice} onRelease={(id, why) => release(id, why)} onRefuse={(id, why) => refuse(id, why)} onDone={() => setView("home")} />
       ) : null}
       {view === "more" && ledger.role === "chairman" ? <MoreView onOpen={(next) => { setNotice(null); setView(next); }} /> : null}
 
@@ -1974,7 +1973,7 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
                 ["hard", "Hard stop"],
                 ["owner", "Needs the owner"],
                 ["proof", "Needs proof"],
-                ["ready", "Junior, ready"],
+                ["ready", "Waiting for a second person"],
                 ["decided", "Decided"],
               ] as const
             ).map(([id, label]) => (
@@ -1983,6 +1982,11 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
               </button>
             ))}
           </div>
+          {filter === "ready" ? (
+            <p className="oh-note" role="status">
+              These bills passed the checks made so far. Each one still needs a second person to release it, and it is not approved or proven safe until then.
+            </p>
+          ) : null}
           <div className="list">
             {visible.map((payment) => (
               <HoldCard

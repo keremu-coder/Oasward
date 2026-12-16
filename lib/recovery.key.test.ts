@@ -85,6 +85,32 @@ test("a wrong key does nothing, is answered the same way as no key, and five wro
   // Starting that recovery is undone below by the owner cancelling it.
 });
 
+test("a signed-in staff seat cannot read, make or cancel anything about owner recovery", async () => {
+  const { cancelRecovery, isOwner, liveSeat, makeRecoveryKey, recoveryView, seal, startRecovery } = await import("./door.server");
+  for (const id of ["finance", "procurement", "site", "counter", "witness"]) {
+    const cookie = `mavren-seat=${encodeURIComponent(seal(id))}`;
+    const request = () => new Request("http://127.0.0.1/api/enter/recovery", { headers: { cookie } });
+    const seat = await liveSeat(cookie.slice("mavren-seat=".length) ? decodeURIComponent(cookie.slice("mavren-seat=".length)) : null);
+    assert.equal(isOwner(seat), false, `${id} is not the owner`);
+    assert.ok("error" in (await recoveryView(request())), `${id} cannot see recovery state`);
+    assert.ok("error" in (await makeRecoveryKey(request(), CODE)), `${id} cannot make a key, even typing the owner code`);
+    assert.ok("error" in (await cancelRecovery(request())), `${id} cannot cancel a waiting recovery`);
+  }
+  // Starting needs the key, not a sign-in, so the key is the only thing that matters: a staff guess is a miss like any other.
+  const guess = await startRecovery("AAAAA-AAAAA-AAAAA-AAAAA-AAAAA", "staff-phone");
+  assert.ok("error" in guess);
+});
+
+test("the recovery route tells the owner when a key is made, when recovery starts, and when the seat is taken", () => {
+  // Wiring only: this proves the route asks for a message at each step. It does not prove a phone, email or text arrives.
+  const route = readFileSync(path.join(__dirname, "..", "app", "api", "enter", "recovery", "route.ts"), "utf8");
+  for (const step of ["make", "start", "complete"]) {
+    const block = route.slice(route.indexOf(`action === "${step}"`));
+    const upTo = block.indexOf("return Response.json({", block.indexOf("tell("));
+    assert.ok(block.indexOf("tell(") > -1 && upTo > -1, `${step} sends a message to the owner`);
+  }
+});
+
 test("the wait is 72 hours, starting again does not move it, and the owner can cancel", async () => {
   const { cancelRecovery, completeRecovery, recoveryView, startRecovery } = await import("./door.server");
   const view = await recoveryView(asOwner());

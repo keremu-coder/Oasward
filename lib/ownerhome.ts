@@ -1,7 +1,7 @@
 // What the owner Home screen shows, built from real data only. Pure functions: no fetching, no browser.
 // Two sources, never added together: the ledger the owner already decides on (bills), and the records summary (`/api/core/morning`) when the company has one.
 // Rules: a missing value is never shown as zero; "All clear" appears only when every check that applies has run and found nothing; findings are questions, not accusations.
-import { moneyBoard, threatLevel } from "./centre";
+import { bankView, moneyBoard, threatLevel } from "./centre";
 import { flagsFor, listedPayments, naira, nairaFull, statusOf, vendorById, type Ledger, type Payment } from "./ledger";
 import type { Morning } from "./morning.server";
 
@@ -120,9 +120,9 @@ export function buildOwnerHome(ledger: Ledger, core: CoreView, now: number): Own
 
   const tiles: Tile[] = [
     tile("waiting", "Bills waiting for you", pending, String(pending), board.hard > 0 ? "critical" : "review", "From the bills you decide on"),
-    tile("held", "Held, not sent", board.held, nairaFull(board.held), "review", "Open bills, not yet released"),
-    tile("refused", "Refused", board.stopped, nairaFull(board.stopped), "info", "Bills you refused"),
-    tile("risk", "At risk", board.atRisk, nairaFull(board.atRisk), "critical", "Hard stops and owner-only bills"),
+    tile("held", "Held, not sent", board.held, nairaFull(board.held), "review", "Open bills in the book, not yet released"),
+    tile("refused", "Refused", board.stopped, nairaFull(board.stopped), "info", "Bills you refused. Nothing was sent. Not a bank reversal"),
+    tile("risk", "At risk", board.atRisk, nairaFull(board.atRisk), "critical", "Hard stops, owner-only bills, and released bills not yet confirmed paid"),
     tile("hard", "Hard stops", board.hard, String(board.hard), "critical", "Bills with a serious question"),
     coreTile("findings", "Findings in records", (mm) => {
       const f = mm.findings;
@@ -136,6 +136,16 @@ export function buildOwnerHome(ledger: Ledger, core: CoreView, now: number): Own
     { id: "hard", label: "Bills with a serious question", state: board.hard > 0 ? "attention" : "ok", text: board.hard > 0 ? `${board.hard} need your answer` : "None found" },
     { id: "bills", label: "Bills waiting for your answer", state: pending > 0 ? "attention" : "ok", text: pending > 0 ? `${pending} waiting` : "Every bill has an answer" },
   ];
+  const bank = bankView(ledger);
+  checks.push(
+    bank.state === "missing"
+      ? { id: "bank", label: "Bank activity", state: "not_run", text: "No bank statement brought in. What left the bank is not verified." }
+      : bank.state === "unproved"
+        ? { id: "bank", label: "Bank activity", state: "not_run", text: "Statement brought in with no running balance. A left-out line would not show." }
+        : bank.state === "gap"
+          ? { id: "bank", label: "Bank activity", state: "attention", text: `${nairaFull(bank.unknown)} left, or may have left, and is not one released bill` }
+          : { id: "bank", label: "Bank activity", state: "ok", text: "Matched on the statement you brought in. One statement only." },
+  );
   if (core.state === "ok") {
     checks.push({ id: "holds", label: "Payments held in records", state: holdsCount > 0 ? "attention" : "ok", text: holdsCount > 0 ? `${holdsCount} held for review` : "None held" });
     const f = core.morning.findings;
@@ -150,10 +160,14 @@ export function buildOwnerHome(ledger: Ledger, core: CoreView, now: number): Own
   let protection: Protection;
   if (ledger.frozen) protection = { state: "frozen", headline: "Every payment is frozen", sentence: "Nothing leaves until you lift the freeze.", checks };
   else if (attention > 0) protection = { state: "attention", headline: `${attention} ${attention === 1 ? "area needs" : "areas need"} your attention`, sentence: "These are questions for a person to check, not conclusions.", checks };
-  else if (notRun) protection = { state: core.state === "loading" ? "checking" : "incomplete", headline: core.state === "loading" ? "Checking" : "Some checks have not completed", sentence: core.state === "loading" ? "The records are still loading." : "Protection status is incomplete until the records load.", checks };
+  else if (notRun) protection = { state: core.state === "loading" ? "checking" : "incomplete", headline: core.state === "loading" ? "Checking" : "Some checks have not completed", sentence: core.state === "loading" ? "The records are still loading." : "Not everything could be checked. Nothing found so far is not the same as safe.", checks };
   else protection = { state: "clear", headline: "All clear", sentence: "Every check shown here has run and found nothing open. Oasward only sees payments that go through it.", checks };
 
   return { frozen: Boolean(ledger.frozen), level: level.level, levelTitle: level.title, tiles, protection, decisions, findings, asOf: m?.asOf ?? null };
 }
+
+/** Said once under the figures: where they come from, what period, and what they are not. */
+export const FIGURE_SOURCE =
+  "Figures come from the bill book on this device: bills recorded here, all open bills, no date range. They are not confirmed by the bank, and they do not include payments made outside Oasward.";
 
 export { naira };

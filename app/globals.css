@@ -601,6 +601,7 @@ button.scan strong, article.scan strong {
 .level-high { border-left-color: var(--alert); }
 .level-watch { border-left-color: var(--warn); }
 .level-quiet { border-left-color: var(--ok); }
+.level-unverified { border-left-color: var(--warn); border-left-style: dashed; }
 .level-lockdown { border-left-color: var(--alert); background: var(--alert); color: var(--on-alert); }
 .level-lockdown p, .level-lockdown .kicker { color: var(--on-alert); }
 .lockdown {
@@ -1210,6 +1211,7 @@ button.quiet-link, a.quiet-link { background: transparent; border: 0; color: var
 .oh-level.high, .oh-level.lockdown { color: var(--alert); border-color: var(--alert); }
 .oh-level.watch { color: var(--warn); border-color: var(--warn); }
 .oh-level.quiet { color: var(--ok); border-color: var(--ok); }
+.oh-level.unverified { color: var(--warn); border-color: var(--warn); border-style: dashed; }
 
 .oh-protect { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; padding: 16px 18px; border: 1px solid var(--line); border-left-width: 4px; border-radius: var(--oh-r); background: var(--card); box-shadow: var(--shadow); }
 .oh-protect.critical { border-left-color: var(--alert); } .oh-protect.review { border-left-color: var(--warn); } .oh-protect.ok { border-left-color: var(--ok); }

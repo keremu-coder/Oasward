@@ -10,6 +10,10 @@ async function owner(request: Request): Promise<{ who: Owner } | { response: Res
   if (foreign) return { response: foreign };
   const person = await liveSeat(readCookie(request));
   if (!person) return { response: Response.json({ error: "Sign in as yourself." }, { status: 401 }) };
+  if (!isCompanyOwner(person)) {
+    // A server log line only. It is not the audit trail: a refused attempt is not written to the company's audit record yet.
+    console.warn(JSON.stringify({ event: "holds.refused", reason: "not_owner", seat: person.id, role: person.role, method: request.method }));
+  }
   if (!isCompanyOwner(person)) return { response: Response.json({ error: "Only this company's owner can do this." }, { status: 403 }) };
   if (!coreEnabled()) return { response: Response.json({ error: "This is not switched on yet." }, { status: 503 }) };
   try {

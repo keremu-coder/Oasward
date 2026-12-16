@@ -15,6 +15,27 @@ import {
   type Payment,
 } from "@/lib/ledger";
 import { billDecision } from "@/lib/ownerhome";
+import { useCoreView } from "./coreview";
+
+/** Decide holds bills from the bill book. Payments and other decisions in the company records are a different list.
+ *  This line says so, with the live count, so the owner is never told "nothing is waiting" while records hold something. */
+function RecordsNote({ company }: { company: string }) {
+  const core = useCoreView(company);
+  if (core.state === "not_configured") return null;
+  if (core.state === "loading") return <p className="oh-note decide-records" role="status">Checking the company records…</p>;
+  if (core.state === "unavailable") return <p className="oh-note decide-records" role="status">Company records could not be checked just now. Items waiting there are not shown here.</p>;
+  const waiting = core.morning.waiting;
+  const total = waiting.reduce((sum, w) => sum + w.count, 0);
+  if (total === 0) return <p className="oh-note decide-records">Nothing is waiting for you in the company records either.</p>;
+  const held = waiting.find((w) => w.kind === "payments_on_hold");
+  return (
+    <p className="oh-note decide-records" role="status">
+      <strong>{total} {total === 1 ? "item is" : "items are"} waiting in the company records</strong>
+      {held ? `, including ${held.count} held ${held.count === 1 ? "payment" : "payments"}` : ""}. They are not in this list.{" "}
+      <a href={held ? held.href : waiting[0].href}>{held ? "Open Payments held for you" : "Open the first one"}</a>
+    </p>
+  );
+}
 
 const MARK: Record<LinkState, string> = { done: "✓", broken: "✕", paper: "!", waiting: "…" };
 
@@ -28,12 +49,14 @@ function queueFor(ledger: Ledger): Payment[] {
 /** One bill at a time. The system says what it found and what it advises; the owner taps once. */
 export function Decide({
   ledger,
+  company = "",
   message,
   onRelease,
   onRefuse,
   onDone,
 }: {
   ledger: Ledger;
+  company?: string;
   message?: string | null;
   onRelease: (id: string, why: string) => void;
   onRefuse: (id: string, why: string) => void;
@@ -54,8 +77,9 @@ export function Decide({
       <section className="decide clear">
         <div className="decide-done">
           <span aria-hidden="true">✓</span>
-          <h2>Nothing is waiting on you</h2>
-          <p>Every bill has an answer. Oasward is still watching new ones as they arrive.</p>
+          <h2>No bills are waiting for your answer</h2>
+          <p>Every bill in the bill book has an answer. This does not mean the company has no risks. It does not cover bank activity or payments handled in the company records.</p>
+          <RecordsNote company={company} />
           <button type="button" className="decide-go" onClick={onDone}>Back to home</button>
         </div>
       </section>
@@ -90,8 +114,8 @@ export function Decide({
       {message ? <p className="decide-msg" role="status">{message}</p> : null}
       <div className="decide-count">
         <span>{total === 1 ? "Last bill" : `${total} bills waiting`}</span>
-        
       </div>
+      <RecordsNote company={company} />
 
       <div className={`decide-card ${hard ? "hard" : block ? "hold" : "ok"}`}>
         <small>{bill.id} · {bill.site}</small>

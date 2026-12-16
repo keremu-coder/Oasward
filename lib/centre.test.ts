@@ -10,13 +10,15 @@ import {
   priceRows,
   recordSentence,
   recordState,
+  bankView,
   threatLevel,
   todayCards,
   threeWay,
   weeklyLines,
   growthLine,
 } from "./centre";
-import { initialLedger, shelfFromDates, supplierChecks, vendorById, type Audit, type Vendor } from "./ledger";
+import { initialLedger, listedPayments, shelfFromDates, supplierChecks, vendorById, type Audit, type Ledger, type Vendor } from "./ledger";
+import { parseStatement } from "./bank";
 
 test("today shows one thing, and a quiet book shows nothing", () => {
   const open = todayCards(initialLedger());
@@ -145,4 +147,20 @@ test("tamper check tells an unsealed book from a broken one", () => {
   assert.match(recordSentence("broken"), /Do not trust/);
   const empty: Vendor[] = [];
   assert.equal(empty.length, 0);
+});
+
+test("the status is only reassuring when the bank evidence supports it", () => {
+  const base = { ...initialLedger(), frozen: false, released: Object.fromEntries(listedPayments().map((p) => [p.id, { at: "2026-12-01", by: "chairman", override: false }])) } as unknown as Ledger;
+  const none = threatLevel(base);
+  assert.equal(none.level, "unverified"); assert.match(none.title, /not checked/i); assert.match(none.sentence, /does not show the company is safe/);
+  assert.equal(bankView(base).state, "missing");
+  const loose = parseStatement("Date,Debit,Credit,Narration\n05/11/2026,,500,Refund\n"); assert.ok("ok" in loose);
+  const partly = threatLevel({ ...base, bankLines: loose.ok });
+  assert.equal(partly.level, "unverified"); assert.match(partly.title, /partly/i);
+  const chain = parseStatement("Date,Debit,Credit,Account,Narration,Balance\n05/11/2026,,500,2041198834,Refund,9500\n"); assert.ok("ok" in chain);
+  const matched = threatLevel({ ...base, bankLines: chain.ok });
+  assert.equal(matched.level, "quiet"); assert.match(matched.sentence, /one statement only/);
+  const out = parseStatement("Date,Debit,Credit,Narration\n05/11/2026,5000,,TRF\n"); assert.ok("ok" in out);
+  assert.notEqual(threatLevel({ ...base, bankLines: out.ok }).level, "quiet");
+  assert.equal(threatLevel({ ...base, frozen: true }).title, "Payments frozen");
 });

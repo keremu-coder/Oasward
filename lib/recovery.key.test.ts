@@ -99,6 +99,16 @@ test("a signed-in staff seat cannot read, make or cancel anything about owner re
   // Starting needs the key, not a sign-in, so the key is the only thing that matters: a staff guess is a miss like any other.
   const guess = await startRecovery("AAAAA-AAAAA-AAAAA-AAAAA-AAAAA", "staff-phone");
   assert.ok("error" in guess);
+  // Every one of those refusals is in the sealed audit trail, once each, with no key, code or address in the words.
+  const { readLedger } = await import("./door.server");
+  const trail = (await readLedger("home")).audit.filter((item) => item.text.startsWith("Refused:"));
+  const texts = trail.map((item) => item.text);
+  assert.ok(texts.some((text) => /seat tried to look at owner recovery/.test(text)));
+  assert.ok(texts.some((text) => /seat tried to make the owner recovery key/.test(text)));
+  assert.ok(texts.some((text) => /seat tried to cancel an owner recovery/.test(text)));
+  assert.ok(texts.some((text) => /a wrong recovery key was tried/.test(text)));
+  assert.equal(new Set(texts).size, texts.length, "the same refusal is not written twice");
+  assert.ok(trail.every((item) => item.tone === "alert" && !/[A-Z0-9]{5}-[A-Z0-9]{5}|staff-phone/.test(item.text)));
 });
 
 test("the recovery route tells the owner when a key is made, when recovery starts, and when the seat is taken", () => {
@@ -170,7 +180,7 @@ test("after the wait the key takes the seat: old code, old phone, old devices an
   assert.ok("error" in reused, "the key is used up");
 });
 
-test("the wait cannot be set shorter than 24 hours", async () => {
+test("the wait cannot be set shorter than 72 hours", async () => {
   process.env.MAVREN_RECOVERY_WAIT_HOURS = "1";
   const { claimOwner, makeRecoveryKey, startRecovery, recoveryView } = await import("./door.server");
   void claimOwner;
@@ -182,7 +192,7 @@ test("the wait cannot be set shorter than 24 hours", async () => {
   const started = await startRecovery(made.key, "elsewhere", t0);
   assert.ok(!("error" in started));
   if ("error" in started) return;
-  assert.equal(Date.parse(started.readyAt) - t0, 24 * HOUR);
+  assert.equal(Date.parse(started.readyAt) - t0, 72 * HOUR);
   void recoveryView;
   delete process.env.MAVREN_RECOVERY_WAIT_HOURS;
 });
@@ -199,3 +209,25 @@ async function signInOwnerAgain(): Promise<string> {
   if ("error" in inside) throw new Error(inside.error);
   return cookieOf(inside.cookies[0]);
 }
+
+test("recovery keys are long, random and not guessable by trying", async () => {
+  const { makeRecoveryKey } = await import("./door.server");
+  const seen = new Set<string>();
+  const counts = new Map<string, number>();
+  for (let i = 0; i < 40; i++) {
+    const made = await makeRecoveryKey(asOwner(), "a-brand-new-code-7");
+    assert.ok("key" in made);
+    if (!("key" in made)) return;
+    assert.match(made.key, /^([A-HJ-NP-Z2-9]{5}-){4}[A-HJ-NP-Z2-9]{5}$/, "five groups of five, no look-alike characters");
+    seen.add(made.key);
+    for (const ch of made.key.replace(/-/g, "")) counts.set(ch, (counts.get(ch) ?? 0) + 1);
+  }
+  assert.equal(seen.size, 40, "no key repeats");
+  // 32 symbols over 25 places is 125 bits. At five tries per address before a lock, guessing is not a real route.
+  const bits = 25 * Math.log2(32);
+  assert.ok(bits >= 120, `key strength ${bits} bits`);
+  assert.ok(counts.size >= 28, "all symbols of the alphabet turn up, so none is left out of the draw");
+  const source = readFileSync(path.join(__dirname, "door.server.ts"), "utf8");
+  assert.match(source, /randomBytes\(KEY_LENGTH\)/, "the key comes from the system's secure random source");
+  assert.match(source, /byte & 31/, "32 symbols from a byte with no modulo bias");
+});

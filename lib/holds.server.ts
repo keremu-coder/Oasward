@@ -2,6 +2,7 @@
 // (owner authority, fresh authentication, required evidence). This module checks the input, uses the restricted logins, and says why in plain words.
 import { recordStepUp, withTenant } from "./core.server";
 import { plainCause } from "./shadow.server";
+import { isSecurityRefusal, reasonCode, recordRefusal } from "./securityaudit.server";
 import type { Owner } from "./support.server";
 
 export type HeldPayment = {
@@ -21,6 +22,7 @@ const WORDS: Record<string, string> = {
   cooling_off: "This release is in its cooling-off period. It cannot be completed yet.",
   second_owner_required: "A different owner must complete this release.",
   hold_not_pending: "This payment is not waiting for a release to be completed.",
+  payment_frozen: "Payments are frozen. A held payment cannot be released until you lift the payment freeze. You can still reject it.",
 };
 export const sayWhy = (error: unknown) => WORDS[plainCause(error)] ?? "That did not work. Nothing was changed.";
 
@@ -77,6 +79,10 @@ export async function decideHeldPayment(who: Owner, input: DecisionInput): Promi
     });
     return { ok: true, state };
   } catch (error) {
+    // The refused operation has rolled back, so the record is written now, in its own transaction.
+    if (isSecurityRefusal(error)) {
+      await recordRefusal({ tenant: who.tenant, actor: who.owner, action: "hold.release_refused", subjectType: "hold", subjectRef: clean.hold, reason: reasonCode(error) });
+    }
     return { error: sayWhy(error) };
   }
 }

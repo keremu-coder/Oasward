@@ -3,23 +3,36 @@ import { coreEnabled } from "@/lib/core.server";
 import { cleanDecision, decideHeldPayment, listHeldPayments } from "@/lib/holds.server";
 import { coreOwner, type Owner } from "@/lib/support.server";
 import { serial } from "@/lib/store";
+import { readFreeze } from "@/lib/freeze.server";
+import { recordRefusal } from "@/lib/securityaudit.server";
 
 // Owner-only. List payments held for the owner, and release or reject one (needs fresh six numbers).
-async function owner(request: Request): Promise<{ who: Owner } | { response: Response }> {
+async function owner(request: Request): Promise<{ who: Owner; name: string } | { response: Response }> {
   const foreign = refuseCrossSite(request);
   if (foreign) return { response: foreign };
   const person = await liveSeat(readCookie(request));
   if (!person) return { response: Response.json({ error: "Sign in as yourself." }, { status: 401 }) };
   if (!isCompanyOwner(person)) {
-    // A server log line only. It is not the audit trail: a refused attempt is not written to the company's audit record yet.
-    console.warn(JSON.stringify({ event: "holds.refused", reason: "not_owner", seat: person.id, role: person.role, method: request.method }));
+    // Written to the company's security record, in its own transaction. The seat label comes from the sealed session, not from the request.
+    if (coreEnabled()) {
+      const hold = request.method === "POST" ? String(((await request.clone().json().catch(() => null)) as { hold?: unknown } | null)?.hold ?? "") : "";
+      await (async () => {
+        const book = await readCompany(person.id, scopeOf(person));
+        const who = await coreOwner(person.company, book.name);
+        await recordRefusal({
+          tenant: who.tenant, seat: person.id, action: request.method === "POST" ? "hold.release_refused" : "permission.refused",
+          subjectType: request.method === "POST" ? "hold" : "held_payments",
+          subjectRef: /^[0-9a-f-]{36}$/i.test(hold) ? hold : "list", reason: "not_owner",
+        });
+      })().catch(() => undefined);
+    }
+    return { response: Response.json({ error: "Only this company's owner can do this." }, { status: 403 }) };
   }
-  if (!isCompanyOwner(person)) return { response: Response.json({ error: "Only this company's owner can do this." }, { status: 403 }) };
   if (!coreEnabled()) return { response: Response.json({ error: "This is not switched on yet." }, { status: 503 }) };
   try {
     const key = person.company;
     const book = await readCompany(person.id, scopeOf(person));
-    return { who: await coreOwner(key, book.name) };
+    return { who: await coreOwner(key, book.name), name: book.name };
   } catch {
     return { response: Response.json({ error: "The database did not answer." }, { status: 503 }) };
   }
@@ -29,7 +42,8 @@ export async function GET(request: Request) {
   const found = await owner(request);
   if ("response" in found) return found.response;
   try {
-    return Response.json({ holds: await listHeldPayments(found.who) }, { headers: { "cache-control": "no-store" } });
+    const [holds, freeze] = await Promise.all([listHeldPayments(found.who), readFreeze(found.who.key ?? "home", found.name)]);
+    return Response.json({ holds, frozen: freeze.state === "on" }, { headers: { "cache-control": "no-store" } });
   } catch {
     return Response.json({ error: "The database did not answer." }, { status: 503 });
   }

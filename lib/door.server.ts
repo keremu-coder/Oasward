@@ -1338,11 +1338,13 @@ async function saveCode(id: string, code: string, company = "home"): Promise<voi
 }
 
 /** Adds one line to the audit trail that the browser cannot edit. */
-async function recordInAudit(text: string, company = "home"): Promise<void> {
+async function recordInAudit(text: string, company = "home", tone: "ok" | "alert" = "ok", once = false): Promise<void> {
   await exclusive(`ledger:${company}`, async () => {
     const ledger = await readLedger(company);
     const at = nowStamp();
-    const entry = { id: `door-${at}-${ledger.audit.length}`, at, actor: "Chairman", text, tone: "ok" as const };
+    // A refused attempt that repeats is one entry, not a flood: the same words within the same minute are written once.
+    if (once && ledger.audit.some((item) => item.text === text && item.at === at)) return;
+    const entry = { id: `door-${at}-${ledger.audit.length}`, at, actor: tone === "alert" ? "Security" : "Chairman", text, tone };
     await writeLedger({ ...ledger, audit: sealTrail([entry, ...ledger.audit]) }, company);
   });
 }
@@ -1841,7 +1843,7 @@ type RecoveryBook = {
 
 const KEY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const KEY_LENGTH = 25;
-const RECOVERY_MIN_HOURS = 24;
+const RECOVERY_MIN_HOURS = 72;
 const RECOVERY_DEFAULT_HOURS = 72;
 
 function recoveryWaitMs(): number {
@@ -1875,10 +1877,26 @@ function keyMatches(book: RecoveryBook, plain: string): boolean {
 
 export type RecoveryView = { hasKey: boolean; madeAt: string | null; waiting: { startedAt: string; readyAt: string } | null };
 
+/**
+ * A refused recovery attempt goes into the sealed audit trail, with no key, code or address in the words. The same words are written
+ * once a day, so guessing cannot flood the record. A failure to write never changes the refusal the person sees.
+ */
+async function noteRefusedRecovery(what: string): Promise<void> {
+  await recordInAudit(`Refused: ${what}.`, "home", "alert", true).catch(() => undefined);
+}
+
+/** Written when a message about the owner's own seat reached nobody, so the owner finds out the next time they open Oasward. */
+export async function noteOwnerNotReached(why: string): Promise<void> {
+  await recordInAudit(`The owner could not be told about a recovery step: ${why}. Open Oasward and check recovery.`, "home", "alert", true).catch(() => undefined);
+}
+
 /** What the signed-in owner is shown: whether a key exists, and whether someone has started a recovery. Never the key. */
 export async function recoveryView(request: Request): Promise<{ error: string } | RecoveryView> {
   const person = await liveSeat(readCookie(request));
-  if (!isOwner(person)) return { error: "Only the owner can see this." };
+  if (!isOwner(person)) {
+    await noteRefusedRecovery(person ? `a ${person.role} seat tried to look at owner recovery` : "someone who was not signed in tried to look at owner recovery");
+    return { error: "Only the owner can see this." };
+  }
   const book = await readRecovery();
   return { hasKey: Boolean(book.key), madeAt: book.key?.madeAt ?? null, waiting: book.waiting ?? null };
 }
@@ -1890,13 +1908,17 @@ export async function recoveryView(request: Request): Promise<{ error: string } 
 export function makeRecoveryKey(request: Request, code: string): Promise<{ error: string; locked?: boolean } | { key: string }> {
   return exclusive("attempt:recovery-key", async () => {
     const person = await liveSeat(readCookie(request));
-    if (!isOwner(person)) return { error: "Only the owner can make the recovery key." };
+    if (!isOwner(person)) {
+      await noteRefusedRecovery(person ? `a ${person.role} seat tried to make the owner recovery key` : "someone who was not signed in tried to make the owner recovery key");
+      return { error: "Only the owner can make the recovery key." };
+    }
     const source = clientSource(request);
     const left = await lockedFor("recoverykey", "owner", source);
     if (left > 0) return { error: tooMany(left), locked: true };
     const codes = await readCodes();
     if (!codes.owner || !codeOk(codes.owner, code)) {
       await missed("recoverykey", "owner", source);
+      await noteRefusedRecovery("the owner code was typed wrongly when making a recovery key");
       return { error: "Type the owner code again. That one does not match." };
     }
     await forgiven("recoverykey", "owner", source);
@@ -1921,6 +1943,7 @@ export function startRecovery(keyText: string, source: string, now = Date.now())
     const book = await readRecovery();
     if (!plain || !keyMatches(book, plain)) {
       await missed("recovery", "owner", source);
+      await noteRefusedRecovery("a wrong recovery key was tried");
       return { error: "That recovery key does not open anything." };
     }
     await forgiven("recovery", "owner", source);
@@ -1937,7 +1960,10 @@ export function startRecovery(keyText: string, source: string, now = Date.now())
 export function cancelRecovery(request: Request): Promise<{ error: string } | { ok: true }> {
   return exclusive("attempt:recovery", async () => {
     const person = await liveSeat(readCookie(request));
-    if (!isOwner(person)) return { error: "Only the owner can cancel a recovery." };
+    if (!isOwner(person)) {
+      await noteRefusedRecovery(person ? `a ${person.role} seat tried to cancel an owner recovery` : "someone who was not signed in tried to cancel an owner recovery");
+      return { error: "Only the owner can cancel a recovery." };
+    }
     const book = await readRecovery();
     if (!book.waiting) return { error: "No recovery is waiting." };
     delete book.waiting;

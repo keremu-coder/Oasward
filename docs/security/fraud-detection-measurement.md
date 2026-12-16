@@ -76,12 +76,25 @@ Proved in `db/tests/53_cumulative_control.sql`, through the real functions:
 
 This closes, as a control, the three evasions that detection cannot (two uneven pieces, pieces spread over days, six small pieces) for every amount pattern whose total reaches the limit inside the window. The cost is **friction, not false alarms**: a regular big supplier will need the owner or a director more often. It changes what existing companies must do the day it is applied, so it needs the founder's approval before production.
 
+## Short invoice histories (migration 070, measured on the same synthetic set)
+
+Migration `db/core/070_short_history_splits.sql` changes `core.supplier_flags` only. On the seeded set in `db/measure/fraud_eval.sql` the summary is now:
+
+`fraud_scenarios=18 detected=18 evasion_scenarios=11 evasion_detected=11 legit_lookalikes=9 legit_flagged=5 background_mid=60 background_mid_flagged=0 background_small=60 background_small_flagged=0`
+
+That is 18 of 18 labelled fraud variants, including the three harder ones (three invoices at 780k, two uneven pieces of 450k and 800k, two invoices 2 percent apart). Both ordinary groups are quiet: 0 of 60 mid-size and 0 of 60 small. The nine look-alikes are unchanged (5 still flagged). The wider insider harness is unchanged (26 of 26, holdout still 8 of 14, background still 0 of 190).
+
+How: a split or a near-copy is asked about only when the supplier has 8 or fewer invoices in 180 days. Two extra questions cover what the older rules skipped on that short history: two uneven pieces in one day that together reach the approval limit, and two large invoices (at least half the limit) within 7 days that differ by 1 to 2 percent.
+
+What this does **not** mean: it is not a real-world catch rate. The ordinary suppliers in the harness are random. A split or a near-copy hidden inside an account that already has more than 8 invoices in six months is still not asked about. A busy real supplier can still be the place a purchase is cut up. Do not quote 60 of 60 or 3 of 3 as accuracy in the world.
+
 ## Still not closed (stated plainly)
 
 - **Splitting across several suppliers** that have different bank accounts and no declared link: neither detection nor the cumulative control sees it. A shell supplier is caught only if it shares an account, changed account, or has a declared link.
+- **A split or a near-copy inside a long invoice history** (more than 8 invoices in 180 days): left alone on purpose, so a busy account is not asked about an ordinary week. That is also how a careful split hides.
 - **Pieces spread over more than the window** (31 days at most): by then they are separate purchases.
 - **Totals that stay under the limit:** by definition within what the policy lets finance approve alone; lowering that is a business choice.
-- **Invoices at 780k** (below the 80 percent band): lowering the band again moves toward ordinary sizes and floods people with questions. These do not avoid any approval, so they are not a control gap.
+- **Invoices at 780k** on a short history are now a clustered-size question (migration 064) and stayed detected. Lowering that band for every supplier would still flood a busy account. These do not avoid any approval, so they are not a control gap.
 - **Amounts 2 percent apart:** ordinary invoices differ by that much constantly; the order cap and the match stop the duplicate being paid.
 - **Foreign-currency invoices with no confirmed rate:** cannot be valued; a payment in that currency is refused until a rate is confirmed.
 - **Insider flags** are measured separately in `fraud_eval_wide.sql` (see Current results).

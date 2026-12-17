@@ -1,5 +1,10 @@
 # AI handover
 
+## Current state (2026-12-16)
+Main was `9faab1b` (Owner Home, #231). Assignment A-DETECT-070 adds migration `070_short_history_splits.sql`: the three harder invoice evasions are questions when the supplier has a short history, and the seeded ordinary sets are quiet (0 of 60 and 0 of 60). Proved on PGlite, not on production. Do not describe that score as real-world accuracy. A split inside an account with more than 8 invoices in 180 days is still not seen. Migration 070 is not applied until this change is on main and the usual production migrate has run.
+
+
+
 ## Current state (2026-12-14), read this first
 Main is at the merge of #217 plus whatever was merged after it (check `git log`). Migrations 001 to 063 are applied to production; 064 is written and tested locally only and is NOT approved. Merging to main deploys to production automatically, so nothing is merged without the founder's explicit word.
 Open pull requests: #211 (shared rate limiting; its SQL `db/mavren_ratelimit.sql` is not applied), #218 (passkey challenges answered once), #219 (stronger spare codes), #220 (Stage D notes), #221 (Stage C evidence), plus this one. #213 and #216 are superseded.

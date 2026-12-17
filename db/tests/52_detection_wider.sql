@@ -53,7 +53,7 @@ begin
   perform t.ok(not exists (select 1 from fl where supplier_id = far and flag = 'invoices_just_under_limit'), 'two invoices near the limit months apart are quiet');
   perform t.ok(exists (select 1 from fl where supplier_id = near and flag = 'invoices_just_under_limit'), 'the 80 percent band catches 890k invoices close in time');
   perform t.ok(exists (select 1 from fl where supplier_id = pair and flag = 'invoices_split_under_limit'), 'two even pieces in a day are seen');
-  perform t.ok(not exists (select 1 from fl where supplier_id = uneven and flag = 'invoices_split_under_limit'), 'two uneven pieces are not seen (stated limit)');
+  perform t.ok(exists (select 1 from fl where supplier_id = uneven and flag = 'invoices_split_under_limit'), 'two uneven pieces are asked about when they are most of what this supplier billed');
   perform t.ok(not exists (select 1 from fl where supplier_id = smallp and flag = 'near_duplicate_invoice'), 'tiny near-duplicates are left alone');
   perform t.ok(exists (select 1 from fl where supplier_id = wide and flag = 'near_duplicate_invoice'), 'big invoices under 1 percent apart within a week are seen');
   perform t.ok(exists (select 1 from fl where supplier_id = smalldup and flag = 'near_duplicate_invoice'), 'a 0.01 percent difference 30 days apart is seen');

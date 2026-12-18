@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Refused security attempts must survive the rollback of the operation that was refused (migration 071). Real, separate transactions.
+# Refused security attempts must survive the rollback of the operation that was refused (migration 072). Real, separate transactions.
 set -euo pipefail
 q() { psql -v ON_ERROR_STOP=1 -At -q "$@"; }
 ids=$(q -c "select t.company('Attempts')::text")

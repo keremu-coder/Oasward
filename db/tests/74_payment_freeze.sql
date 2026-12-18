@@ -1,5 +1,5 @@
 begin;
--- The payment freeze (migration 070): one company-level state, enforced in the database on every Oasward-managed release step.
+-- The payment freeze (migration 071): one company-level state, enforced in the database on every Oasward-managed release step.
 create function t.freeze_invoice_for(a jsonb, p_supplier uuid, p_budget uuid, p_tag text, p_inv_qty int, p_inv_amount bigint, p_account text) returns uuid
 language plpgsql as $$
 declare tn uuid := (a->>'tenant')::uuid; req uuid; q uuid; po uuid; d uuid; ev uuid; inv uuid;
@@ -45,7 +45,7 @@ do $$
 declare
   a jsonb := t.company('Lima'); b2 jsonb := t.company('Mike'); tn uuid; own uuid; proc uuid; fin uuid; dir uuid; aud uuid; sysid uuid; emp uuid; sto uuid; adm uuid;
   bud uuid; sup uuid; acct uuid; ev uuid; inv1 uuid; inv2 uuid; inv3 uuid; inv4 uuid; r jsonb; p1 uuid; p2 uuid; p3 uuid; p4 uuid; h uuid; h2 uuid; ent uuid; who text; st jsonb;
-  run uuid; pr uuid; sh uuid; own_b uuid; tn_b uuid; fr jsonb;
+  run uuid; pr uuid; sh uuid; own_b uuid; tn_b uuid; fr jsonb; before_n int; msg text;
   roles text[] := array['finance','admin','director','auditor','system','procurement','storekeeper','employee'];
 begin
   tn := (a->>'tenant')::uuid; own := (a->>'owner')::uuid; proc := (a->>'procurement')::uuid; fin := (a->>'finance')::uuid; dir := (a->>'director')::uuid;
@@ -84,20 +84,20 @@ begin
   perform t.eq((core.payment_freeze_state(tn)->>'frozen')::boolean, false, 'not frozen to begin with');
   foreach who in array roles loop
     ent := (a->>who)::uuid;
-    perform t.expect_error(format('select core.set_payment_freeze(%L,%L,true,''I want to stop payments'',null)', tn, ent), 'owner_authority_required');
+    perform t.expect_error(format('select core.set_payment_freeze(%L,%L,true,''I want to stop payments'',null,null)', tn, ent), 'owner_authority_required');
   end loop;
   perform t.eq((core.payment_freeze_state(tn)->>'frozen')::boolean, false, 'a refused attempt freezes nothing');
-  perform t.expect_error(format('select core.set_payment_freeze(%L,%L,true,null,null)', tn, gen_random_uuid()), 'owner_authority_required');
-  perform t.expect_error(format('select core.set_payment_freeze(%L,%L,null,null,null)', tn, own), 'bad_request');
+  perform t.expect_error(format('select core.set_payment_freeze(%L,%L,true,null,null,null)', tn, gen_random_uuid()), 'owner_authority_required');
+  perform t.expect_error(format('select core.set_payment_freeze(%L,%L,null,null,null,null)', tn, own), 'bad_request');
   -- another company's owner has no say here
-  perform t.expect_one_of(format('select core.set_payment_freeze(%L,%L,true,null,null)', tn, own_b), 'owner_authority_required|tenant_context_mismatch');
+  perform t.expect_one_of(format('select core.set_payment_freeze(%L,%L,true,null,null,null)', tn, own_b), 'owner_authority_required|tenant_context_mismatch');
 
   -- 2. the owner freezes; it is written to the audit trail; a repeat changes nothing
-  fr := core.set_payment_freeze(tn, own, true, 'Suspected fraud at the yard', 'c');
+  fr := t.freeze(tn, own, true, 'Suspected fraud at the yard');
   perform t.ok((fr->>'frozen')::boolean and (fr->>'changed')::boolean, 'owner froze');
   perform t.ok(exists (select 1 from core.audit_events where tenant_id = tn and action = 'payment.freeze' and actor = own), 'freeze is audited with the owner');
   perform t.ok(exists (select 1 from core.outbox_events where tenant_id = tn and event_type = 'payment.freeze_changed'), 'freeze is announced through the outbox');
-  perform t.ok(not (core.set_payment_freeze(tn, own, true, null, 'c')->>'changed')::boolean, 'freezing twice changes nothing');
+  perform t.ok(not (t.freeze(tn, own, true)->>'changed')::boolean, 'freezing twice changes nothing');
   perform t.eq((select count(*) from core.audit_events where tenant_id = tn and action = 'payment.freeze')::int, 1, 'no duplicate audit row');
 
   -- 3. every release step is refused, through the functions and by direct writes, whoever tries
@@ -131,7 +131,7 @@ begin
   insert into core.crew_sheets (id, tenant_id, project_id, work_date, line_count, total_minor, submitted_by) values (gen_random_uuid(), tn, pr, current_date, 1, 1000000, sto) returning id into sh;
   perform t.expect_error(format('update core.crew_sheets set state = ''APPROVED'' where id = %L', sh), 'payment_frozen');
 
-  -- 4b. a row can also be CREATED already past the gate, so direct inserts are refused too (migration 070 guards insert as well as update)
+  -- 4b. a row can also be CREATED already past the gate, so direct inserts are refused too (migration 071 guards insert as well as update)
   foreach who in array array['APPROVED','INSTRUCTED','SUBMITTED'] loop
     perform t.expect_error(format('insert into core.payments (tenant_id, invoice_id, order_id, supplier_id, bank_account_id, amount_minor, currency, state, requested_by) select tenant_id, invoice_id, order_id, supplier_id, bank_account_id, amount_minor, currency, %L, requested_by from core.payments where id = %L', who, p2), 'payment_frozen');
   end loop;
@@ -144,6 +144,20 @@ begin
   end;
   perform t.expect_error(format('insert into core.payroll_runs (tenant_id, month, total_minor, line_count, prepared_by, state) values (%L, ''2026-11'', 4000000, 1, %L, ''APPROVED'')', tn, fin), 'payment_frozen');
   perform t.expect_error(format('insert into core.crew_sheets (id, tenant_id, project_id, work_date, line_count, total_minor, submitted_by, state) values (gen_random_uuid(), %L, %L, current_date - 1, 1, 1000000, %L, ''APPROVED'')', tn, pr, sto), 'payment_frozen');
+
+  -- 4c. a critical hold cannot be CREATED already released while frozen (direct insert). Where another guard refuses it first, that is fine:
+  -- the point is that no such row can exist.
+  before_n := (select count(*) from core.critical_holds where tenant_id = tn)::int;
+  foreach who in array array['RELEASED_BY_OWNER','RELEASE_PENDING'] loop
+    begin
+      execute format('insert into core.critical_holds (tenant_id, legal_entity_id, subject_type, subject_ref, amount_minor, currency, severity, reason, required_evidence_types, raised_by, state) select tenant_id, legal_entity_id, subject_type, subject_ref || ''-ins'', amount_minor, currency, severity, reason, required_evidence_types, raised_by, %L from core.critical_holds where id = %L', who, h);
+      raise exception 'a hold was created already released while frozen (%)', who;
+    exception when others then
+      get stacked diagnostics msg = message_text;
+      perform t.ok(msg not like 'a hold was created%', 'direct insert of a ' || who || ' hold is refused: ' || msg);
+    end;
+  end loop;
+  perform t.eq((select count(*) from core.critical_holds where tenant_id = tn)::int, before_n, 'no released hold row was created');
 
   -- 5. what must keep working during a freeze: refusing, evidence, investigation, and the record of money already sent
   perform core.reject_payment(tn, own, p1, 'Not paying while frozen, rejected by the owner', 'c');
@@ -158,10 +172,10 @@ begin
 
   -- 6. only an owner lifts it; then the same steps work again, with their own rules (separation of duties, holds) intact
   foreach who in array roles loop
-    perform t.expect_error(format('select core.set_payment_freeze(%L,%L,false,null,null)', tn, (a->>who)::uuid), 'owner_authority_required');
+    perform t.expect_error(format('select core.set_payment_freeze(%L,%L,false,null,null,null)', tn, (a->>who)::uuid), 'owner_authority_required');
   end loop;
   perform t.eq((core.payment_freeze_state(tn)->>'frozen')::boolean, true, 'still frozen after refused lifts');
-  perform t.ok((core.set_payment_freeze(tn, own, false, null, 'c')->>'changed')::boolean, 'the owner lifted it');
+  perform t.ok((t.freeze(tn, own, false)->>'changed')::boolean, 'the owner lifted it');
   perform t.ok(exists (select 1 from core.audit_events where tenant_id = tn and action = 'payment.unfreeze' and actor = own), 'lift is audited');
   perform core.instruct_payment(tn, fin, p2, 'c');
   perform t.eq((select state from core.payments where id = p2), 'INSTRUCTED', 'after the lift the normal steps run');

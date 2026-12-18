@@ -6,7 +6,7 @@ import { ceoAlerts } from "@/lib/centre";
 import { initialLedger, listedPayments, hideInvoiceNumbers, keepStoredNotes, ownerOnly, redactNotes, todayStamp, type Ledger } from "@/lib/ledger";
 import { serial } from "@/lib/store";
 import { mirrorDecisions, newOwnerDecisions } from "@/lib/shadow.server";
-import { readFreeze, writeFreeze } from "@/lib/freeze.server";
+import { freezeStatus, readFreeze } from "@/lib/freeze.server";
 import { coreOwner } from "@/lib/support.server";
 import { coreEnabled } from "@/lib/core.server";
 import { recordRefusal } from "@/lib/securityaudit.server";
@@ -32,9 +32,11 @@ export async function GET(request: Request) {
   try {
     const [company, storedLedger] = await Promise.all([readCompany(person.id, scope), readLedger(scope)]);
     const freeze = await readFreeze(await companyKey(person, scope), company.name);
-    // The database freeze is the authority. The bill-book flag follows it, so every screen shows the same state.
-    const ledger = redactNotes(forPerson(freeze.state === "on" ? { ...storedLedger, frozen: true } : storedLedger, person.role), person.role);
-    return Response.json({ ledger, person, company: hideInvoiceNumbers(company, person.role), freeze: freeze.state }, { headers: { "cache-control": "no-store" } });
+    // What is enforced: frozen when either system says so (a disagreement counts as frozen, never as off). This is only what is SHOWN; the
+    // stored bill-book flag is never rewritten from the database, and the database is never rewritten from the bill book.
+    const status = freezeStatus(freeze, storedLedger.frozen);
+    const ledger = redactNotes(forPerson({ ...(status.status === "on" || status.status === "mismatch" ? { ...storedLedger, frozen: true } : storedLedger), ...(status.status === "unknown" || status.status === "mismatch" ? { freezeNote: status.status } : {}) }, person.role), person.role);
+    return Response.json({ ledger, person, company: hideInvoiceNumbers(company, person.role), freeze: status.database, freezeStatus: status }, { headers: { "cache-control": "no-store" } });
   } catch (error) {
     return locked(error);
   }
@@ -60,9 +62,10 @@ export const POST = serial(async (request: Request) => {
       if (freeze.state === "unreadable" && addingReleaseEarly) {
         return Response.json({ error: "The payment freeze could not be checked just now, so nothing was released. Try again in a moment." }, { status: 503 });
       }
-      // A freeze set in the bill book before the database freeze existed is carried across, so both systems stop together.
-      if (storedRaw.frozen && freeze.state === "off") await writeFreeze(key, book.name, true, "Kept in step with the bill-book freeze");
-      const stored = freeze.state === "on" ? { ...storedRaw, frozen: true } : storedRaw;
+      // The two freezes are never synchronised here. If either says frozen, releases are refused. A disagreement is shown to the owner,
+      // who resolves it with fresh six numbers (POST /api/freeze).
+      const status = freezeStatus(freeze, storedRaw.frozen);
+      const stored = status.status === "on" || status.status === "mismatch" ? { ...storedRaw, frozen: true } : storedRaw;
       const trial = await trialView();
       const addingRelease = Object.keys(next.released ?? {}).some((id) => !stored.released[id]);
       if (trial.left !== null && trial.left < 0 && (addingRelease || next.issue === true)) {
@@ -84,7 +87,8 @@ export const POST = serial(async (request: Request) => {
       if (Boolean(result.ok.frozen) !== Boolean(stored.frozen)) {
         return Response.json({ error: "Freezing or lifting payments needs your six numbers. Use the Payment freeze button." }, { status: 403 });
       }
-      await writeLedger(result.ok, scope);
+      // The bill-book flag keeps exactly the value it had. A database freeze shown as frozen above is not copied into it.
+      await writeLedger({ ...result.ok, frozen: Boolean(storedRaw.frozen), freezeNote: undefined }, scope);
       // Copy any new owner decision into the core database. This runs after the live save, ignores its own failures,
       // and changes nothing the person sees.
       await (async () => {

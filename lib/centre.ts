@@ -530,7 +530,7 @@ export function weeklyLines(ledger: Ledger, company: string): string[] {
     `Confirmed extra against a proven unit price: ${nairaFull(above)}. A larger total with no quantity is not included.`,
     threats.length === 0 ? "No open hard stop." : `Top threats: ${threats.map((row) => `${row.id} ${row.title}`).join("; ")}.`,
     ...growthLines(ledger),
-    ledger.frozen ? "The payment freeze is on." : "The payment freeze is off.",
+    ledger.freezeNote === "unknown" ? "The payment freeze could not be checked. Oasward will not release payments until it can be." : ledger.freezeNote === "mismatch" ? "The two payment freezes disagree. Oasward treats payments as frozen until the owner chooses." : ledger.frozen ? "The payment freeze is on." : "The payment freeze is off.",
     "This page is the book on this device. It works with no signal. It does not move money.",
   ];
 }

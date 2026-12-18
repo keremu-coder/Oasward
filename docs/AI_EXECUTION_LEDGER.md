@@ -100,3 +100,5 @@ Founder items raised by this work: GitHub billing so CI runs; test recovery on a
 Hardening round 2026-12-16: migrations 070 (payment freeze) and 071 (security attempts) added, development only. Routes wired, recovery wait floor 72 hours, refused attempts recorded. PRs #232 and #233 stay open and unmerged.
 
 Final correction round 2026-12-17: freeze now needs fresh six numbers via /api/freeze; failed database writes stop the change; screens state real coverage; INSERT paths guarded in 070 (dev only); more refusals recorded. PRs #232 and #233 stay open and unmerged.
+
+Security correction round 2026-12-18: main merged into #232 and #233 (no force-push); freeze migrations renumbered 071/072; 073 added; replay prevention; mismatch and unknown states; more refusal records. Not merged, not deployed, nothing applied to production.

@@ -63,4 +63,14 @@ begin
   return core.record_step_up((p_co->>'tenant')::uuid, p_identity, 'passkey');
 end $$;
 
+-- A fresh step-up for the freeze (made for the action), then the call. Used by every test that needs to freeze or lift as an owner.
+create function t.freeze(p_tenant uuid, p_actor uuid, p_on boolean, p_reason text default null) returns jsonb
+language plpgsql as $$
+declare s uuid;
+begin
+  perform core.use_tenant(p_tenant);
+  s := core.record_step_up_for(p_tenant, p_actor, 'totp', case when p_on then 'payment.freeze' else 'payment.unfreeze' end);
+  return core.set_payment_freeze(p_tenant, p_actor, p_on, p_reason, 'test', s);
+end $$;
+
 grant execute on all functions in schema t to oasward_app, oasward_auth;

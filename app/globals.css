@@ -1300,3 +1300,5 @@ button.quiet-link, a.quiet-link { background: transparent; border: 0; color: var
 .oh-field { display: grid; gap: 4px; margin-top: 12px; font-size: 14px; }
 .oh-field input { min-height: 44px; padding: 8px 10px; font-size: 16px; border: 1px solid var(--line, #c9ccd1); border-radius: 8px; background: transparent; color: inherit; }
 .oh-fz-err { margin: 8px 0 0; color: var(--critical, #b42318); font-size: 14px; }
+.oh-freeze-pair { display: inline-flex; flex-wrap: wrap; gap: 8px; }
+.oh-dialog { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }

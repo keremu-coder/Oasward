@@ -93,3 +93,7 @@ Migrations 070 and 071 are development only and not approved for production; app
 ## Handover 2026-12-17
 
 /api/freeze is the only freeze switch and needs the owner six numbers. 070 and 071 remain development only and are not approved for production. A six-number code is reusable inside its roughly 90 second window (existing behaviour).
+
+## Handover 2026-12-18
+
+Freeze migrations are 071, 072 and 073, development only. 073 must be applied after 071. Without 073 the code falls back to the bill-book freeze and an in-process replay claim, and says so. #232 and #233 are stacked and both contain current main.

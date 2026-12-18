@@ -113,3 +113,5 @@ Nothing below is FIXED AND VERIFIED: every item was tested locally only, CI has 
 - PR-G2a (2026-12-14): investigations queue in code (`db/core/069_case_queue.sql`, test 71 passes locally): source, assignee, due date, overdue and unassigned call-outs. Not applied; no screen calls it yet. Category: foundation only.
 
 - PR-H1 (2026-12-16): payment freeze across both payment systems and permanent refused-attempt records in code (`db/core/070_payment_freeze.sql`, `071_security_attempts.sql`; development only, NOT approved for production, applied only to throwaway databases). Tests 72 to 75 pass locally. Real-phone recovery and real notification delivery are NOT tested. See `docs/OASWARD_PAYMENT_FREEZE_AND_SECURITY_AUDIT.md`.
+
+- Correction 2026-12-18: the freeze migrations are numbered 071 (freeze), 072 (security attempts) and 073 (step-up and time-step claim) because main already holds 070. Entries above that say 070 or 071 mean 071 and 072. Development only, NOT approved for production. Read-only check of the production project showed none of them applied.

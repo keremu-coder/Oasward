@@ -40,11 +40,17 @@ export function totp(secret: string, at = Date.now()): string {
   return hotp(secret, Math.floor(at / 30_000));
 }
 
-export function totpMatches(secret: string, token: string, at = Date.now()): boolean {
+/** The 30-second time-step a typed code belongs to (within one step either side of `at`), or null when it matches none. */
+export function totpStep(secret: string, token: string, at = Date.now()): number | null {
   const clean = token.replace(/\s/g, "");
-  if (!/^\d{6}$/.test(clean)) return false;
+  if (!/^\d{6}$/.test(clean)) return null;
   const counter = Math.floor(at / 30_000);
-  return [-1, 0, 1].some((skew) => hotp(secret, counter + skew) === clean);
+  for (const skew of [0, -1, 1]) if (hotp(secret, counter + skew) === clean) return counter + skew;
+  return null;
+}
+
+export function totpMatches(secret: string, token: string, at = Date.now()): boolean {
+  return totpStep(secret, token, at) !== null;
 }
 
 /** The older, fast hash. Kept so that spare codes made before the stronger ones still verify. Do not use it for new spare codes. */

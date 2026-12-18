@@ -45,7 +45,7 @@ T=$(get tn); OWN=$(get own); P1=$(get pay1); P2=$(get pay2); P3=$(get pay3)
 [ -n "$T" ] && [ -n "$P1" ] && [ -n "$P3" ] || { echo "setup failed: $setup"; exit 1; }
 run() { psql -At -q -c "begin; select core.use_tenant('$T'); $1 select pg_sleep($2); commit;" 2>&1 | tail -8 | tr '\n' ' '; }
 approve() { echo "select core.approve_payment('$T','$OWN','$1','goods verified and invoice matched','race');"; }
-freeze() { echo "select core.set_payment_freeze('$T','$OWN',$1,'race test','race');"; }
+freeze() { act=$([ "$1" = true ] && echo freeze || echo unfreeze); echo "select core.set_payment_freeze('$T','$OWN',$1,'race test','race', core.record_step_up_for('$T','$OWN','totp','payment.$act'));"; }
 state() { q -c "select state from core.payments where id = '$1'"; }
 frozen() { q -c "select frozen from core.payment_freezes where tenant_id = '$T'"; }
 
@@ -59,7 +59,7 @@ wait
 echo "A ok: the release already in flight completed; the freeze then applied"
 
 # B: the freeze is in flight (holds the company lock 1.5 s) when a release arrives 0.4 s later. It waits, then is refused.
-q -c "select core.use_tenant('$T'); select core.set_payment_freeze('$T','$OWN',false,'race test','race');" >/dev/null
+q -c "select core.use_tenant('$T'); select core.set_payment_freeze('$T','$OWN',false,'race test','race', core.record_step_up_for('$T','$OWN','totp','payment.unfreeze'));" >/dev/null
 run "$(freeze true)" 1.5 > /tmp/oas-fb1.out &
 sleep 0.4
 run "$(approve "$P2")" 0 > /tmp/oas-fb2.out &

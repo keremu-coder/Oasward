@@ -69,6 +69,8 @@ export type Ledger = {
   industry: string;
   rollout: number;
   frozen?: boolean;
+  /** Shown only: the database freeze could not be read ("unknown"), or it disagrees with `frozen` ("mismatch"). Never saved. */
+  freezeNote?: "unknown" | "mismatch";
   bankList?: BankList;
   paid?: Record<string, string>;
   witness?: Record<string, string>;

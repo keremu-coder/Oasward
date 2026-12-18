@@ -1,7 +1,7 @@
 import { exclusive } from "@/lib/exclusive";
-import { acceptLedger, confirmCompanyOwnerPhone, forPerson, liveSeat, readCompany, readCookie, readGroup, readLedger, refuseCrossSite, scopeOf, writeLedger } from "@/lib/door.server";
+import { SIX_REPLAYED, SIX_UNAVAILABLE, acceptLedger, confirmCompanyOwnerPhone, forPerson, liveSeat, readCompany, readCookie, readGroup, readLedger, refuseCrossSite, scopeOf, writeLedger } from "@/lib/door.server";
 import { serial } from "@/lib/store";
-import { readFreeze, writeFreeze } from "@/lib/freeze.server";
+import { freezeStatus, readFreeze, writeFreeze } from "@/lib/freeze.server";
 import { coreOwner } from "@/lib/support.server";
 import { coreEnabled } from "@/lib/core.server";
 import { recordRefusal } from "@/lib/securityaudit.server";
@@ -19,13 +19,6 @@ async function key(person: { id: string }, scope: string | undefined): Promise<s
 
 const noStore = { "cache-control": "no-store" };
 
-/** What a screen may say: "database" only when the database freeze exists and answered. */
-function coverage(state: string): "database" | "bill_book_only" | "unknown" {
-  if (state === "on" || state === "off") return "database";
-  if (state === "unreadable") return "unknown";
-  return "bill_book_only";
-}
-
 export async function GET(request: Request) {
   const foreign = refuseCrossSite(request);
   if (foreign) return foreign;
@@ -35,7 +28,7 @@ export async function GET(request: Request) {
   const book = await readCompany(person.id, scope);
   const read = await readFreeze(await key(person, scope), book.name);
   const stored = await readLedger(scope);
-  return Response.json({ state: read.state, coverage: coverage(read.state), frozen: read.state === "on" || Boolean(stored.frozen) }, { headers: noStore });
+  return Response.json(freezeStatus(read, stored.frozen), { headers: noStore });
 }
 
 export const POST = serial(async (request: Request) => {
@@ -60,7 +53,7 @@ export const POST = serial(async (request: Request) => {
   }
   const proof = await confirmCompanyOwnerPhone(request, String(body?.code ?? ""));
   if ("error" in proof) {
-    await refuse(proof.locked ? "owner_proof_locked" : "owner_proof_failed");
+    await refuse(proof.locked ? "owner_proof_locked" : proof.error === SIX_REPLAYED ? "owner_proof_replayed" : proof.error === SIX_UNAVAILABLE ? "owner_proof_unavailable" : "owner_proof_failed");
     return Response.json({ error: proof.error }, { status: proof.locked ? 429 : 401, headers: noStore });
   }
   try {
@@ -71,6 +64,11 @@ export const POST = serial(async (request: Request) => {
       // 1. The database first. If it cannot be told, nothing else changes and nothing is reported as done.
       const saved = await writeFreeze(companyId, book.name, on, on ? "Owner froze payments" : "Owner lifted the freeze");
       if ("error" in saved) return Response.json({ error: saved.error }, { status: 503, headers: noStore });
+      // The company records could not be changed because this database lacks the update. Lifting would then leave them frozen while the
+      // bill book is lifted, so it is refused. Freezing is the safe direction and goes ahead for the bill book alone, and says so.
+      if (saved.state === "not_installed" && !on && (await readFreeze(companyId, book.name)).state === "on") {
+        return Response.json({ error: "The company records are frozen and cannot be lifted until the database update is applied. Nothing was changed." }, { status: 503, headers: noStore });
+      }
       // 2. The bill book, through the normal rules, so the change is written to the record.
       const prev = forPerson(stored, person.role);
       const result = acceptLedger(prev, { ...prev, frozen: on }, person.role, person.name);
@@ -80,7 +78,8 @@ export const POST = serial(async (request: Request) => {
       } catch {
         return Response.json({ error: on ? "The freeze was saved in the company records but the bill book could not be updated. Try again." : "The company records were told to lift the freeze but the bill book could not be updated, so bills stay frozen. Try again.", partial: true }, { status: 503, headers: noStore });
       }
-      return Response.json({ ok: true, frozen: on, coverage: coverage(saved.state) }, { headers: noStore });
+      const after = freezeStatus(await readFreeze(companyId, book.name), on);
+      return Response.json({ ok: true, frozen: on, coverage: saved.state === "on" || saved.state === "off" ? "database" : "bill_book_only", status: after.status }, { headers: noStore });
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "";

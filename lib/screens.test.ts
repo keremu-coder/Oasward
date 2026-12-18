@@ -371,7 +371,9 @@ test("the owner's home, dock and one-bill flow render for a practice book, an em
   paint(React.createElement(ui.MoreView, { onOpen: noop2 }), "more");
 
   const frozen = paint(React.createElement(ui.Home, { ledger: { ...practiceBook, frozen: true }, company: "Practice", onDecide: noop2, onFreeze: noop2 }), "frozen home");
-  assert.match(frozen, /Lift the payment freeze/);
+  // Until the server answers, the control claims nothing: it does not say "on" or "off" before it has been told.
+  assert.match(frozen, /Checking the payment freeze/);
+  assert.doesNotMatch(frozen, /Freeze off/);
 
   const empty = { ...liveEmpty(), role: "chairman" };
   const clear = paint(React.createElement(ui.Home, { ledger: empty, company: "Harbour Test", onDecide: noop2, onFreeze: noop2 }), "empty home");

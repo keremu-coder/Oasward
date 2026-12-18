@@ -1,4 +1,4 @@
-// Durable records of refused security attempts (migration 071). Call these AFTER the refused operation has failed and its transaction has
+// Durable records of refused security attempts (migration 072). Call these AFTER the refused operation has failed and its transaction has
 // ended, so the record is written in its own transaction and cannot be undone by the refusal. The identity must be one the server
 // established from the signed-in session. Never pass a name or role that a client sent, and never pass a secret: the database only accepts
 // a short reason code, and drops anything else.
@@ -27,18 +27,37 @@ export type Attempt = {
   outcome?: "refused" | "locked";
 };
 
-/** Never throws: a refusal must reach the person even when the record could not be written. Returns whether a new record was written. */
+/**
+ * What happened to the records written by this running server since it started. This is observable evidence of loss, not a guarantee of
+ * completeness: a crash, a restart or a database outage can lose an event that this counter never saw.
+ *  - written: a new row was stored (migration 072 present, database reachable).
+ *  - duplicate: the same event in the same minute was already stored.
+ *  - notInstalled: the database does not have migration 072, so nothing is recorded there.
+ *  - lost: the database was in use and the write failed. The refusal itself still reached the person.
+ */
+export const recordHealth = { written: 0, duplicate: 0, notInstalled: 0, lost: 0, lastLost: "" };
+
+/**
+ * Never throws and never changes a refusal: a refusal reaches the person whether or not the record could be written. Returns whether a new
+ * record was written. A failed write is counted, logged as one line with no personal data, and (where a legacy audit line can be written)
+ * is the caller's cue to leave that line too: see `recordRefusalOrNote`.
+ */
 export async function recordRefusal(a: Attempt): Promise<boolean> {
   try {
-    return await withTenant(a.tenant, async (db) => {
+    const wrote = await withTenant(a.tenant, async (db) => {
       const out = await db.query("select core.record_security_attempt($1,$2,$3,$4,$5,$6,$7,$8) as written", [
         a.tenant, a.actor ?? null, a.seat ?? null, a.action, a.subjectType, a.subjectRef, a.outcome ?? "refused", a.reason,
       ]);
       return out.rows[0].written === true;
     });
+    if (wrote) recordHealth.written += 1; else recordHealth.duplicate += 1;
+    return wrote;
   } catch (error) {
-    // 42883: migration 071 is not applied in this database. Anything else is a real failure worth seeing in the server log.
-    if ((error as { code?: unknown } | null)?.code !== "42883") console.error(JSON.stringify({ event: "security_audit_failed", code: plainCause(error) }));
+    // 42883: migration 072 is not applied in this database. Anything else is a real failure worth seeing in the server log.
+    if ((error as { code?: unknown } | null)?.code === "42883") { recordHealth.notInstalled += 1; return false; }
+    recordHealth.lost += 1;
+    recordHealth.lastLost = new Date().toISOString();
+    console.error(JSON.stringify({ event: "security_audit_failed", action: a.action, code: plainCause(error) }));
     return false;
   }
 }

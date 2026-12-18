@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { formatMinor } from "@/lib/currency";
+import { canOfferRelease, freezeNotice, type HeldFreezeView } from "./freezenotice";
 
 type Held = { id: string; payment: string; amountMinor: number; currency: string; reason: string; state: string; createdAt: string; supplier: string | null; missingEvidence: string[]; releaseAfter: string | null };
 
@@ -14,7 +15,7 @@ function newKey() {
 
 export default function Panel() {
   const [holds, setHolds] = useState<Held[] | null>(null);
-  const [frozen, setFrozen] = useState(false);
+  const [freeze, setFreeze] = useState<HeldFreezeView | null>(null);
   const [notice, setNotice] = useState("");
   const [open, setOpen] = useState<string | null>(null);
   const [reason, setReason] = useState("");
@@ -33,7 +34,7 @@ export default function Panel() {
         return;
       }
       setHolds(data.holds);
-      setFrozen(data.frozen === true);
+      setFreeze(data.freeze && typeof data.freeze.state === "string" ? data.freeze : { state: "UNKNOWN", releaseAllowed: false });
     } catch {
       setNotice("The signal is slow. Try again.");
     }
@@ -56,6 +57,7 @@ export default function Panel() {
       const data = await response.json();
       if (!response.ok) {
         setNotice(data.error ?? "That did not work. Nothing was changed.");
+        if (data.freeze && typeof data.freeze.state === "string") setFreeze(data.freeze);
         return;
       }
       key.current = newKey();
@@ -83,9 +85,7 @@ export default function Panel() {
   return (
     <div>
       {notice ? <p role="status"><b>{notice}</b></p> : null}
-      {frozen ? (
-        <p role="status" className="oh-note"><strong>Payments are frozen.</strong> A held payment cannot be released until you lift the payment freeze on Home. You can still reject one. Money already sent to the bank is not called back, and the bank itself is not frozen.</p>
-      ) : null}
+      {(() => { const note = freezeNotice(freeze); return note ? <p role="status" className="oh-note"><strong>{note.title}</strong> {note.text}</p> : null; })()}
       {holds === null ? <p>Loading...</p> : holds.length === 0 ? <p>Nothing is waiting for you.</p> : holds.map((hold) => (
         <div key={hold.id} style={{ border: "1px solid currentColor", borderRadius: 8, padding: 12, margin: "12px 0" }}>
           <div><b>{money(hold.amountMinor, hold.currency)}</b>{hold.supplier ? ` to ${hold.supplier}` : ""}</div>
@@ -100,7 +100,7 @@ export default function Panel() {
               <label>Your six numbers, typed now
                 <input style={field} inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(event) => setCode(event.target.value)} />
               </label>
-              <button style={button} type="button" disabled={sending} onClick={() => void decide(hold.id, "finish")}>{sending ? "Working..." : "Complete the release"}</button>
+              <button style={button} type="button" disabled={sending || !canOfferRelease(freeze)} onClick={() => void decide(hold.id, "finish")}>{sending ? "Working..." : "Complete the release"}</button>
               <button style={button} type="button" disabled={sending} onClick={() => void decide(hold.id, "cancel")}>{sending ? "Working..." : "Cancel the release"}</button>
               <button style={button} type="button" disabled={sending} onClick={() => setOpen(null)}>Close</button>
             </div>
@@ -112,7 +112,7 @@ export default function Panel() {
               <label>Your six numbers, typed now
                 <input style={field} inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(event) => setCode(event.target.value)} />
               </label>
-              <button style={button} type="button" disabled={sending} onClick={() => void decide(hold.id, "release")}>{sending ? "Working..." : "Release this payment"}</button>
+              <button style={button} type="button" disabled={sending || !canOfferRelease(freeze)} onClick={() => void decide(hold.id, "release")}>{sending ? "Working..." : "Release this payment"}</button>
               <button style={button} type="button" disabled={sending} onClick={() => void decide(hold.id, "reject")}>{sending ? "Working..." : "Reject this payment"}</button>
               <button style={button} type="button" disabled={sending} onClick={() => setOpen(null)}>Cancel</button>
             </div>

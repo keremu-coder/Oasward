@@ -25,7 +25,7 @@ Status: development only. **Neither migration is approved or applied to producti
 
 **Fail-closed rule in the bill-book route.** If the core database cannot be asked, a bill release is refused (503) rather than allowed. A lift is refused if it cannot be saved in the database.
 
-**Rollback.** `drop trigger` the seven triggers and drop the three functions and the table. No existing data is changed by the migration.
+**Rollback.** Corrected 2026-12-18 (the earlier text said seven triggers and three functions; that was wrong). See "Migration 071: object inventory and tested reversal" below. Short form: `db/core/rollback/071_payment_freeze.down.sql` drops 5 triggers, 9 functions and 1 table. No existing data is changed by the migration.
 
 **Data impact.** One new empty table. No backfill. No downtime.
 
@@ -95,3 +95,64 @@ Applied state, established read-only on the production Supabase project `gizgynl
 - Do not read this as complete security recording. It is a defined set of refusals, recorded on a best-effort basis.
 
 **6. Critical-hold INSERT.** Test 74 attempts to insert holds already `RELEASED_BY_OWNER` and `RELEASE_PENDING` while frozen; the insert is refused and no row is created. Mutation: removing the insert coverage from the hold guard makes the test fail.
+
+
+## Final correction round (2026-12-18)
+
+### Held-payments freeze status (defect fixed)
+`GET /api/core/holds` used to return `frozen: freeze.state === "on"`, so UNKNOWN, NOT_INSTALLED and NOT_USED all became `frozen: false` and the screen showed no warning. That Boolean is gone. The response now carries `freeze: { state, releaseAllowed }` with state one of ON, OFF, MISMATCH, UNKNOWN, NOT_INSTALLED, NOT_USED (`heldFreeze` in `lib/freeze.server.ts`, which reads the database answer and the bill-book flag).
+
+| State | Meaning | Release or finish |
+|---|---|---|
+| ON | database and bill book both frozen | refused |
+| OFF | both not frozen | allowed to start (database guard still applies) |
+| MISMATCH | they disagree, either direction | refused |
+| UNKNOWN | database could not be asked | refused |
+| NOT_INSTALLED | database in use, migration 071 not applied | refused |
+| NOT_USED | database not used for this company; only the bill-book flag exists | follows the bill-book flag (refused if it is on) |
+
+The POST route now checks this itself before the six numbers are used: release and finish return 423 with the state and a plain sentence, call nothing in the database, spend no code, and write a security record (`freeze_<state>`). Reject and cancel stay possible. The screen (`app/held-payments/freezenotice.ts`) shows its own wording per state, says "Checking the payment freeze" until the first answer, shows no "unfrozen" wording unless the state is OFF, and disables the release buttons unless the server says release is allowed. NOT_USED is the one state where the database does not hold a freeze: it is shown as such, and the bill-book flag decides.
+
+### Migration 071: object inventory and tested reversal
+Everything `db/core/071_payment_freeze.sql` creates (read from the SQL and confirmed against the catalogs of a throwaway database):
+- 1 table: `core.payment_freezes` (primary key on tenant_id, foreign keys to organizations and identities, row-level security enabled, policy `tenant_isolation`). All rights revoked from public, `oasward_app` and `oasward_auth`.
+- 9 functions: `core.freeze_lock_key(uuid)`, `core.assert_not_frozen(uuid,text)`, `core.payment_freeze_guard()`, `core.hold_freeze_guard()`, `core.dispatch_freeze_guard()`, `core.payroll_freeze_guard()`, `core.crew_freeze_guard()`, `core.set_payment_freeze(uuid,uuid,boolean,text,text)`, `core.payment_freeze_state(uuid)`. Execute revoked from public; `set_payment_freeze` and `payment_freeze_state` granted to `oasward_app`.
+- 5 triggers: `payment_freeze_guard` on payments (insert or update), `hold_freeze_guard` on critical_holds (insert or update), `dispatch_freeze_guard` on bank_dispatches (insert), `payroll_freeze_guard` on payroll_runs (insert or update), `crew_freeze_guard` on crew_sheets (insert or update).
+It changes no existing function, table or column. (Test run: 26 catalog entries added in all.)
+
+**Reversal** (`db/core/rollback/071_payment_freeze.down.sql`, one transaction; outside `db/core/*.sql`, so no tool applies it by accident): drop the 5 triggers, then the 9 functions, then the table. It is repeatable. Valid only while 073 has not been applied (073 replaces the setter). Rows already written to the audit trail and outbox by earlier freeze calls are not removed (append-only history); on a database that never used the freeze there are none.
+
+**Tested** (`db/tests/79_migration_reversal_and_recovery.sh`, throwaway databases only): a database migrated to 071 and then reversed has a catalog inventory (relations, columns, constraints, triggers, functions with bodies and grants, policies) identical to one migrated only to 070; no function or trigger with "freeze" in its name and no `payment_freezes` table remains; running it twice works; creating a company works afterwards; with 072 applied, reversing 071 leaves 072 unchanged. Mutation check: removing one drop line from the reversal fails the test. Never run against a persistent database.
+
+### Migration 073: forward-recovery plan (there is no rollback)
+**What 073 changes.** (1) adds `step_up_events.action` (check: null, `payment.freeze` or `payment.unfreeze`); (2) trigger `step_up_action_guard` and its function: step-ups are immutable and an action-bound one can be spent only by the matching function; (3) `core.record_step_up_for`; (4) drops the 5-argument `core.set_payment_freeze` and creates the 6-argument one that requires a fresh, unspent, action-bound step-up; (5) table `core.totp_steps_used` (row-level security on, no grants) and `core.claim_totp_step`; (6) revokes and grants. Nothing from 071 or 072 is edited.
+
+**If it fails halfway.** The migration file has no transaction of its own, so how it is applied decides the damage.
+- Applied in ONE transaction (`psql --single-transaction -v ON_ERROR_STOP=1`): a failure leaves the database exactly as before. Tested. This is the required way to apply it.
+- Applied statement by statement and stopped halfway: the worst point is after the old setter is dropped and before the new one exists. Tested: the freeze row still blocks releases, all five 071 guards remain, and nobody can change the freeze (there is no setter), so it fails closed; the application reports "not installed" and refuses releases. An earlier stop leaves the old 5-argument setter, which does not require a step-up (the weaker 071 behaviour) until recovery.
+
+**Did it complete?** Run `db/core/recovery/073_check.sql` (read-only; safe anywhere). It lists nine checks and a `complete` flag; the last two lines of the migration history (`schema_migrations` or the Supabase migration list) are not proof by themselves.
+
+**Recovering.** Do not drop anything and do not hand-edit the freeze. Take a verified backup first, then run `db/core/recovery/073_resume.sql` in one transaction: it is 073 made repeatable (create or replace, if not exists, drop the old setter only if present) and never touches 071's triggers or table. Then run the check again. Tested on throwaway databases: after a stop at the worst point and after an early stop, the resumed database is identical to a normally migrated one; running the resume twice, or on a completed database, changes nothing; mutation check: removing a statement from the resume script fails the test. The resume script is generated from 073, so a change to 073 means regenerating it; the test fails if they drift.
+
+**Preserving enforcement.** While recovering, the 071 triggers stay in place. If a freeze was on before the failure it stays on. Do not lift a freeze to "make room" for recovery.
+
+**Evidence needed before applying 071 to 073 on any persistent database:** a dated backup or point-in-time restore point, with proof it restores (the repository's `db/restore_drill.sh` is the drill) to a scratch database and passes `db/test.sh`; the `list_migrations` output before and after; the 073 check output; the owner's written approval. Production (`gizgynlwfbtmjtxppzwl`) is at migration 063 as last read; none of this has been approved or applied.
+
+### Refusal recording: exact coverage (no claim of completeness)
+Recorded in `core.security_attempts` (own transaction, best-effort, counted when lost):
+- `app/api/core/holds`: a non-owner listing or deciding; a database-refused release or finish (owner authority, fresh step-up, frozen, separation of duties); NEW: a release or finish refused by the freeze status (ON, MISMATCH, UNKNOWN, NOT_INSTALLED, NOT_USED with the bill-book flag on).
+- `app/api/freeze`: non-owner, wrong, expired, replayed, locked or unavailable six numbers.
+- `app/api/ledger` POST: an owner-only change attempted by a non-owner seat (freeze flag or owner controls); sample restore by a non-owner.
+- `app/api/bank`, `app/api/alert`, `app/api/company`: owner-only changes attempted by a non-owner.
+- Owner recovery refusals (legacy path): also in the sealed audit trail.
+
+NOT recorded in the core security record:
+- `app/api/core/payables` (approve, instruct, send, confirm, reconcile, resolve): a refusal by the database (frozen, separation of duties, no permission) returns an error to the caller and rolls back; nothing durable is written.
+- `app/api/ledger` POST: a bill-book release refused because the freeze is ON, MISMATCH or UNKNOWN (403/503), or because the trial ended, or any refusal that is not the owner-only message.
+- Owner-gated routes with no recording: `app/api/certificate`, `app/api/core/policy`, `app/api/core/anchor`, `app/api/core/reconcile`, `app/api/support/access` (grant and revoke), the read-only owner routes (`core/export`, `core/audit-pack`, `core/health`, `core/quality`, `support/report`), and the owner-only people, away and seat management in the legacy store.
+- Anything before sign-in, anything while the core database is down, any time migration 072 is missing, and any record lost to a server crash.
+
+**Could the gaps hide an attempted release or an owner-control bypass?** The gaps hide the ATTEMPT, not the outcome. A refused payment approval, instruction, send or bill release is still refused by the database or the route, so nothing goes out; but an owner or investigator reading the security record would not see someone repeatedly trying (for example, trying to approve or send a payment during a freeze through the payables route, or a non-owner trying to change policy or grant support access). That is a real visibility gap for the investigator, not a bypass. Because recording is best-effort, even the recorded categories can lose events during an outage.
+
+**Recommendation.** Closing this needs a shared wrapper around every state-changing route (one place that catches a database refusal and records it), plus a decision about what to do with unauthenticated attempts. That is a larger change than this correction round and is recommended as a separate task. Not done here.

@@ -1,4 +1,4 @@
--- Oasward core, step 71: durable records of refused security attempts. (Development migration. NOT approved for production.)
+-- Oasward core, step 72: durable records of refused security attempts. (Development migration. NOT approved for production.)
 --
 -- Problem: when a protected operation is refused by the database (a non-owner tries to release a hold, a payment is frozen, an owner
 -- control is changed by someone who may not), the refusal is an exception, and the exception rolls back everything the transaction did,

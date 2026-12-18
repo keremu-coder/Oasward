@@ -1,0 +1,120 @@
+-- RESUME script for migration 073. NOT a migration (outside db/core/*.sql). Use only to finish 073 on a database where 073 stopped halfway
+-- (see "Forward recovery for 073" in docs/OASWARD_PAYMENT_FREEZE_AND_SECURITY_AUDIT.md). It is 073 made repeatable: every statement can be run again.
+-- It never touches migration 071's triggers or tables, so the freeze guards on payments, holds, dispatches, payroll and crew sheets stay enforced throughout.
+-- It is generated from 073 by replacing "create" with "create or replace" / "if not exists" and dropping the old setter only if it is still there;
+-- db/tests/79 proves a database finished by this file is identical, object for object, to one migrated normally. Run it in ONE transaction.
+-- Never run against a persistent database without a verified backup and written approval.
+begin;
+set role oasward_core;
+set search_path = core, pg_temp;
+
+alter table step_up_events add column if not exists action text check (action is null or action in ('payment.freeze', 'payment.unfreeze'));
+
+create or replace function core.step_up_action_guard() returns trigger
+language plpgsql set search_path = core, pg_temp
+as $$
+begin
+  if tg_op = 'UPDATE' then
+    if new.action is distinct from old.action or new.identity_id is distinct from old.identity_id or new.tenant_id is distinct from old.tenant_id
+       or new.verified_at is distinct from old.verified_at then
+      raise exception 'step_up_immutable: a step-up cannot be changed, only spent';
+    end if;
+    if old.action is not null and new.consumed_at is not null and old.consumed_at is null
+       and coalesce(current_setting('core.step_up_action', true), '') is distinct from old.action then
+      raise exception 'step_up_action_mismatch: this step-up was made for %, not for this action', old.action;
+    end if;
+    if old.consumed_at is not null and new.consumed_at is distinct from old.consumed_at then
+      raise exception 'step_up_spent: a spent step-up cannot be changed';
+    end if;
+  end if;
+  return new;
+end $$;
+drop trigger if exists step_up_action_guard on step_up_events;
+create trigger step_up_action_guard before update on step_up_events for each row execute function core.step_up_action_guard();
+
+create or replace function core.record_step_up_for(p_tenant uuid, p_identity uuid, p_method text, p_action text) returns uuid
+language plpgsql security definer set search_path = core, pg_temp
+as $$
+declare s uuid;
+begin
+  perform core.need_context(p_tenant);
+  if p_action not in ('payment.freeze', 'payment.unfreeze') then raise exception 'bad_request: unknown step-up action'; end if;
+  if core.active_authority(p_tenant, p_identity, null) is null then raise exception 'owner_authority_required: only an active owner can make this step-up'; end if;
+  insert into step_up_events (tenant_id, identity_id, method, action) values (p_tenant, p_identity, p_method, p_action) returning id into s;
+  perform core.log(p_tenant, p_identity, 'auth.step_up', 'identity', p_identity::text, jsonb_build_object('method', p_method, 'action', p_action), null);
+  return s;
+end $$;
+
+drop function if exists core.set_payment_freeze(uuid, uuid, boolean, text, text);
+
+create or replace function core.set_payment_freeze(p_tenant uuid, p_actor uuid, p_on boolean, p_reason text, p_correlation text, p_step_up uuid) returns jsonb
+language plpgsql security definer set search_path = core, pg_temp
+as $$
+declare was boolean; v int; su step_up_events; want text;
+begin
+  perform core.need_context(p_tenant);
+  if p_on is null then raise exception 'bad_request: say whether to freeze or lift'; end if;
+  if core.active_authority(p_tenant, p_actor, null) is null then
+    raise exception 'owner_authority_required: only an active owner can freeze or lift payments';
+  end if;
+  if length(coalesce(p_reason, '')) > 300 then raise exception 'reason_too_long'; end if;
+  want := case when p_on then 'payment.freeze' else 'payment.unfreeze' end;
+  select * into su from step_up_events where id = p_step_up and tenant_id = p_tenant and identity_id = p_actor for update;
+  if not found or su.consumed_at is not null or su.action is distinct from want
+     or su.verified_at < now() - interval '2 minutes' or su.verified_at > now() + interval '1 minute' then
+    raise exception 'fresh_authentication_required: verify with your six numbers again, then freeze or lift';
+  end if;
+  perform set_config('core.step_up_action', want, true);
+  update step_up_events set consumed_at = now() where id = p_step_up;
+  perform set_config('core.step_up_action', '', true);
+  perform pg_advisory_xact_lock(core.freeze_lock_key(p_tenant));
+  select frozen into was from payment_freezes where tenant_id = p_tenant for update;
+  if not found then
+    insert into payment_freezes (tenant_id, frozen, reason, changed_by, version) values (p_tenant, p_on, nullif(btrim(coalesce(p_reason, '')), ''), p_actor, case when p_on then 1 else 0 end);
+    was := false;
+    v := case when p_on then 1 else 0 end;
+  elsif was is distinct from p_on then
+    update payment_freezes set frozen = p_on, reason = nullif(btrim(coalesce(p_reason, '')), ''), changed_by = p_actor, changed_at = now(), version = version + 1
+     where tenant_id = p_tenant returning version into v;
+  else
+    select version into v from payment_freezes where tenant_id = p_tenant;
+    return jsonb_build_object('frozen', p_on, 'changed', false, 'version', v);
+  end if;
+  if was is distinct from p_on then
+    perform core.log(p_tenant, p_actor, want, 'company', p_tenant::text,
+      jsonb_build_object('reason', nullif(btrim(coalesce(p_reason, '')), ''), 'version', v, 'step_up', p_step_up), p_correlation);
+    perform core.emit(p_tenant, 'payment.freeze_changed', 'payment-freeze-' || p_tenant::text || '-' || v::text, jsonb_build_object('frozen', p_on, 'version', v));
+  end if;
+  return jsonb_build_object('frozen', p_on, 'changed', was is distinct from p_on, 'version', v);
+end $$;
+
+-- One accepted six-number time-step per factor. The primary key is the atomic claim.
+create table if not exists totp_steps_used (
+  factor_ref text not null check (factor_ref ~ '^[a-f0-9]{32,64}$'),
+  step bigint not null check (step > 0),
+  used_at timestamptz not null default now(),
+  primary key (factor_ref, step)
+);
+alter table totp_steps_used enable row level security;
+
+create or replace function core.claim_totp_step(p_factor_ref text, p_step bigint) returns boolean
+language plpgsql security definer set search_path = core, pg_temp
+as $$
+declare n int;
+begin
+  if p_factor_ref is null or p_factor_ref !~ '^[a-f0-9]{32,64}$' or p_step is null or p_step <= 0 then raise exception 'bad_request: factor or step is not valid'; end if;
+  insert into totp_steps_used (factor_ref, step) values (p_factor_ref, p_step) on conflict do nothing;
+  get diagnostics n = row_count;
+  -- Steps older than two days can never be accepted again (the check allows about a minute either side), so they are dropped here.
+  delete from totp_steps_used where used_at < now() - interval '2 days';
+  return n = 1;
+end $$;
+
+revoke all on core.totp_steps_used from public, oasward_app, oasward_auth;
+revoke all on function core.record_step_up_for(uuid, uuid, text, text), core.claim_totp_step(text, bigint),
+  core.set_payment_freeze(uuid, uuid, boolean, text, text, uuid), core.step_up_action_guard() from public;
+grant execute on function core.record_step_up_for(uuid, uuid, text, text), core.claim_totp_step(text, bigint) to oasward_auth;
+grant execute on function core.set_payment_freeze(uuid, uuid, boolean, text, text, uuid) to oasward_app;
+
+reset role;
+commit;

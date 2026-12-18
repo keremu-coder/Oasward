@@ -1,4 +1,4 @@
--- Oasward core, step 70: one company-level payment freeze, enforced by the database. (Development migration. NOT approved for production.)
+-- Oasward core, step 71: one company-level payment freeze, enforced by the database. (Development migration. NOT approved for production.)
 --
 -- What it is: ONE row per company says whether payments are frozen. Only an active owner authority can change it, and every change is
 -- written to the hash-linked audit trail. While it is on, the database itself refuses every step that lets Oasward-managed money go out:

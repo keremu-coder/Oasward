@@ -80,3 +80,37 @@ export function freezeStatus(read: FreezeRead, billBookFrozen: boolean | undefin
   }
   return { status: billBook ? "on" : "off", frozen: billBook, coverage: "bill_book_only", database: read.state, billBook };
 }
+
+/**
+ * The freeze as the held-payments screen and route see it: one explicit state, never a true/false that hides "could not check".
+ *  ON / OFF         database and bill book agree.
+ *  MISMATCH         they disagree. Refused for release.
+ *  UNKNOWN          the database could not be asked. Refused for release.
+ *  NOT_INSTALLED    the database is in use but migration 071 is not applied. Refused for release.
+ *  NOT_USED         the database is not used for this company; only the bill-book flag exists (it decides).
+ * `releaseAllowed` is the server's own rule: a release or completion is started only when it is true. The database guard still applies after it.
+ */
+export type HeldFreezeState = "ON" | "OFF" | "MISMATCH" | "UNKNOWN" | "NOT_INSTALLED" | "NOT_USED";
+export type HeldFreeze = { state: HeldFreezeState; releaseAllowed: boolean };
+
+export function heldFreeze(read: FreezeRead, billBookFrozen: boolean | undefined): HeldFreeze {
+  const billBook = Boolean(billBookFrozen);
+  switch (read.state) {
+    case "unreadable": return { state: "UNKNOWN", releaseAllowed: false };
+    case "not_installed": return { state: "NOT_INSTALLED", releaseAllowed: false };
+    case "not_used": return { state: "NOT_USED", releaseAllowed: !billBook };
+    default: {
+      const dbOn = read.state === "on";
+      if (dbOn !== billBook) return { state: "MISMATCH", releaseAllowed: false };
+      return { state: dbOn ? "ON" : "OFF", releaseAllowed: !dbOn };
+    }
+  }
+}
+
+export const HELD_FREEZE_WORDS: Record<Exclude<HeldFreezeState, "OFF">, string> = {
+  ON: "Payments are frozen. A held payment cannot be released until you lift the payment freeze on Home. You can still reject one.",
+  MISMATCH: "The payment freeze is set in one place and not the other, so releases are blocked. Open Home and use the freeze control to freeze or lift everywhere. You can still reject a held payment.",
+  UNKNOWN: "The payment freeze could not be checked, so releases are blocked. Try again in a moment. You can still reject a held payment.",
+  NOT_INSTALLED: "The database part of the payment freeze is not installed yet, so releases are blocked here. You can still reject a held payment.",
+  NOT_USED: "Only the bill-book freeze applies to this company; the database does not hold a freeze.",
+};

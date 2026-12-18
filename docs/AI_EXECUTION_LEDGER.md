@@ -102,3 +102,5 @@ Hardening round 2026-12-16: migrations 070 (payment freeze) and 071 (security at
 Final correction round 2026-12-17: freeze now needs fresh six numbers via /api/freeze; failed database writes stop the change; screens state real coverage; INSERT paths guarded in 070 (dev only); more refusals recorded. PRs #232 and #233 stay open and unmerged.
 
 Security correction round 2026-12-18: main merged into #232 and #233 (no force-push); freeze migrations renumbered 071/072; 073 added; replay prevention; mismatch and unknown states; more refusal records. Not merged, not deployed, nothing applied to production.
+
+Final correction round 2026-12-18: held-payments explicit freeze status and server-side fail-closed release; 071 object inventory and tested reversal; 073 forward-recovery check and resume scripts with tests; refusal-recording coverage documented. Not merged, not deployed, no production resource touched.

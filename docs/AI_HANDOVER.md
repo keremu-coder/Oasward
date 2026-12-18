@@ -97,3 +97,5 @@ Migrations 070 and 071 are development only and not approved for production; app
 ## Handover 2026-12-18
 
 Freeze migrations are 071, 072 and 073, development only. 073 must be applied after 071. Without 073 the code falls back to the bill-book freeze and an in-process replay claim, and says so. #232 and #233 are stacked and both contain current main.
+
+Handover addendum 2026-12-18: apply 073 only with `--single-transaction`; recovery and reversal scripts are in `db/core/recovery/` and `db/core/rollback/` and are never run by the migration tooling. Refusal recording gaps are listed in the audit memo.

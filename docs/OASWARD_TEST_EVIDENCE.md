@@ -94,3 +94,7 @@ Final correction round 2026-12-17: `bash db/test.sh` 77 files pass (test 73 now 
 ## Final correction round (2026-12-18, local only, CI has not run)
 
 Added: `lib/holds.freeze.route.test.ts` (all six states, both mismatch directions and NOT_USED with the bill book on or off; API contract has no `frozen` Boolean; release and finish refused with 423 and no database release call and no code spent; reject allowed in every state; refusal recorded), `lib/held.freezenotice.test.ts` (screen wording per state, no unfrozen wording except OFF, checking state before first answer, release buttons only when the server allows, panel first render), `db/tests/79_migration_reversal_and_recovery.sh` (071 reversal and 073 recovery on throwaway databases). Mutation: disabling the server release check fails 7 route tests; removing one drop from the 071 reversal and one statement from the 073 resume script each fail test 79. Full-suite results are in the report for this round.
+
+## 071 rollback guard (2026-12-18, local only)
+
+`db/tests/80_rollback_071_guard.sh` cases A to I pass; `db/tests/79` still passes. Original defect reproduced before the fix (freeze table, 5 guards and `assert_not_frozen` removed on a 001-073 database with an active freeze).

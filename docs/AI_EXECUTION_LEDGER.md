@@ -104,3 +104,5 @@ Final correction round 2026-12-17: freeze now needs fresh six numbers via /api/f
 Security correction round 2026-12-18: main merged into #232 and #233 (no force-push); freeze migrations renumbered 071/072; 073 added; replay prevention; mismatch and unknown states; more refusal records. Not merged, not deployed, nothing applied to production.
 
 Final correction round 2026-12-18: held-payments explicit freeze status and server-side fail-closed release; 071 object inventory and tested reversal; 073 forward-recovery check and resume scripts with tests; refusal-recording coverage documented. Not merged, not deployed, no production resource touched.
+
+2026-12-18: 071 rollback guard (refuses after 073, with an active freeze, or outside READ COMMITTED); tests 80; reviewed independently. Not merged, not deployed, no production resource touched.

@@ -99,11 +99,13 @@ export function heldFreeze(read: FreezeRead, billBookFrozen: boolean | undefined
     case "unreadable": return { state: "UNKNOWN", releaseAllowed: false };
     case "not_installed": return { state: "NOT_INSTALLED", releaseAllowed: false };
     case "not_used": return { state: "NOT_USED", releaseAllowed: !billBook };
-    default: {
+    case "on":
+    case "off": {
       const dbOn = read.state === "on";
       if (dbOn !== billBook) return { state: "MISMATCH", releaseAllowed: false };
       return { state: dbOn ? "ON" : "OFF", releaseAllowed: !dbOn };
     }
+    default: return { state: "UNKNOWN", releaseAllowed: false }; // a state nobody planned for is never treated as "off"
   }
 }
 
@@ -112,5 +114,5 @@ export const HELD_FREEZE_WORDS: Record<Exclude<HeldFreezeState, "OFF">, string> 
   MISMATCH: "The payment freeze is set in one place and not the other, so releases are blocked. Open Home and use the freeze control to freeze or lift everywhere. You can still reject a held payment.",
   UNKNOWN: "The payment freeze could not be checked, so releases are blocked. Try again in a moment. You can still reject a held payment.",
   NOT_INSTALLED: "The database part of the payment freeze is not installed yet, so releases are blocked here. You can still reject a held payment.",
-  NOT_USED: "Only the bill-book freeze applies to this company; the database does not hold a freeze.",
+  NOT_USED: "The bill-book payment freeze is on, so releases are blocked. Lift it on Home. (The database freeze is not checked for this company.)",
 };

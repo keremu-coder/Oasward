@@ -3,7 +3,7 @@ import { coreEnabled } from "@/lib/core.server";
 import { cleanDecision, decideHeldPayment, listHeldPayments } from "@/lib/holds.server";
 import { coreOwner, type Owner } from "@/lib/support.server";
 import { serial } from "@/lib/store";
-import { HELD_FREEZE_WORDS, heldFreeze, readFreeze } from "@/lib/freeze.server";
+import { HELD_FREEZE_WORDS, heldFreeze, readFreeze, type HeldFreeze } from "@/lib/freeze.server";
 import { recordRefusal } from "@/lib/securityaudit.server";
 
 // Owner-only. List payments held for the owner, and release or reject one (needs fresh six numbers).
@@ -59,10 +59,13 @@ export const POST = serial(async (request: Request) => {
   // A release (or completing one) starts only when the freeze is established as OFF (or the bill-book flag alone applies and is off).
   // UNKNOWN, MISMATCH, NOT_INSTALLED and ON all refuse, before the six numbers are used. Rejecting and cancelling stay possible.
   if (clean.decision === "release" || clean.decision === "finish") {
-    const freeze = heldFreeze(await readFreeze(found.key, found.name), (await readLedger(found.scope).catch(() => ({ frozen: true }))).frozen);
+    // If the bill-book flag cannot be read the answer is UNKNOWN (refused), not a guess in either direction.
+    const book = await readLedger(found.scope).then((ledger) => ({ ok: true as const, frozen: ledger.frozen }), () => ({ ok: false as const, frozen: true }));
+    const read = await readFreeze(found.key, found.name);
+    const freeze: HeldFreeze = book.ok ? heldFreeze(read, book.frozen) : { state: "UNKNOWN", releaseAllowed: false };
     if (!freeze.releaseAllowed) {
       await recordRefusal({ tenant: found.who.tenant, actor: found.who.owner, action: "hold.release_refused", subjectType: "hold", subjectRef: clean.hold, reason: `freeze_${freeze.state.toLowerCase()}` });
-      return Response.json({ error: freeze.state === "OFF" ? "" : HELD_FREEZE_WORDS[freeze.state as Exclude<typeof freeze.state, "OFF">], freeze }, { status: 423, headers: { "cache-control": "no-store" } });
+      return Response.json({ error: HELD_FREEZE_WORDS[freeze.state as Exclude<typeof freeze.state, "OFF">] ?? HELD_FREEZE_WORDS.UNKNOWN, freeze }, { status: 423, headers: { "cache-control": "no-store" } });
     }
   }
   // The six numbers are checked now, so the decision rests on a fresh proof and not only on the sign-in from earlier.

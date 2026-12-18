@@ -16,9 +16,14 @@ test("nothing says payments are unfrozen unless the state is OFF", () => {
   }
 });
 
+test("NOT_USED with the bill-book freeze on says payments are frozen; with it off it says the database freeze is not checked", () => {
+  assert.match(freezeNotice({ state: "NOT_USED", releaseAllowed: false })!.title, /Payments are frozen/);
+  assert.match(freezeNotice({ state: "NOT_USED", releaseAllowed: true })!.text, /not checked/);
+});
+
 test("each state has its own wording", () => {
   const seen = new Set(STATES.filter((s) => s !== "OFF").map((s) => freezeNotice({ state: s, releaseAllowed: false })!.title));
-  assert.equal(seen.size, 5);
+  assert.equal(seen.size, 4); // ON and NOT_USED(frozen) share "Payments are frozen"
   assert.match(freezeNotice({ state: "UNKNOWN", releaseAllowed: false })!.title, /Could not check/);
   assert.match(freezeNotice({ state: "ON", releaseAllowed: false })!.text, /already sent to the bank is not called back/);
 });

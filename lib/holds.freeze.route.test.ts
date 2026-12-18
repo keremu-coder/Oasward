@@ -17,6 +17,7 @@ import { totp } from "./totp";
 type Mode = "off" | "on" | "missing" | "down";
 let mode: Mode = "off";
 const log: string[] = [];
+const attempts: unknown[][] = [];
 const claimed = new Set<string>();
 const HOLD = "11111111-1111-4111-8111-111111111111";
 const fakeDb = {
@@ -36,7 +37,8 @@ const fakeDb = {
     }
     if (text.includes("from core.critical_holds")) return { rows: [{ id: HOLD, subject_ref: "p1", amount_minor: 500000, currency: "NGN", reason: "new bank account", state: "ACTIVE", created_at: "2026-12-16T10:00:00Z", release_after: null, supplier: "Acme", missing: [] }] };
     if (text.includes("record_step_up")) return { rows: [{ id: "00000000-0000-4000-8000-0000000000aa" }] };
-    if (text.includes("record_security_attempt")) return { rows: [{ written: true }] };
+    if (text.includes("record_security_attempt")) { attempts.push(values); return { rows: [{ written: true }] }; }
+    if (false) return { rows: [{ written: true }] };
     if (text.includes("release_hold") || text.includes("finish_release")) return { rows: [{ result: { state: "RELEASED_BY_OWNER" } }] };
     return { rows: [{ result: {}, written: true }] };
   },
@@ -137,6 +139,8 @@ test("a refused release because of the freeze is recorded with its reason", asyn
   mode = "down";
   await setBillBook(false);
   log.length = 0;
+  attempts.length = 0;
   await decide("release");
   assert.ok(touched("record_security_attempt") >= 1);
+  assert.ok(attempts.some((row) => row.includes("freeze_unknown") && row.includes("hold.release_refused")), JSON.stringify(attempts));
 });

@@ -12,7 +12,9 @@ export function freezeNotice(freeze: HeldFreezeView | null): { title: string; te
     case "MISMATCH": return { title: "The payment freeze does not match.", text: "It is set in one place and not the other, so releases are blocked. Open Home and use the freeze control to freeze or lift everywhere. You can still reject one." };
     case "UNKNOWN": return { title: "Could not check the payment freeze.", text: "Releases are blocked until it can be checked. Try again in a moment. You can still reject one." };
     case "NOT_INSTALLED": return { title: "The database payment freeze is not installed yet.", text: "Releases are blocked here until it is. You can still reject one." };
-    case "NOT_USED": return { title: "Only the bill-book freeze applies.", text: "The database does not hold a freeze for this company. Releases follow the bill-book freeze." };
+    case "NOT_USED": return freeze.releaseAllowed
+      ? { title: "Only the bill-book freeze is checked here.", text: "The database freeze is not checked for this company, so the database may still refuse a release." }
+      : { title: "Payments are frozen.", text: `The bill-book payment freeze is on, so releases are blocked. Lift it on Home. You can still reject one. ${SENT}` };
   }
 }
 

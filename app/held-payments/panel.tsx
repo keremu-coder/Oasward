@@ -31,12 +31,15 @@ export default function Panel() {
       if (!response.ok) {
         setNotice(data.error ?? "That did not open.");
         setHolds([]);
+        setFreeze({ state: "UNKNOWN", releaseAllowed: false });
         return;
       }
       setHolds(data.holds);
       setFreeze(data.freeze && typeof data.freeze.state === "string" ? data.freeze : { state: "UNKNOWN", releaseAllowed: false });
     } catch {
       setNotice("The signal is slow. Try again.");
+      // A failed refresh must not leave an earlier "OFF" on screen: stale state is treated as not known.
+      setFreeze({ state: "UNKNOWN", releaseAllowed: false });
     }
   }, []);
   useEffect(() => {

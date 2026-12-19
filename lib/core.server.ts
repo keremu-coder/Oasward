@@ -71,21 +71,25 @@ async function database(login: Login): Promise<Pool> {
  * Runs one transaction for one company. The company comes from the signed-in session on the server,
  * never from the request body. The tenant is set for this transaction only, so a pooled connection
  * can never carry one company's context into the next request.
+ * The transaction is pinned to READ COMMITTED: the payment-freeze guard (migration 071) refuses any other level, so a server,
+ * role or connection-URL default of REPEATABLE READ/SERIALIZABLE cannot silently change how guarded writes are checked.
  */
 export async function withTenant<T>(tenantId: string, job: (db: Query) => Promise<T>, login: Login = "app"): Promise<T> {
   if (!UUID.test(tenantId)) throw new Error("A company id is required before the core database is used.");
   const client = await (await database(login)).connect();
+  let discard = false;
   try {
-    await client.query("begin");
+    await client.query("begin isolation level read committed");
     await client.query("select core.use_tenant($1::uuid)", [tenantId]);
     const result = await job(client);
     await client.query("commit");
     return result;
   } catch (error) {
-    await client.query("rollback").catch(() => undefined);
+    await client.query("rollback").catch(() => { discard = true; });
     throw error;
   } finally {
-    client.release();
+    // A connection whose rollback failed may still be inside a transaction: destroy it instead of returning it to the pool.
+    (client as { release(destroy?: boolean): void }).release(discard);
   }
 }
 
@@ -151,15 +155,17 @@ export async function withSupportAuth<T>(job: (db: Query) => Promise<T>): Promis
 /** For the few calls made before a company is known (finding the core company for a live-book company). */
 export async function withoutTenant<T>(job: (db: Query) => Promise<T>, login: Login = "app"): Promise<T> {
   const client = await (await database(login)).connect();
+  let discard = false;
   try {
-    await client.query("begin");
+    await client.query("begin isolation level read committed");
     const result = await job(client);
     await client.query("commit");
     return result;
   } catch (error) {
-    await client.query("rollback").catch(() => undefined);
+    await client.query("rollback").catch(() => { discard = true; });
     throw error;
   } finally {
-    client.release();
+    // A connection whose rollback failed may still be inside a transaction: destroy it instead of returning it to the pool.
+    (client as { release(destroy?: boolean): void }).release(discard);
   }
 }

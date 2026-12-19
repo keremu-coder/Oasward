@@ -46,6 +46,7 @@ begin
       case when to_regprocedure('core.record_step_up_for(uuid,uuid,text,text)') is not null then 'function record_step_up_for' end,
       case when to_regprocedure('core.set_payment_freeze(uuid,uuid,boolean,text,text,uuid)') is not null then 'function set_payment_freeze (6 arguments)' end,
       case when to_regclass('core.totp_steps_used') is not null then 'table totp_steps_used' end,
+      case when to_regclass('core.step_up_spend_ctx') is not null then 'table step_up_spend_ctx' end,
       case when to_regprocedure('core.claim_totp_step(text,bigint)') is not null then 'function claim_totp_step' end
     ], null) into found;
     if coalesce(array_length(found, 1), 0) > 0 then

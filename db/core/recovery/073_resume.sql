@@ -1,7 +1,7 @@
 -- RESUME script for migration 073. NOT a migration (outside db/core/*.sql). Use only to finish 073 on a database where 073 stopped halfway
 -- (see "Forward recovery for 073" in docs/OASWARD_PAYMENT_FREEZE_AND_SECURITY_AUDIT.md). It is 073 made repeatable: every statement can be run again.
 -- It never touches migration 071's triggers or tables, so the freeze guards on payments, holds, dispatches, payroll and crew sheets stay enforced throughout.
--- It is generated from 073 by replacing "create" with "create or replace" / "if not exists" and dropping the old setter only if it is still there;
+-- Generated from 073 by db/core/recovery/make_073_resume.py (create becomes create or replace / if not exists; the old setter is dropped only if present).
 -- db/tests/79 proves a database finished by this file is identical, object for object, to one migrated normally. Run it in ONE transaction.
 -- Never run against a persistent database without a verified backup and written approval.
 begin;
@@ -25,8 +25,17 @@ set search_path = core, pg_temp;
 
 alter table step_up_events add column if not exists action text check (action is null or action in ('payment.freeze', 'payment.unfreeze'));
 
+-- The only thing that lets an action-bound step-up be spent. A database setting (GUC) cannot do this job: any caller, including the application login,
+-- can set one. This table has no grants for any login, so only the functions that own it (security definer, owned by oasward_core) can write it,
+-- and only core.set_payment_freeze does, for the length of its own transaction.
+create table if not exists step_up_spend_ctx (
+  txid   xid8 primary key,
+  action text not null check (action in ('payment.freeze', 'payment.unfreeze'))
+);
+revoke all on step_up_spend_ctx from public, oasward_app, oasward_auth;
+
 create or replace function core.step_up_action_guard() returns trigger
-language plpgsql set search_path = core, pg_temp
+language plpgsql security definer set search_path = core, pg_temp
 as $$
 begin
   if tg_op = 'UPDATE' then
@@ -35,7 +44,7 @@ begin
       raise exception 'step_up_immutable: a step-up cannot be changed, only spent';
     end if;
     if old.action is not null and new.consumed_at is not null and old.consumed_at is null
-       and coalesce(current_setting('core.step_up_action', true), '') is distinct from old.action then
+       and not exists (select 1 from core.step_up_spend_ctx c where c.txid = pg_current_xact_id() and c.action = old.action) then
       raise exception 'step_up_action_mismatch: this step-up was made for %, not for this action', old.action;
     end if;
     if old.consumed_at is not null and new.consumed_at is distinct from old.consumed_at then
@@ -76,12 +85,12 @@ begin
   want := case when p_on then 'payment.freeze' else 'payment.unfreeze' end;
   select * into su from step_up_events where id = p_step_up and tenant_id = p_tenant and identity_id = p_actor for update;
   if not found or su.consumed_at is not null or su.action is distinct from want
-     or su.verified_at < now() - interval '2 minutes' or su.verified_at > now() + interval '1 minute' then
+     or su.verified_at < clock_timestamp() - interval '2 minutes' or su.verified_at > clock_timestamp() + interval '1 minute' then
     raise exception 'fresh_authentication_required: verify with your six numbers again, then freeze or lift';
   end if;
-  perform set_config('core.step_up_action', want, true);
+  insert into step_up_spend_ctx (txid, action) values (pg_current_xact_id(), want) on conflict (txid) do update set action = excluded.action;
   update step_up_events set consumed_at = now() where id = p_step_up;
-  perform set_config('core.step_up_action', '', true);
+  delete from step_up_spend_ctx where txid = pg_current_xact_id();
   perform pg_advisory_xact_lock(core.freeze_lock_key(p_tenant));
   select frozen into was from payment_freezes where tenant_id = p_tenant for update;
   if not found then

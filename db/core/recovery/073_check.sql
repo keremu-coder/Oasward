@@ -10,6 +10,8 @@ with checks(name, ok) as (values
   ('function set_payment_freeze(6 arguments)', to_regprocedure('core.set_payment_freeze(uuid,uuid,boolean,text,text,uuid)') is not null),
   ('old 5-argument set_payment_freeze is gone', to_regprocedure('core.set_payment_freeze(uuid,uuid,boolean,text,text)') is null),
   ('table totp_steps_used', to_regclass('core.totp_steps_used') is not null),
+  ('table step_up_spend_ctx', to_regclass('core.step_up_spend_ctx') is not null),
+  ('step_up_spend_ctx has no grants for the application or auth login', to_regclass('core.step_up_spend_ctx') is not null and not has_table_privilege('oasward_app', 'core.step_up_spend_ctx', 'select,insert,update,delete') and not has_table_privilege('oasward_auth', 'core.step_up_spend_ctx', 'select,insert,update,delete')),
   ('totp_steps_used row security on', coalesce((select relrowsecurity from pg_class where oid = to_regclass('core.totp_steps_used')), false)),
   ('function claim_totp_step(text,bigint)', to_regprocedure('core.claim_totp_step(text,bigint)') is not null)
 )

@@ -42,6 +42,11 @@ create function core.assert_not_frozen(p_tenant uuid, p_what text) returns void
 language plpgsql security definer set search_path = core, pg_temp
 as $$
 begin
+  -- Under REPEATABLE READ or SERIALIZABLE the check below would read a snapshot taken before the lock wait and could miss a freeze that committed
+  -- meanwhile. A guarded write in such a transaction is refused rather than allowed on stale information.
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'payment_freeze_requires_read_committed: % cannot be checked against the payment freeze in a % transaction; use READ COMMITTED (the default)', p_what, current_setting('transaction_isolation');
+  end if;
   perform pg_advisory_xact_lock_shared(core.freeze_lock_key(p_tenant));
   if exists (select 1 from payment_freezes where tenant_id = p_tenant and frozen) then
     raise exception 'payment_frozen: the owner has frozen payments for this company, so % cannot go ahead until the owner lifts the freeze', p_what;

@@ -106,3 +106,5 @@ Security correction round 2026-12-18: main merged into #232 and #233 (no force-p
 Final correction round 2026-12-18: held-payments explicit freeze status and server-side fail-closed release; 071 object inventory and tested reversal; 073 forward-recovery check and resume scripts with tests; refusal-recording coverage documented. Not merged, not deployed, no production resource touched.
 
 2026-12-18: 071 rollback guard (refuses after 073, with an active freeze, or outside READ COMMITTED); tests 80; reviewed independently. Not merged, not deployed, no production resource touched.
+
+2026-12-19: final adversarial verification of the 071 reversal: concurrency with 073, deadlock behaviour, strong preservation fingerprint; fixed the stale-snapshot freeze-guard bypass, the 073 precondition and the reversal's lock order. Not merged, not deployed, no production resource touched.

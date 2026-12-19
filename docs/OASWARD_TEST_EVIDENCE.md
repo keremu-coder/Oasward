@@ -98,3 +98,7 @@ Added: `lib/holds.freeze.route.test.ts` (all six states, both mismatch direction
 ## 071 rollback guard (2026-12-18, local only)
 
 `db/tests/80_rollback_071_guard.sh` cases A to I pass; `db/tests/79` still passes. Original defect reproduced before the fix (freeze table, 5 guards and `assert_not_frozen` removed on a 001-073 database with an active freeze).
+
+## 071 reversal: concurrency and preservation (2026-12-19, local only)
+
+`db/tests/81_rollback_071_concurrency.sh` passes 17 checks; `80` 11; `79` 6; full `bash db/test.sh` 83 entries. Mutants killed: no second pass, no step_up_events lock, no payment_freezes lock, no 073 precondition, no isolation guard in 071, no lock timeout, no search_path pinning.

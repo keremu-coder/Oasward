@@ -5,12 +5,12 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 core="$here/../core"
 base="oasward_mig_$$"
-dbs=()
-cleanup() { for d in "${dbs[@]}"; do dropdb --if-exists "$d" >/dev/null 2>&1 || true; done; }
+dblist=$(mktemp)
+cleanup() { while read -r d; do dropdb --if-exists "$d" >/dev/null 2>&1; done < "$dblist"; rm -f "$dblist"; }
 trap cleanup EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
-mk() { local d="${base}_$1"; dbs+=("$d"); createdb "$d"; echo "$d"; }
+mk() { local d="${base}_$1"; createdb "$d"; echo "$d" >> "$dblist"; echo "$d"; }
 upto() { # upto <db> <last migration number>
   for f in "$core"/*.sql; do n=$(basename "$f" | cut -c1-3); if [ "$((10#$n))" -le "$2" ]; then psql -d "$1" -v ON_ERROR_STOP=1 -q -f "$f" >/dev/null; fi; done
 }

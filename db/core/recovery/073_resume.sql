@@ -5,6 +5,21 @@
 -- db/tests/79 proves a database finished by this file is identical, object for object, to one migrated normally. Run it in ONE transaction.
 -- Never run against a persistent database without a verified backup and written approval.
 begin;
+-- Precondition: 073 builds on 071. If 071 (or its guards) is missing, applying 073 would leave step-up and replay objects with nothing to protect, and
+-- the recovery check would still say "complete". Refuse before anything is changed. (Run 073 in ONE transaction: psql --single-transaction -v ON_ERROR_STOP=1.)
+do $precondition$
+begin
+  -- Wait for any reversal of 071 that is running (it holds this lock), so its outcome is what we check.
+  lock table core.step_up_events in access exclusive mode;
+  if to_regclass('core.payment_freezes') is null
+     or (select count(*) from pg_trigger t join pg_class c on c.oid = t.tgrelid
+          where t.tgname in ('payment_freeze_guard', 'hold_freeze_guard', 'dispatch_freeze_guard', 'payroll_freeze_guard', 'crew_freeze_guard')
+            and not t.tgisinternal and c.relnamespace = 'core'::regnamespace) <> 5 then
+    raise exception 'migration_073_requires_071: migration 071 (core.payment_freezes and its five guard triggers) is not fully present. Nothing was changed.';
+  end if;
+end
+$precondition$;
+
 set role oasward_core;
 set search_path = core, pg_temp;
 

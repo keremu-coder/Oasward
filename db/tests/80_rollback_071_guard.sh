@@ -3,9 +3,9 @@
 # and must leave payment-freeze enforcement intact. Throwaway databases only.
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"; core="$here/../core"; down="$core/rollback/071_payment_freeze.down.sql"
-base="oasward_rb_$$"; dbs=(); cleanup() { for d in "${dbs[@]}"; do dropdb --if-exists "$d" >/dev/null 2>&1; done; }; trap cleanup EXIT
+base="oasward_rb_$$"; dblist=$(mktemp); cleanup() { while read -r d; do dropdb --if-exists "$d" >/dev/null 2>&1; done < "$dblist"; rm -f "$dblist"; }; trap cleanup EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
-mk() { local d="${base}_$1"; dbs+=("$d"); createdb "$d"; echo "$d"; }
+mk() { local d="${base}_$1"; createdb "$d"; echo "$d" >> "$dblist"; echo "$d"; }
 upto() { local f n; for f in "$core"/*.sql; do n=$(basename "$f" | cut -c1-3); [ "$((10#$n))" -le "$2" ] && { psql -d "$1" -v ON_ERROR_STOP=1 -q -f "$f" >/dev/null || fail "migration $f"; }; done; }
 q() { psql -d "$1" -At -q -v ON_ERROR_STOP=1 -c "$2"; }
 inv() { psql -d "$1" -At -q -v ON_ERROR_STOP=1 <<'SQL'
@@ -105,3 +105,11 @@ echo "ok I: a freeze committed while the rollback waits is never missed (read co
 #    the narrow window where 073 commits between the check and the drops is closed by the share lock on step_up_events (not separately raced here).
 
 # K. 073 applied while a rollback is waiting is not tested (migrations are applied one at a time by a person); documented as a limitation.
+
+# J. a hostile search_path in the operator's session must not blind the 073 detection (unqualified uuid/text would otherwise resolve to look-alike types)
+j=$(mk j); upto "$j" 71; q "$j" "create domain public.uuid as text; create domain public.text as text" >/dev/null
+q "$j" "create function core.set_payment_freeze(uuid,uuid,boolean,text,text,uuid) returns jsonb language sql as 'select null::jsonb'" >/dev/null
+snap "$j" /tmp/rb_j; out=$(PGOPTIONS="-c search_path=public,pg_catalog" psql -d "$j" -At -q -f "$down" 2>&1)
+echo "$out" | grep -q rollback_refused_073_present || fail "J: a hostile search_path hid the 073 function: $out"
+unchanged "$j" /tmp/rb_j "J: changed"
+echo "ok J: a hostile search_path does not hide the 073 function from the guard"

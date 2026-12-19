@@ -1,6 +1,8 @@
 -- Has migration 073 completed? One row per object it creates or changes. 'complete' is true only when every row is ok.
 -- Read-only. Safe to run on any database (including a persistent one) because it only reads the catalogs.
 with checks(name, ok) as (values
+  ('migration 071 table payment_freezes present', to_regclass('core.payment_freezes') is not null),
+  ('migration 071 has its five guard triggers', (select count(*) from pg_trigger t join pg_class c on c.oid = t.tgrelid where t.tgname in ('payment_freeze_guard','hold_freeze_guard','dispatch_freeze_guard','payroll_freeze_guard','crew_freeze_guard') and not t.tgisinternal and c.relnamespace = 'core'::regnamespace) = 5),
   ('step_up_events.action column', exists (select 1 from information_schema.columns where table_schema='core' and table_name='step_up_events' and column_name='action')),
   ('trigger step_up_action_guard', exists (select 1 from pg_trigger t where t.tgname='step_up_action_guard' and t.tgrelid='core.step_up_events'::regclass and not t.tgisinternal)),
   ('function step_up_action_guard()', to_regprocedure('core.step_up_action_guard()') is not null),

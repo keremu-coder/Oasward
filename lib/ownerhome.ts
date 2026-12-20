@@ -49,7 +49,7 @@ export function daysSince(iso: string, now: number): number | null {
 const waitText = (days: number | null) => (days === null ? null : days === 0 ? "Today" : days === 1 ? "1 day" : `${days} days`);
 const minor = (m: number) => nairaFull(Math.round(m / 100));
 
-function billDecision(p: Payment, ledger: Ledger, now: number): Decision {
+export function billDecision(p: Payment, ledger: Ledger, now: number): Decision {
   const status = statusOf(p, ledger);
   const flags = flagsFor(p, ledger);
   const hard = flags.find((f) => f.severity === "hard");

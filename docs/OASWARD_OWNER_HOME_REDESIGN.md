@@ -30,3 +30,10 @@ Now a distinct control with a confirmation dialog (alertdialog, focus moved in, 
 - Not built: charts, site filter, company switcher inside Home, role-limited variants (non-owner seats do not see this screen today), a real first-use guided state for a brand-new company (it shows the honest empty states only), "money sent today" and reconciliation figures (available in the records summary, not yet shown), stock approvals / asset write-offs / supplier bank-change decisions beyond what the records summary lists.
 - The decisions list shows the first five and links to the existing Decide view; the records items link to existing pages.
 - No production setting, database record, migration or deployment was changed.
+
+## Follow-up (2026-12-15): remove repetition between tabs
+Owner feedback: Home repeated what Decide and Bills already show. Changes:
+- **Home** keeps only what no other tab has: protection status, overview figures, one "bills need your answer" line that opens Decide, decisions waiting in the records (payroll, orders, projects, hires; links), findings from the records, recent activity, freeze. The per-bill decision cards were removed from Home.
+- **Decide** shows the same severity word and facts (asked by, evidence, waiting, authority) on the bill card. Pay, Refuse and Later behave as before.
+- **Bills** has a status summary strip with words and symbols, and each bill states plainly what its status means. In a live company a released bill reads "Released, not confirmed paid" until the bank statement confirms it (`lib/billstatus.ts`, 4 tests); it is no longer shown as simply "Released".
+- Verified in the browser harness (Home, Decide, Bills practice and live) at 1440, 390 and 320 px: no sideways scroll, no clipped text, no console errors. Not run in the real app.

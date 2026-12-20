@@ -1284,3 +1284,14 @@ button.quiet-link, a.quiet-link { background: transparent; border: 0; color: var
 .oh { grid-template-columns: minmax(0, 1fr); }
 @media (max-width: 339px) { .oh-fig { font-size: 16px; } }
 @media (max-width: 339px) { .oh-tiles { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---- Home, Decide and Bills share this look ---- */
+.oh-waiting { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding: 14px 16px; border: 1px solid var(--line); border-left-width: 4px; border-radius: 10px; background: var(--card); }
+.oh-waiting.critical { border-left-color: var(--alert); } .oh-waiting.review { border-left-color: var(--warn); }
+.oh-waiting .oh-why { margin: 4px 0 0; overflow-wrap: anywhere; }
+.bill-summary { list-style: none; margin: 0 0 12px; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.bill-summary li { display: grid; gap: 2px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); font-size: 13px; color: var(--soft); font-weight: 600; min-width: 0; }
+.bill-summary li.critical:not(.zero) { border-color: var(--alert); color: var(--alert); } .bill-summary li.review:not(.zero) { border-color: var(--warn); color: var(--warn); } .bill-summary li.ok:not(.zero) { color: var(--ok); }
+.bill-summary li.zero { opacity: 0.75; }
+.bill-note { margin: 6px 0 0; }
+.decide-card .oh-facts { margin-top: 8px; } .decide-card .oh-sev { margin: 8px 0 0; }

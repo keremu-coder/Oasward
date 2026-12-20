@@ -14,6 +14,7 @@ import {
   type LinkState,
   type Payment,
 } from "@/lib/ledger";
+import { billDecision } from "@/lib/ownerhome";
 
 const MARK: Record<LinkState, string> = { done: "✓", broken: "✕", paper: "!", waiting: "…" };
 
@@ -67,6 +68,7 @@ export function Decide({
   const block = releaseBlock(bill, ledger);
   const chain = chainFor(bill, ledger).filter((l) => l.id !== "owner" && l.id !== "raise");
   const advice = hard ? "Refuse" : block ? "Hold" : "Pay";
+  const facts = billDecision(bill, ledger, Date.now());
   const reasonNeeded = asking === "refuse" || (asking === "pay" && hard);
 
   function reset() {
@@ -96,6 +98,13 @@ export function Decide({
         <h2>{nairaFull(bill.amount)}</h2>
         <p className="decide-who">{vendor.name}</p>
         <p className="decide-line">{plainLine(bill, ledger).replace(/\.{2,}/g, ".")}</p>
+        <p className={`oh-sev ${facts.severity}`}><span aria-hidden="true">{facts.severity === "critical" ? "▲" : "●"}</span> {facts.severity === "critical" ? "Critical" : facts.severity === "review" ? "Review" : "Routine"}</p>
+        <dl className="oh-facts">
+          {facts.who ? <div><dt>Asked by</dt><dd>{facts.who}</dd></div> : null}
+          <div><dt>Evidence</dt><dd>{facts.evidence}</dd></div>
+          {facts.waiting ? <div><dt>Waiting</dt><dd>{facts.waiting}</dd></div> : null}
+          <div><dt>Authority</dt><dd>{facts.authority}</dd></div>
+        </dl>
         <div className="decide-advice">
           <span>Oasward advises</span>
           <strong>{advice}</strong>

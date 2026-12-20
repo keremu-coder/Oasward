@@ -14,6 +14,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const text = (value: unknown, max: number) => String(value ?? "").trim().slice(0, max);
 
 const WORDS: Record<string, string> = {
+  payment_frozen: "Payments are frozen. This payment cannot go ahead until the owner lifts the payment freeze. Nothing was changed.",
+  payment_freeze_requires_read_committed: "The payment freeze could not be checked safely for this step, so it was refused. Nothing was changed.",
   permission_denied: "Your seat cannot do this step.",
   separation_of_duties: "A different person must do this step.",
   sender_required: "Say who is sending this payment.",

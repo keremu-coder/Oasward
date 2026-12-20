@@ -14,6 +14,8 @@ const units = (value: unknown): number | null => {
 };
 
 const WORDS: Record<string, string> = {
+  payment_frozen: "Payments are frozen. This claim cannot be approved until the owner lifts the payment freeze. Nothing was changed.",
+  payment_freeze_requires_read_committed: "The payment freeze could not be checked safely for this step, so it was refused. Nothing was changed.",
   permission_denied: "Your seat cannot do this step.",
   separation_of_duties: "A different person must do this step.",
   kind_invalid: "Choose equipment or subcontract.",

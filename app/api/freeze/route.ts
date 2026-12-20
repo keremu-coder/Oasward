@@ -79,7 +79,10 @@ export const POST = serial(async (request: Request) => {
         return Response.json({ error: on ? "The freeze was saved in the company records but the bill book could not be updated. Try again." : "The company records were told to lift the freeze but the bill book could not be updated, so bills stay frozen. Try again.", partial: true }, { status: 503, headers: noStore });
       }
       const after = freezeStatus(await readFreeze(companyId, book.name), on);
-      return Response.json({ ok: true, frozen: on, coverage: saved.state === "on" || saved.state === "off" ? "database" : "bill_book_only", status: after.status }, { headers: noStore });
+      const covered = saved.state === "on" || saved.state === "off";
+      // Say plainly when only the bill book was changed. The caller must never read ok:true as "every release step is stopped".
+      const note = covered ? undefined : on ? "Only the bill book is frozen. Payments in the company records are NOT frozen because the database freeze is not installed here." : "Only the bill book was lifted. The database freeze is not installed here.";
+      return Response.json({ ok: true, frozen: on, coverage: covered ? "database" : "bill_book_only", status: after.status, ...(note ? { note } : {}) }, { headers: noStore });
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "";

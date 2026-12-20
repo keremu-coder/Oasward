@@ -1,7 +1,7 @@
 "use client";
 
 import { FreezeControl } from "./freeze";
-import { useCoreView } from "./coreview";
+import { useCoreView, useFreezeView } from "./coreview";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { activityFeed } from "@/lib/centre";
 import type { Ledger } from "@/lib/ledger";
@@ -68,8 +68,9 @@ export function Home({
   onFreeze: (on: boolean) => void;
 }) {
   const core = useCoreView(company);
+  const freeze = useFreezeView(company, Boolean(ledger.frozen));
   const [now] = useState(() => Date.now());
-  const home = useMemo(() => buildOwnerHome(ledger, core, now), [ledger, core, now]);
+  const home = useMemo(() => buildOwnerHome(ledger, core, now, freeze), [ledger, core, now, freeze]);
   const bills = home.decisions.filter((d) => d.source === "bills");
   const records = home.decisions.filter((d) => d.source === "records");
   const activity = activityFeed(ledger).slice(0, 6);

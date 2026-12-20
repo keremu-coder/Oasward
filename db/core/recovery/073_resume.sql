@@ -9,7 +9,9 @@ begin;
 -- the recovery check would still say "complete". Refuse before anything is changed. (Run 073 in ONE transaction: psql --single-transaction -v ON_ERROR_STOP=1.)
 do $precondition$
 begin
-  -- Wait for any reversal of 071 that is running (it holds this lock), so its outcome is what we check.
+  -- Wait for any reversal of 071 that is running (it holds this lock), so its outcome is what we check. Wait at most 5 seconds: an access-exclusive
+  -- request that queues behind a long reader would block every step-up (and so every freeze) behind it. Timing out changes nothing; run 073 again.
+  perform set_config('lock_timeout', '5s', true);
   lock table core.step_up_events in access exclusive mode;
   if to_regclass('core.payment_freezes') is null
      or (select count(*) from pg_trigger t join pg_class c on c.oid = t.tgrelid

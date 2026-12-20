@@ -1,5 +1,6 @@
 // Casual and daily-paid labour in `core`: workers paid by the day only after someone else met them in person, and crew sheets that a different person approves.
 // The database enforces every rule and every difference of person. This module checks the input, uses the restricted login, and says why in plain words.
+import { recordIfRefused } from "./securityaudit.server";
 import { withTenant } from "./core.server";
 import { last4, sealAccount } from "./accounts.server";
 import { parseNaira } from "./purchasing.server";
@@ -70,13 +71,14 @@ export async function overview(company: Owner, me: string): Promise<{ workers: C
 
 type Done = { ok: true } | { error: string };
 
-async function call(company: Owner, sql: string, values: unknown[]): Promise<Done> {
+async function call(company: Owner, sql: string, values: unknown[], audit?: { actor: string; type: string; ref: string }): Promise<Done> {
   try {
     await withTenant(company.tenant, async (db) => {
       await db.query(sql, values);
     });
     return { ok: true };
   } catch (error) {
+    if (audit) await recordIfRefused(company.tenant, audit.actor, { type: audit.type, ref: audit.ref }, error);
     return { error: sayWhy(error) };
   }
 }
@@ -135,5 +137,5 @@ export async function decideSheet(company: Owner, me: string, id: unknown, decis
   if (decision !== "approve" && decision !== "reject") return { error: "Choose approve or reject." };
   const why = text(reason, 300);
   if (why.length < 10) return { error: WORDS.reason_required };
-  return call(company, "select core.decide_crew_sheet($1::uuid,$2::uuid,$3::uuid,$4,$5,$6)", [company.tenant, me, String(id), decision, why, "crews-screen"]);
+  return call(company, "select core.decide_crew_sheet($1::uuid,$2::uuid,$3::uuid,$4,$5,$6)", [company.tenant, me, String(id), decision, why, "crews-screen"], { actor: me, type: "crew_sheet", ref: String(id) });
 }

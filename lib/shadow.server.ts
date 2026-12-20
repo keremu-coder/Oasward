@@ -7,9 +7,14 @@ import type { Decision, Ledger, Payment } from "./ledger";
 /** A log line may say what kind of failure it was, never what was in the database. Only a database error code or a lowercase word gets through. */
 export function plainCause(error: unknown): string {
   const code = (error as { code?: unknown } | null)?.code;
-  if (typeof code === "string" && /^[0-9A-Z]{5}$/.test(code)) return code;
   const word = String((error as Error | null)?.message ?? "").split(/[:\s]/)[0];
-  return /^[a-z_]{3,40}$/.test(word) ? word : "error";
+  const coded = /^[a-z_]{3,40}$/.test(word);
+  // Every deliberate refusal our database functions raise ("payment_frozen: ...", "permission_denied: ...") reaches the app with the generic
+  // SQLSTATE P0001. Reporting P0001 would hide which refusal it was: the plain wording would never show and the refusal would never be
+  // recorded. So for P0001 only, the leading coded word is the cause. Every other database code is still reported as the code.
+  if (code === "P0001" && coded) return word;
+  if (typeof code === "string" && /^[0-9A-Z]{5}$/.test(code)) return code;
+  return coded ? word : "error";
 }
 
 export function mirrorOn(): boolean {

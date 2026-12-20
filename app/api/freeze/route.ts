@@ -1,5 +1,5 @@
 import { exclusive } from "@/lib/exclusive";
-import { SIX_REPLAYED, SIX_UNAVAILABLE, acceptLedger, confirmCompanyOwnerPhone, forPerson, liveSeat, readCompany, readCookie, readGroup, readLedger, refuseCrossSite, scopeOf, writeLedger } from "@/lib/door.server";
+import { FREEZE_STEP, SIX_REPLAYED, SIX_UNAVAILABLE, acceptLedger, confirmCompanyOwnerPhone, forPerson, liveSeat, readCompany, readCookie, readGroup, readLedger, refuseCrossSite, scopeOf, writeLedger } from "@/lib/door.server";
 import { serial } from "@/lib/store";
 import { freezeStatus, readFreeze, writeFreeze } from "@/lib/freeze.server";
 import { coreOwner } from "@/lib/support.server";
@@ -51,7 +51,8 @@ export const POST = serial(async (request: Request) => {
     await refuse("owner_authority_required");
     return Response.json({ error: "Only the company owner can freeze or lift payments." }, { status: 403 });
   }
-  const proof = await confirmCompanyOwnerPhone(request, String(body?.code ?? ""));
+  // Freezing has its own wrong-try bucket (never locked for more than a minute); lifting stays on the strict shared one.
+  const proof = await confirmCompanyOwnerPhone(request, String(body?.code ?? ""), on ? FREEZE_STEP : "alert");
   if ("error" in proof) {
     await refuse(proof.locked ? "owner_proof_locked" : proof.error === SIX_REPLAYED ? "owner_proof_replayed" : proof.error === SIX_UNAVAILABLE ? "owner_proof_unavailable" : "owner_proof_failed");
     return Response.json({ error: proof.error }, { status: proof.locked ? 429 : 401, headers: noStore });

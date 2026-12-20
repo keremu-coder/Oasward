@@ -1,5 +1,6 @@
 // Hired equipment and subcontractors in `core`: an agreement with a rate and a number of days, days logged by the site and confirmed by someone else,
 // claims paid only for confirmed days at the agreed rate. The database enforces every rule and every difference of person. No money moves here.
+import { recordIfRefused } from "./securityaudit.server";
 import { withTenant } from "./core.server";
 import { parseNaira } from "./purchasing.server";
 import { plainCause } from "./shadow.server";
@@ -81,13 +82,14 @@ export async function overview(company: Owner, me: string): Promise<{ agreements
 
 type Done = { ok: true } | { error: string };
 
-async function call(company: Owner, sql: string, values: unknown[]): Promise<Done> {
+async function call(company: Owner, sql: string, values: unknown[], audit?: { actor: string; type: string; ref: string }): Promise<Done> {
   try {
     await withTenant(company.tenant, async (db) => {
       await db.query(sql, values);
     });
     return { ok: true };
   } catch (error) {
+    if (audit) await recordIfRefused(company.tenant, audit.actor, { type: audit.type, ref: audit.ref }, error);
     return { error: sayWhy(error) };
   }
 }
@@ -111,7 +113,7 @@ export async function decideHire(company: Owner, me: string, id: unknown, decisi
   if (decision !== "approve" && decision !== "reject") return { error: "Choose approve or reject." };
   const why = text(reason, 300);
   if (why.length < 10) return { error: WORDS.reason_required };
-  return call(company, "select core.decide_hire($1::uuid,$2::uuid,$3::uuid,$4,$5,$6)", [company.tenant, me, String(id), decision, why, "hires-screen"]);
+  return call(company, "select core.decide_hire($1::uuid,$2::uuid,$3::uuid,$4,$5,$6)", [company.tenant, me, String(id), decision, why, "hires-screen"], { actor: me, type: "hire_claim", ref: String(id) });
 }
 
 export async function closeHire(company: Owner, me: string, id: unknown): Promise<Done> {

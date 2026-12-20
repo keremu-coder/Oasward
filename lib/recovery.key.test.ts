@@ -3,11 +3,13 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { SoftKey } from "./softkey.testkit";
 import { totp } from "./totp";
 
 process.chdir(mkdtempSync(path.join(tmpdir(), "oasward-recovery-")));
 process.env.MAVREN_SESSION_SECRET = "r".repeat(40);
-process.env.MAVREN_DEVICE_CHECK = "relaxed";
+process.env.MAVREN_ORIGIN = "https://door.example";
+delete process.env.MAVREN_DEVICE_CHECK;
 delete process.env.MAVREN_STORE;
 delete process.env.MAVREN_SETUP_TOKEN;
 delete process.env.MAVREN_RECOVERY_WAIT_HOURS;
@@ -22,12 +24,27 @@ function cookieOf(setCookie: string): string {
   return setCookie.split(";")[0];
 }
 
+// The owner signs in the way the real door demands: code, six numbers, then a passkey that checked the person.
+const phone = new SoftKey();
+async function faceStep(cookie: string): Promise<string> {
+  const { faceCheck, faceOptions } = await import("./door.server");
+  const request = new Request("http://127.0.0.1/api/enter/face", { headers: { cookie } });
+  const options = await faceOptions(request);
+  if ("error" in options) throw new Error(options.error);
+  const challenge = (options.options as { challenge: string }).challenge;
+  const answer = options.step === "face-setup" ? phone.register(challenge, "https://door.example", "door.example", true) : phone.assert(challenge, "https://door.example", "door.example", true);
+  const next = new Request("http://127.0.0.1/api/enter/face", { headers: { cookie: cookieOf(options.cookie) } });
+  const inside = await faceCheck(next, answer as never, options.step === "face-setup");
+  if ("error" in inside) throw new Error(inside.error);
+  return cookieOf(inside.cookies.find((c) => c.startsWith("mavren-seat=")) as string);
+}
+
 function asOwner(): Request {
   return new Request("http://127.0.0.1/api/enter/recovery", { headers: { cookie: ownerCookie } });
 }
 
 async function signInOwner(): Promise<string> {
-  const { beginSignIn, faceCheck, finishSignIn } = await import("./door.server");
+  const { beginSignIn, finishSignIn } = await import("./door.server");
   const begun = await beginSignIn("owner", CODE, "house");
   assert.ok(!("error" in begun) && (begun.step === "setup" || begun.step === "factor"), "the owner code opens the first step");
   if ("error" in begun) throw new Error("unexpected sign-in step");
@@ -36,11 +53,7 @@ async function signInOwner(): Promise<string> {
   const finished = await finishSignIn(waitToken, totp(ownerSecret, Date.now() + (begun.step === "factor" ? 30_000 : 0)));
   assert.ok(!("error" in finished) && "step" in finished, "the six numbers lead on");
   if ("error" in finished || !("step" in finished)) throw new Error("six numbers refused");
-  const request = new Request("http://127.0.0.1/api/enter/face", { headers: { cookie: cookieOf(finished.cookies[0]) } });
-  const inside = await faceCheck(request, {} as never, false, true);
-  assert.ok(!("error" in inside), "older-phone mode lets the face step be skipped here");
-  if ("error" in inside) throw new Error("the face step was refused");
-  return cookieOf(inside.cookies[0]);
+  return faceStep(cookieOf(finished.cookies[0]));
 }
 
 test("only the owner, typing the code again, can make the recovery key, and it is shown once", async () => {
@@ -198,16 +211,13 @@ test("the wait cannot be set shorter than 72 hours", async () => {
 });
 
 async function signInOwnerAgain(): Promise<string> {
-  const { beginSignIn, faceCheck, finishSignIn } = await import("./door.server");
+  const { beginSignIn, finishSignIn } = await import("./door.server");
   const begun = await beginSignIn("owner", "a-brand-new-code-7", "house");
   if ("error" in begun || begun.step !== "setup" || !begun.secret) throw new Error("expected the setup step");
   const waitToken = decodeURIComponent(cookieOf(begun.cookie).slice("mavren-wait=".length));
   const finished = await finishSignIn(waitToken, totp(begun.secret));
   if ("error" in finished || !("step" in finished)) throw new Error("six numbers refused");
-  const request = new Request("http://127.0.0.1/api/enter/face", { headers: { cookie: cookieOf(finished.cookies[0]) } });
-  const inside = await faceCheck(request, {} as never, false, true);
-  if ("error" in inside) throw new Error(inside.error);
-  return cookieOf(inside.cookies[0]);
+  return faceStep(cookieOf(finished.cookies[0]));
 }
 
 test("recovery keys are long, random and not guessable by trying", async () => {

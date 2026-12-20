@@ -104,7 +104,6 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
   const [needsOwnerCode, setNeedsOwnerCode] = useState(false);
   const [intro, setIntro] = useState(true);
   const claiming = useRef(false);
-  const [canSkip, setCanSkip] = useState(false);
   const [copied, setCopied] = useState("");
   const [seatWho, setSeatWho] = useState("amaka");
   const [seatCode, setSeatCode] = useState("");
@@ -944,7 +943,6 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
         return;
       }
       if (data.step === "face" || data.step === "face-setup") {
-        setCanSkip(Boolean(data.canSkip));
         setStep(data.step);
         setNotice(typeof data.note === "string" ? data.note : null);
         return;
@@ -974,7 +972,6 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
       setNotice(opt.error ?? "This device did not check your face or fingerprint.");
       return;
     }
-    setCanSkip(Boolean(opt.canSkip));
     try {
       const response =
         opt.step === "face-setup" ? await startRegistration({ optionsJSON: opt.options }) : await startAuthentication({ optionsJSON: opt.options });
@@ -996,27 +993,8 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
       setView(data.person.role === "chairman" ? "home" : "holds");
     } catch (caught) {
       const why = caught instanceof Error ? `${caught.name}: ${caught.message}`.slice(0, 140) : "unknown";
-      setNotice(`This phone could not confirm a face or fingerprint (${why}). ${opt.canSkip ? "You can continue without it for this demo." : "Use the office computer, or ask the installer to allow older phones."}`);
+      setNotice(`This phone could not confirm a face or fingerprint (${why}). Use the registered device or the recovery route.`);
     }
-  }
-
-  async function skipDevice() {
-    const res = await fetch("/api/enter/face", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ skip: true }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      setNotice(data.error ?? "That did not work. Start again.");
-      return;
-    }
-    const book = await fetch("/api/ledger").then((response) => response.json());
-    setPerson(data.person);
-    setLedger(book.ledger);
-    setNotice(null);
-    setStep("code");
-    setView(data.person.role === "chairman" ? "home" : "holds");
   }
 
   async function copyText(text: string, label: string) {
@@ -1606,11 +1584,6 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
               <button type="button" className="primary" disabled={sending} onClick={() => void once(useFace)}>
                 {sending ? "Working..." : "Check my face or fingerprint"}
               </button>
-              {canSkip ? (
-                <button type="button" disabled={sending} onClick={() => void once(skipDevice)}>
-                  Face ID or fingerprint is not working on this phone. Skip for now
-                </button>
-              ) : null}
             </div>
           ) : null}
           {step === "recover" ? (

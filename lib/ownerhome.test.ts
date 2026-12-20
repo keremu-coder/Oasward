@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { listedPayments, initialLedger, type Ledger } from "./ledger";
 import { buildOwnerHome, daysSince, type CoreView } from "./ownerhome";
+import { parseStatement } from "./bank";
 import type { Morning } from "./morning.server";
 
 const NOW = Date.parse("2026-12-14T09:00:00Z");
@@ -29,9 +30,23 @@ test("a records view that is loading, failed or not set up is never shown as zer
   }
 });
 
-test("All clear only when every check has run and found nothing", () => {
-  assert.equal(buildOwnerHome(everyAnswered(), { state: "ok", morning: morning() }, NOW).protection.state, "clear");
-  assert.equal(buildOwnerHome(everyAnswered(), { state: "not_configured" }, NOW).protection.state, "clear");
+const withStatement = (csv: string): Ledger => { const parsed = parseStatement(csv); assert.ok("ok" in parsed); return { ...everyAnswered(), bankLines: parsed.ok }; };
+const MATCHED = "Date,Debit,Credit,Account,Narration,Balance\n05/11/2026,,500,2041198834,Refund,9500\n";
+const NO_BALANCE = "Date,Debit,Credit,Narration\n05/11/2026,,500,Refund\n";
+
+test("All clear only when every check has run and found nothing, and the bank has been checked", () => {
+  assert.equal(buildOwnerHome(withStatement(MATCHED), { state: "ok", morning: morning() }, NOW).protection.state, "clear");
+  assert.equal(buildOwnerHome(withStatement(MATCHED), { state: "not_configured" }, NOW).protection.state, "clear");
+  // no bank statement: never all clear, whatever else is quiet
+  for (const core of [{ state: "ok", morning: morning() }, { state: "not_configured" }] as CoreView[]) {
+    const home = buildOwnerHome(everyAnswered(), core, NOW);
+    assert.equal(home.protection.state, "incomplete");
+    assert.equal(home.protection.checks.find((c) => c.id === "bank")!.state, "not_run");
+    assert.equal(home.level, "unverified");
+    assert.notEqual(home.levelTitle, "Quiet");
+  }
+  // a statement with no running balance is only partly checked
+  assert.equal(buildOwnerHome(withStatement(NO_BALANCE), { state: "ok", morning: morning() }, NOW).protection.state, "incomplete");
   assert.equal(buildOwnerHome(everyAnswered(), { state: "unavailable" }, NOW).protection.state, "incomplete");
   assert.equal(buildOwnerHome(everyAnswered(), { state: "unavailable" }, NOW).protection.headline, "Some checks have not completed");
   assert.equal(buildOwnerHome(everyAnswered(), { state: "loading" }, NOW).protection.state, "checking");

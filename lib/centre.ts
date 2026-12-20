@@ -24,7 +24,28 @@ import {
   type Vendor,
 } from "./ledger";
 
-export type Level = "lockdown" | "high" | "watch" | "quiet";
+/** "unverified" = nothing bad found, but the bank has not been checked (or only partly). It is never shown as safe. */
+export type Level = "lockdown" | "high" | "watch" | "unverified" | "quiet";
+
+export type BankView = {
+  /** missing: no statement brought in. unproved: brought in, but with no running balance, so a left-out line would not show.
+   *  gap: brought in and something left that is not one released bill. matched: brought in, balances follow, nothing outside a released bill. */
+  state: "missing" | "unproved" | "gap" | "matched";
+  /** Naira that left, or may have left, and is not one released bill (after excused lines). 0 unless a statement is brought in. */
+  unknown: number;
+  gapHigh: boolean;
+};
+
+/** What the bank evidence in this book can and cannot support. One place, so Home and the Command centre say the same thing. */
+export function bankView(ledger: Ledger): BankView {
+  const cash = cashPicture(ledger);
+  if (!cash.brought) return { state: "missing", unknown: 0, gapHigh: false };
+  const excused = excusedNaira(ledger.bankLines, listedPayments(), listedVendors(), ledger, ledger.exits, ledger.passes);
+  const unknown = Math.max(0, cash.leftWithoutBookNaira + cash.leftAfterNoNaira + cash.untiedNaira + cash.unresolvedNaira + cash.openNaira + cash.besideNaira - excused);
+  const gapHigh = cash.leftAfterNoNaira > 0 || unknown >= ledger.line;
+  if (unknown > 0 || cash.leftAfterNoNaira > 0) return { state: "gap", unknown, gapHigh };
+  return { state: cash.proved ? "matched" : "unproved", unknown: 0, gapHigh: false };
+}
 
 export function openBills(ledger: Ledger): Payment[] {
   return listedPayments().filter((payment) => {
@@ -186,48 +207,51 @@ export function threatLevel(ledger: Ledger): { level: Level; title: string; sent
   if (ledger.frozen) {
     return {
       level: "lockdown",
-      title: "Lockdown",
-      sentence: "Every payment is frozen. Nothing leaves until you lift it.",
+      title: "Payments frozen",
+      sentence: "The payment freeze is on. Oasward will not release a payment until you lift it. Payments made outside Oasward are not affected.",
     };
   }
   const board = moneyBoard(ledger);
-  const cash = cashPicture(ledger);
-  const excused = excusedNaira(ledger.bankLines, listedPayments(), listedVendors(), ledger, ledger.exits, ledger.passes);
-  const unknown = Math.max(0, cash.leftWithoutBookNaira + cash.leftAfterNoNaira + cash.untiedNaira + cash.unresolvedNaira + cash.openNaira + cash.besideNaira - excused);
-  const cashHigh = cash.brought && (cash.leftAfterNoNaira > 0 || unknown >= ledger.line);
-  const cashWatch = cash.brought && unknown > 0;
-  const cashSentence = cash.brought
-    ? `${nairaFull(unknown)} left, or may have left, and is not one released bill. This is the statement on the book, not a hold on the account.`
-    : "";
-  if (cashHigh || (board.hard > 0 && (board.hard >= 3 || board.atRisk >= ledger.line))) {
+  const bank = bankView(ledger);
+  const cashSentence = `${nairaFull(bank.unknown)} left, or may have left, and is not one released bill. This is the statement on the book, not a hold on the account.`;
+  if ((bank.state === "gap" && bank.gapHigh) || (board.hard > 0 && (board.hard >= 3 || board.atRisk >= ledger.line))) {
     return {
       level: "high",
       title: "High",
-      sentence: cash.brought
-        ? `${cashSentence} ${board.hard} hard stop${board.hard === 1 ? "" : "s"} still in the queue.`
-        : `${board.hard} hard stop${board.hard === 1 ? "" : "s"}. ${nairaFull(board.atRisk)} is still in the queue on a red bill or an officer’s bill.`,
+      sentence:
+        bank.state === "gap"
+          ? `${cashSentence} ${board.hard} hard stop${board.hard === 1 ? "" : "s"} still in the queue.`
+          : `${board.hard} hard stop${board.hard === 1 ? "" : "s"}. ${nairaFull(board.atRisk)} is still in the queue on a red bill or an officer’s bill.`,
     };
   }
-  if (cashWatch || board.hard > 0 || board.atRisk > 0) {
+  if (bank.state === "gap" || board.hard > 0 || board.atRisk > 0) {
     return {
       level: "watch",
       title: "Watch",
-      sentence: cash.brought ? cashSentence : "Something in the queue still needs you. It is not clear.",
+      sentence: bank.state === "gap" ? cashSentence : "Something in the queue still needs you. It is not clear.",
     };
   }
-  if (cash.brought && unknown === 0) {
+  if (bank.state === "matched") {
     return {
       level: "quiet",
-      title: "Quiet",
-      sentence: cash.proved
-        ? "Every debit on this statement is on a released bill, and each balance follows the one above it. This is not a hold on the account. An account you did not bring in is not here."
-        : "No debit on this statement sits outside a released bill. It has no running balance, so a line that was left out would not show. This is not a hold on the account.",
+      title: "Matched on this statement",
+      sentence:
+        "Every debit on the statement you brought in is on a released bill, and each balance follows the one above it. This is one statement only. It is not a hold on the account, and an account you did not bring in is not checked.",
+    };
+  }
+  if (bank.state === "unproved") {
+    return {
+      level: "unverified",
+      title: "Bank only partly checked",
+      sentence:
+        "No bill is on a hard stop, and no debit on the statement sits outside a released bill. But the statement has no running balance, so a line that was left out would not show. This does not show the bank is clean.",
     };
   }
   return {
-    level: "quiet",
-    title: "Quiet",
-    sentence: "No open bill is on a hard stop, and no officer’s bill is waiting. This is the book, not the bank.",
+    level: "unverified",
+    title: "Bank not checked",
+    sentence:
+      "No bill is on a hard stop and no officer’s bill is waiting. No bank statement has been brought in, so Oasward cannot see what left the bank. This does not show the company is safe.",
   };
 }
 
@@ -506,7 +530,7 @@ export function weeklyLines(ledger: Ledger, company: string): string[] {
     `Confirmed extra against a proven unit price: ${nairaFull(above)}. A larger total with no quantity is not included.`,
     threats.length === 0 ? "No open hard stop." : `Top threats: ${threats.map((row) => `${row.id} ${row.title}`).join("; ")}.`,
     ...growthLines(ledger),
-    ledger.frozen ? "Lockdown is on." : "Lockdown is off.",
+    ledger.freezeNote === "unknown" ? "The payment freeze could not be checked. Oasward will not release payments until it can be." : ledger.freezeNote === "mismatch" ? "The two payment freezes disagree. Oasward treats payments as frozen until the owner chooses." : ledger.frozen ? "The payment freeze is on." : "The payment freeze is off.",
     "This page is the book on this device. It works with no signal. It does not move money.",
   ];
 }

@@ -80,3 +80,29 @@ test("the health check names each login and flags row security that is not worki
   useCorePool(mk("oasward_app", 3));
   assert.equal((await coreHealth()).app, "ROW_SECURITY_NOT_ENFORCED");
 });
+
+test("every transaction pins READ COMMITTED whatever the server default is", async () => {
+  const sent: string[] = [];
+  const client = {
+    async query(text: string) { sent.push(text); return { rows: [{ result: { ok: true }, broken: null }] }; },
+    release() {},
+  };
+  useCorePool({ query: client.query, connect: async () => client } as never);
+  await releaseHold({ tenantId: T, hold: T, actor: T, decision: "release", reason: "checked with the supplier", stepUp: T, idempotencyKey: "k1", correlation: "c1" });
+  assert.equal(sent[0], "begin isolation level read committed");
+});
+
+test("a connection whose rollback fails is destroyed, not returned to the pool", async () => {
+  let released: unknown = "none";
+  const client = {
+    async query(text: string) {
+      if (text.startsWith("rollback")) throw new Error("connection lost");
+      if (text.includes("release_hold")) throw new Error("boom");
+      return { rows: [{ result: { ok: true }, broken: null }] };
+    },
+    release(destroy?: boolean) { released = destroy; },
+  };
+  useCorePool({ query: client.query, connect: async () => client } as never);
+  await assert.rejects(releaseHold({ tenantId: T, hold: T, actor: T, decision: "release", reason: "checked with the supplier", stepUp: T, idempotencyKey: "k1", correlation: "c1" }), /boom/);
+  assert.equal(released, true);
+});

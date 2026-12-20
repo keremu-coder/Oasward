@@ -37,3 +37,19 @@ Owner feedback: Home repeated what Decide and Bills already show. Changes:
 - **Decide** shows the same severity word and facts (asked by, evidence, waiting, authority) on the bill card. Pay, Refuse and Later behave as before.
 - **Bills** has a status summary strip with words and symbols, and each bill states plainly what its status means. In a live company a released bill reads "Released, not confirmed paid" until the bank statement confirms it (`lib/billstatus.ts`, 4 tests); it is no longer shown as simply "Released".
 - Verified in the browser harness (Home, Decide, Bills practice and live) at 1440, 390 and 320 px: no sideways scroll, no clipped text, no console errors. Not run in the real app.
+
+## Stage 3: owner clarity (second follow-up)
+
+Branch `ui/stage3-owner-clarity`, stacked on the Home de-duplication branch. Five changes, all wording and display, plus tests. No migration, no deploy.
+
+1. **One payment freeze.** `app/freeze.tsx` is the only freeze control. Home, the old Home section, and the Command centre (header button and its Payment freeze panel) all use it, so the name ("Payment freeze"), the confirmation and the wording are identical. It says what it stops (bill releases on the owner screens), what it does not call back (bills already released or sent), what it does not stop (the bank, and payments handled in the company records, which do not read this flag yet) and who can lift it (owner only; no employee can remove it). Authority is unchanged: `ownerOnly` in `lib/ledger.ts` still refuses any other role.
+2. **Honest status.** `bankView()` in `lib/centre.ts` is the one place that decides what the bank evidence supports. Command centre shows "Bank not checked" (no statement) or "Bank only partly checked" (statement without a running balance) in a dashed, non-green style, and "Matched on this statement" only when the balances follow and nothing left outside a released bill. Home adds a Bank activity check, so Home can no longer say "All clear" without a bank statement.
+3. **Decide empty state** now says it is about bills only, and shows a live line about items waiting in the company records (with a link), or that the records could not be checked.
+4. **Filter** "Junior, ready" is now "Waiting for a second person", with a line saying these bills are not approved or proven safe.
+5. **Figures.** The At risk figure also counts released bills not yet confirmed paid in a live book; its label now says so. Home and the Command centre state that figures are recorded in the bill book on this device, all open bills with no date range, not confirmed by the bank.
+
+### Follow-up in the same branch (migrations 071 and 072, development only)
+- The payment freeze is now one company-level state in the database (migration 071) and the database refuses every release step while it is on. See `docs/OASWARD_PAYMENT_FREEZE_AND_SECURITY_AUDIT.md`. The Home control still says exactly what it does not do (the bank, and money already sent).
+- Refused security attempts are now written to a durable, append-only record in their own transaction (migration 072).
+- Until 071 and 072 are approved and applied to production, the code falls back to the bill-book freeze only and says nothing it cannot back up.
+- Owner-recovery notification delivery to a real phone, email or text has not been tested.

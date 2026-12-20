@@ -80,3 +80,25 @@ Run with `/opt/npm-tools/node_modules/.bin/tsx --test <file>` and a stand-in for
 QR: 32 of 32 generated codes (versions 1 to 10) decoded exactly by OpenCV; the real setup component rendered in Chromium at 390 px wide decoded to the exact address and key. TOTP checked against the six RFC 6238 SHA-1 vectors.
 `bash db/test.sh` on a throwaway Postgres 16 with `db/core/001` to `064`: 66 SQL and 3 shell tests passed (064 is not approved for production). `db/mavren_ratelimit.sql` on a throwaway database with `db/mavren.sql`: applies twice; counts 1 to 30 then 31; window resets; anon has no access; 8 parallel sessions gave exactly 200.
 Not run: project typecheck, lint, build, the full TypeScript suite, browser and accessibility jobs, dependency audit, secret scan, any test against the live site or the real Supabase project, any real authenticator app, any real passkey device. No claim of passkey security is made.
+
+## Hardening round (2026-12-16, local only, CI has not run)
+
+`bash db/test.sh` 77 files pass on a throwaway Postgres 16 (includes 72 hold release roles, 73 payment freeze, 74 freeze race, 75 security attempts). `npm test` 592 pass, 0 fail. `tsc --noEmit`: one error, pre-existing (`lib/enrol.flow.test.ts`). `next build` passes. Mutation testing: 4 mutants (remove hold-release authority check, remove direct-update guard, disable freeze guard, remove freeze owner check), all killed. No lint config and no e2e suite exist, so neither was run. Recovery notification: provider hand-off tested with a mocked provider only; no real email or SMS was delivered to a real phone.
+
+Final correction round 2026-12-17: `bash db/test.sh` 77 files pass (test 73 now covers direct INSERT of approved/instructed/submitted payments, approved payroll and crew sheets); `npm test` 600 pass, 0 fail; `tsc --noEmit` clean (enrol test fixed with `Object.assign`, same value); `next build` passes; no lint config exists, lint not run; freeze route tests (fresh code, wrong, expired, locked, staff seat, DB down, 070 missing, lift failure) pass; 9 mutants killed (3 route, 1 ledger route, 4 database insert/guard, plus the earlier 4). Real app driven in Chromium as a signed-in owner at 1440, 390, 320: freeze dialog text correct, no overflow, no errors, six-number box present (run without the core database, so it showed the bill-book-only wording). GitHub CI not run (billing). Not tested: real phone, real delivery, migrations on any real database.
+
+## Security correction round (2026-12-18, local only, CI has not run)
+
+`npx tsc --noEmit` clean. `npm test` 611 pass, 0 fail. `bash db/test.sh` 80 files pass on a throwaway Postgres 16, including 77 (step-up at the database, replay claims) and 78 (40 simultaneous connections: one winner for one time-step; one step-up changes the freeze once). Route tests (21) cover missing, wrong, expired, replayed and locked codes, replay across routes and across simulated instances, database down (unknown), mismatch, legacy flag never copied, database write failures, lift failure, and refusal-recording failure. Mutants killed: setter ignores step-up, step-up not spent, claim always wins, action-binding trigger removed, hold insert unguarded, replay claim removed, fresh-code check removed. Browser: real built app, signed-in owner cookie minted locally, 1440/390/320, states off/on/mismatch/real (unknown shown as text only; its status response was a mock). Touch swipe gestures could not be exercised in the headless browser (the control test also failed to scroll), so touch scrolling is NOT verified. No real device, no real phone, no real notification delivery.
+
+## Final correction round (2026-12-18, local only, CI has not run)
+
+Added: `lib/holds.freeze.route.test.ts` (all six states, both mismatch directions and NOT_USED with the bill book on or off; API contract has no `frozen` Boolean; release and finish refused with 423 and no database release call and no code spent; reject allowed in every state; refusal recorded), `lib/held.freezenotice.test.ts` (screen wording per state, no unfrozen wording except OFF, checking state before first answer, release buttons only when the server allows, panel first render), `db/tests/79_migration_reversal_and_recovery.sh` (071 reversal and 073 recovery on throwaway databases). Mutation: disabling the server release check fails 7 route tests; removing one drop from the 071 reversal and one statement from the 073 resume script each fail test 79. Full-suite results are in the report for this round.
+
+## 071 rollback guard (2026-12-18, local only)
+
+`db/tests/80_rollback_071_guard.sh` cases A to I pass; `db/tests/79` still passes. Original defect reproduced before the fix (freeze table, 5 guards and `assert_not_frozen` removed on a 001-073 database with an active freeze).
+
+## 071 reversal: concurrency and preservation (2026-12-19, local only)
+
+`db/tests/81_rollback_071_concurrency.sh` passes 17 checks; `80` 11; `79` 6; full `bash db/test.sh` 83 entries. Mutants killed: no second pass, no step_up_events lock, no payment_freezes lock, no 073 precondition, no isolation guard in 071, no lock timeout, no search_path pinning.

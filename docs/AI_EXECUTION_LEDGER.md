@@ -96,3 +96,15 @@ Merged to main on the founder's word, one change at a time: #208 (owner-state tr
 Open, not merged: #211 (shared rate limiting; the SQL `db/mavren_ratelimit.sql` is NOT applied and needs the owner's approval), #218 (passkey challenges answered once, counter rollback refused), #219 (spare codes 80 bits with a salted slow hash; old codes keep working), #220 (Stage D notes), #221 (Stage C evidence and two-company tests). #213 and #216 are superseded by #214 and #217 and can be closed.
 Decided not to change: unknown seat names are not locked after repeated misses. The seat list is public, a per-name record for unknown names would let a caller grow the strikes record, and the per-source limits (in-memory now, shared in #211) already bound the work. Recorded as an accepted risk, to be reviewed after #211 and the firewall rules are live.
 Founder items raised by this work: GitHub billing so CI runs; test recovery on a real phone before `MAVREN_DEVICE_CHECK=strict`; approve or decline the #211 SQL and migration 064; a monitored security contact for `security.txt`; firewall rules; an independent penetration test.
+
+Hardening round 2026-12-16: migrations 070 (payment freeze) and 071 (security attempts) added, development only. Routes wired, recovery wait floor 72 hours, refused attempts recorded. PRs #232 and #233 stay open and unmerged.
+
+Final correction round 2026-12-17: freeze now needs fresh six numbers via /api/freeze; failed database writes stop the change; screens state real coverage; INSERT paths guarded in 070 (dev only); more refusals recorded. PRs #232 and #233 stay open and unmerged.
+
+Security correction round 2026-12-18: main merged into #232 and #233 (no force-push); freeze migrations renumbered 071/072; 073 added; replay prevention; mismatch and unknown states; more refusal records. Not merged, not deployed, nothing applied to production.
+
+Final correction round 2026-12-18: held-payments explicit freeze status and server-side fail-closed release; 071 object inventory and tested reversal; 073 forward-recovery check and resume scripts with tests; refusal-recording coverage documented. Not merged, not deployed, no production resource touched.
+
+2026-12-18: 071 rollback guard (refuses after 073, with an active freeze, or outside READ COMMITTED); tests 80; reviewed independently. Not merged, not deployed, no production resource touched.
+
+2026-12-19: final adversarial verification of the 071 reversal: concurrency with 073, deadlock behaviour, strong preservation fingerprint; fixed the stale-snapshot freeze-guard bypass, the 073 precondition and the reversal's lock order. Not merged, not deployed, no production resource touched.

@@ -32,7 +32,7 @@ function company(id = tenant()) {
 function pool(answer: (sql: string) => { rows: Record<string, unknown>[] }): Pool {
   const db = {
     async query(sql: string) {
-      if (sql === "begin" || sql === "commit" || sql === "rollback" || sql.includes("use_tenant")) return { rows: [] };
+      if (sql.startsWith("begin") || sql === "commit" || sql === "rollback" || sql.includes("use_tenant")) return { rows: [] };
       return answer(sql);
     },
     release() {},

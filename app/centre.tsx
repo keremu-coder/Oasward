@@ -1,5 +1,6 @@
 "use client";
 
+import { FreezeControl } from "./freeze";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   openBills,
@@ -42,7 +43,7 @@ const PANELS = [
   ["week", "Week"],
   ["gates", "Gates"],
   ["bank", "Bank"],
-  ["lock", "Lockdown"],
+  ["lock", "Payment freeze"],
 ] as const;
 
 type Panel = (typeof PANELS)[number][0];
@@ -216,6 +217,7 @@ export function Centre({
       {today ? (
         <Today
           ledger={ledger}
+          company={company}
           onOpen={onOpen}
           onChange={onChange}
           onFreeze={onFreeze}
@@ -232,11 +234,10 @@ export function Centre({
         <div>
           <p className="kicker">{offline ? "On this device" : "Signal is up"}</p>
           <h3>{level.title}</h3>
+          <p>{level.sentence}</p>
         </div>
         {ledger.role === "chairman" ? (
-          <button type="button" className="lockdown" onClick={() => onFreeze(!ledger.frozen)}>
-            {ledger.frozen ? "Lift the lockdown" : "Lock down every payment"}
-          </button>
+          <FreezeControl compact frozen={Boolean(ledger.frozen)} company={company} onFreeze={onFreeze} />
         ) : null}
       </div>
 
@@ -256,7 +257,7 @@ export function Centre({
       </div>
       <details className="explain">
         <summary>What these numbers mean</summary>
-        <p className="muted">{level.sentence} At risk is a red bill or an officer’s bill still open. Refused is what this book said no to. Held is everything not yet released.</p>
+        <p className="muted">{level.sentence} At risk is a red bill or an officer’s bill still open, and in a live book also a released bill not yet confirmed paid. Refused is what this book said no to. Held is every bill not yet released. These figures are bills recorded in this book, all open bills with no date range. The bank has not confirmed them, and they leave out payments made outside Oasward.</p>
       </details>
       {cash.brought ? (
         <div className="grid stats three">
@@ -304,7 +305,7 @@ export function Centre({
       {panel === "week" ? <Week ledger={ledger} company={company} /> : null}
       {panel === "gates" ? <Gates ledger={ledger} onChange={onChange} onOpened={onOpened} /> : null}
       {panel === "bank" ? <BankPanel ledger={ledger} company={company} onChange={onChange} /> : null}
-      {panel === "lock" ? <Lock ledger={ledger} onFreeze={onFreeze} /> : null}
+      {panel === "lock" ? <Lock ledger={ledger} company={company} onFreeze={onFreeze} /> : null}
         </div>
       )}
     </section>
@@ -313,6 +314,7 @@ export function Centre({
 
 function Today({
   ledger,
+  company,
   onOpen,
   onChange,
   onFreeze,
@@ -320,6 +322,7 @@ function Today({
   onBank,
 }: {
   ledger: Ledger;
+  company?: string;
   onOpen: (id: string) => void;
   onChange: (next: Ledger, message: string) => void;
   onFreeze: (on: boolean) => void;
@@ -371,7 +374,7 @@ function Today({
         <button type="button" className="primary" onClick={onBank}>Open the account</button>
       ) : null}
       {card.action === "lift" ? (
-        <button type="button" className="primary" onClick={() => onFreeze(false)}>Lift it</button>
+        <FreezeControl compact frozen company={company ?? ""} onFreeze={onFreeze} />
       ) : null}
       {ledger.role === "chairman" && !ledger.pace ? (
         <button type="button" className="ghost" onClick={() => onChange({ ...ledger, pace: true }, "Pace is on. A clean bill can move.")}>
@@ -1753,13 +1756,15 @@ export function BankPanel({ ledger, company, onChange }: { ledger: Ledger; compa
   );
 }
 
-function Lock({ ledger, onFreeze }: { ledger: Ledger; onFreeze: (on: boolean) => void }) {
+function Lock({ ledger, company, onFreeze }: { ledger: Ledger; company: string; onFreeze: (on: boolean) => void }) {
   return (
     <>
-      <p className="muted">One tap freezes every payment in this book, on this phone, with or without signal. The bank is not frozen. A payment from the bank app, a branch, or a standing order can still leave. The next statement you paste holds everything here until you file what the bank said.</p>
-      <button type="button" className="lockdown" onClick={() => onFreeze(!ledger.frozen)}>
-        {ledger.frozen ? "Lift the lockdown" : "Lock down every payment"}
-      </button>
+      <p className="muted">The payment freeze stops Oasward from releasing payments, in the bill book and, when the company-records freeze is available, in the company records too. Open the freeze to see exactly what it can stop right now. A payment already sent to the bank is not called back, and a payment made outside Oasward (the bank app, a branch, a standing order) is not stopped. Only the owner can turn it on or off, with a fresh six-number check. The next statement you paste holds everything here until you file what the bank said.</p>
+      {ledger.role === "chairman" ? (
+        <FreezeControl compact frozen={Boolean(ledger.frozen)} company={company} onFreeze={onFreeze} />
+      ) : (
+        <p className="muted">Only the owner can freeze or lift payments.</p>
+      )}
     </>
   );
 }

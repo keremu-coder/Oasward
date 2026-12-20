@@ -111,3 +111,13 @@ Nothing below is FIXED AND VERIFIED: every item was tested locally only, CI has 
 - PR-U1 (2026-12-15): owner Home redesigned (see `docs/OASWARD_OWNER_HOME_REDESIGN.md`). Verified in a browser harness only, not in the real app; navigation restructure, charts, onboarding states and company switcher not done. Category: Medium risk until checked in the real app on a preview deployment.
 
 - PR-G2a (2026-12-14): investigations queue in code (`db/core/069_case_queue.sql`, test 71 passes locally): source, assignee, due date, overdue and unassigned call-outs. Not applied; no screen calls it yet. Category: foundation only.
+
+- PR-H1 (2026-12-16): payment freeze across both payment systems and permanent refused-attempt records in code (`db/core/070_payment_freeze.sql`, `071_security_attempts.sql`; development only, NOT approved for production, applied only to throwaway databases). Tests 72 to 75 pass locally. Real-phone recovery and real notification delivery are NOT tested. See `docs/OASWARD_PAYMENT_FREEZE_AND_SECURITY_AUDIT.md`.
+
+- Correction 2026-12-18: the freeze migrations are numbered 071 (freeze), 072 (security attempts) and 073 (step-up and time-step claim) because main already holds 070. Entries above that say 070 or 071 mean 071 and 072. Development only, NOT approved for production. Read-only check of the production project showed none of them applied.
+
+- Final correction 2026-12-18: the held-payments API no longer hides UNKNOWN, NOT_INSTALLED or NOT_USED behind `frozen: false` (explicit state; release fails closed). The 071 rollback memo is corrected (5 triggers, 9 functions, 1 table) and tested; 073 has a tested forward-recovery plan (no rollback). OPEN, MEDIUM: refusals in the payables route, bill-book release refusals and several owner-gated routes are not recorded in the core security record (attempt visibility only; the refusals themselves hold). Recommended as a separate task.
+
+- 2026-12-18 HIGH (071 rollback after 073 removed freeze enforcement): fixed in `db/core/rollback/071_payment_freeze.down.sql` (executable guard, tested by `db/tests/80`). Throwaway databases only; independent review found one further issue (stale snapshot) which was fixed and tested. Not applied anywhere persistent.
+
+- 2026-12-19: second review of the 071 reversal found and fixed: stale-snapshot bypass of the freeze guard itself (MEDIUM), 073 without 071 reported complete (MEDIUM), reversal deadlocking legitimate freeze operations (LOW/MEDIUM). Tests 80 and 81. OPEN, LOW: permitted pre-073 reversal can deadlock with a concurrent writer (one side aborted, all or nothing); do it in a maintenance window.

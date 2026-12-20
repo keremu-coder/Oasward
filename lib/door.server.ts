@@ -21,7 +21,8 @@ import { setSeatVerifier, sourceOf } from "./flood";
 import { trialLeft, trialSentence } from "./trial";
 import { afterMiss, FREE_TRIES_ALL, tooMany, waitMs, type Strikes } from "./guard";
 import { checkSecret, checkSetupKey } from "./secret";
-import { hashCode, hashSpare, randomSecret, strongSpareCode, totpMatches, codeMatches, clockSkew } from "./totp";
+import { hashCode, hashSpare, randomSecret, strongSpareCode, totpMatches, totpStep, codeMatches, clockSkew } from "./totp";
+import { claimTotpStep, factorRef } from "./totpclaim.server";
 import { isSealed, lockBox, lockBoxFor, newDataKey, openAny, scopeOfSealed } from "./vault";
 
 const SEAT = "mavren-seat";
@@ -207,10 +208,24 @@ async function publicDoor(id: string, company = "home"): Promise<string> {
 type Factor = { secret: string; backup: string[]; offset?: number };
 
 /** The six numbers, as made by the key on a phone whose clock is right, or whose clock was out by the amount found at setup. */
-function factorMatches(factor: Factor, digits: string): boolean {
-  if (totpMatches(factor.secret, digits)) return true;
-  return typeof factor.offset === "number" && factor.offset !== 0 && totpMatches(factor.secret, digits, Date.now() + factor.offset * 30_000);
+function factorStep(factor: Factor, digits: string): number | null {
+  const now = totpStep(factor.secret, digits);
+  if (now !== null) return now;
+  return typeof factor.offset === "number" && factor.offset !== 0 ? totpStep(factor.secret, digits, Date.now() + factor.offset * 30_000) : null;
 }
+
+/**
+ * Whether the six numbers are right AND have not been used before. The 30-second step they belong to is claimed, so the same numbers
+ * cannot approve a second action on any route or application instance (see totpclaim.server.ts). A spare code is handled by the caller.
+ */
+async function acceptSix(factor: Factor, digits: string): Promise<"ok" | "no" | "replayed" | "unavailable"> {
+  const step = factorStep(factor, digits);
+  if (step === null) return "no";
+  const got = await claimTotpStep(factorRef(factor.secret), step);
+  return got === "claimed" ? "ok" : got;
+}
+export const SIX_REPLAYED = "Those six numbers were already used. Wait for the next six numbers on your phone (up to 30 seconds) and type those.";
+export const SIX_UNAVAILABLE = "The six numbers could not be checked right now. Nothing was changed. Try again in a minute.";
 type Wait =
   | { id: string; exp: number; kind: "factor"; co?: string }
   | { id: string; exp: number; kind: "setup"; secret: string; backup: string[]; co?: string }
@@ -1338,11 +1353,13 @@ async function saveCode(id: string, code: string, company = "home"): Promise<voi
 }
 
 /** Adds one line to the audit trail that the browser cannot edit. */
-async function recordInAudit(text: string, company = "home"): Promise<void> {
+async function recordInAudit(text: string, company = "home", tone: "ok" | "alert" = "ok", once = false): Promise<void> {
   await exclusive(`ledger:${company}`, async () => {
     const ledger = await readLedger(company);
     const at = nowStamp();
-    const entry = { id: `door-${at}-${ledger.audit.length}`, at, actor: "Chairman", text, tone: "ok" as const };
+    // A refused attempt that repeats is one entry, not a flood: the same words within the same minute are written once.
+    if (once && ledger.audit.some((item) => item.text === text && item.at === at)) return;
+    const entry = { id: `door-${at}-${ledger.audit.length}`, at, actor: tone === "alert" ? "Security" : "Chairman", text, tone };
     await writeLedger({ ...ledger, audit: sealTrail([entry, ...ledger.audit]) }, company);
   });
 }
@@ -1395,7 +1412,10 @@ export async function finishSignIn(
       if (!factor) return { error: "Set up the phone first." };
       const left = await lockedFor("factor", person.id, "", scope);
       if (left > 0) return { error: tooMany(left), locked: true };
-      if (!factorMatches(factor, digits)) {
+      const six = await acceptSix(factor, digits);
+    if (six === "replayed") return { error: SIX_REPLAYED };
+    if (six === "unavailable") return { error: SIX_UNAVAILABLE };
+    if (six === "no") {
         const index = factor.backup.findIndex((hash) => codeMatches(hash, digits));
         if (index < 0) {
           await missed("factor", person.id, "", scope);
@@ -1427,7 +1447,10 @@ export async function confirmOwnerPhone(digits: string): Promise<{ error: string
     const factors = await readFactors("home");
     const factor = factors.owner;
     if (!factor) return { error: "Set up the six numbers on your phone first. A stolen sign-in cannot change where alerts go." };
-    if (!factorMatches(factor, digits)) {
+    const six = await acceptSix(factor, digits);
+    if (six === "replayed") return { error: SIX_REPLAYED };
+    if (six === "unavailable") return { error: SIX_UNAVAILABLE };
+    if (six === "no") {
       const index = factor.backup.findIndex((hash) => codeMatches(hash, digits));
       if (index < 0) {
         await missed("alert", "owner", "", "home");
@@ -1455,7 +1478,10 @@ export async function confirmCompanyOwnerPhone(request: Request, digits: string)
     const factors = await readFactors(scope);
     const factor = factors[person.id];
     if (!factor) return { error: "Set up the six numbers for this owner account first." };
-    if (!factorMatches(factor, digits)) {
+    const six = await acceptSix(factor, digits);
+    if (six === "replayed") return { error: SIX_REPLAYED };
+    if (six === "unavailable") return { error: SIX_UNAVAILABLE };
+    if (six === "no") {
       const index = factor.backup.findIndex((hash) => codeMatches(hash, digits));
       if (index < 0) {
         await missed("alert", person.id, source, scope);
@@ -1841,7 +1867,7 @@ type RecoveryBook = {
 
 const KEY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const KEY_LENGTH = 25;
-const RECOVERY_MIN_HOURS = 24;
+const RECOVERY_MIN_HOURS = 72;
 const RECOVERY_DEFAULT_HOURS = 72;
 
 function recoveryWaitMs(): number {
@@ -1875,10 +1901,28 @@ function keyMatches(book: RecoveryBook, plain: string): boolean {
 
 export type RecoveryView = { hasKey: boolean; madeAt: string | null; waiting: { startedAt: string; readyAt: string } | null };
 
+/**
+ * A refused recovery attempt goes into the sealed audit trail, with no key, code or address in the words. The same words are written
+ * once a day, so guessing cannot flood the record. A failure to write never changes the refusal the person sees.
+ */
+async function noteRefusedRecovery(what: string, reason = "refused"): Promise<void> {
+  await recordInAudit(`Refused: ${what}.`, "home", "alert", true).catch(() => undefined);
+  // Also kept in the company's permanent security record when the core database is in use. A failure there never changes the refusal.
+  await import("./seatrefusal.server").then((m) => m.recordRecoveryRefusal(reason)).catch(() => undefined);
+}
+
+/** Written when a message about the owner's own seat reached nobody, so the owner finds out the next time they open Oasward. */
+export async function noteOwnerNotReached(why: string): Promise<void> {
+  await recordInAudit(`The owner could not be told about a recovery step: ${why}. Open Oasward and check recovery.`, "home", "alert", true).catch(() => undefined);
+}
+
 /** What the signed-in owner is shown: whether a key exists, and whether someone has started a recovery. Never the key. */
 export async function recoveryView(request: Request): Promise<{ error: string } | RecoveryView> {
   const person = await liveSeat(readCookie(request));
-  if (!isOwner(person)) return { error: "Only the owner can see this." };
+  if (!isOwner(person)) {
+    await noteRefusedRecovery(person ? `a ${person.role} seat tried to look at owner recovery` : "someone who was not signed in tried to look at owner recovery");
+    return { error: "Only the owner can see this." };
+  }
   const book = await readRecovery();
   return { hasKey: Boolean(book.key), madeAt: book.key?.madeAt ?? null, waiting: book.waiting ?? null };
 }
@@ -1890,13 +1934,17 @@ export async function recoveryView(request: Request): Promise<{ error: string } 
 export function makeRecoveryKey(request: Request, code: string): Promise<{ error: string; locked?: boolean } | { key: string }> {
   return exclusive("attempt:recovery-key", async () => {
     const person = await liveSeat(readCookie(request));
-    if (!isOwner(person)) return { error: "Only the owner can make the recovery key." };
+    if (!isOwner(person)) {
+      await noteRefusedRecovery(person ? `a ${person.role} seat tried to make the owner recovery key` : "someone who was not signed in tried to make the owner recovery key");
+      return { error: "Only the owner can make the recovery key." };
+    }
     const source = clientSource(request);
     const left = await lockedFor("recoverykey", "owner", source);
     if (left > 0) return { error: tooMany(left), locked: true };
     const codes = await readCodes();
     if (!codes.owner || !codeOk(codes.owner, code)) {
       await missed("recoverykey", "owner", source);
+      await noteRefusedRecovery("the owner code was typed wrongly when making a recovery key");
       return { error: "Type the owner code again. That one does not match." };
     }
     await forgiven("recoverykey", "owner", source);
@@ -1921,6 +1969,7 @@ export function startRecovery(keyText: string, source: string, now = Date.now())
     const book = await readRecovery();
     if (!plain || !keyMatches(book, plain)) {
       await missed("recovery", "owner", source);
+      await noteRefusedRecovery("a wrong recovery key was tried");
       return { error: "That recovery key does not open anything." };
     }
     await forgiven("recovery", "owner", source);
@@ -1937,7 +1986,10 @@ export function startRecovery(keyText: string, source: string, now = Date.now())
 export function cancelRecovery(request: Request): Promise<{ error: string } | { ok: true }> {
   return exclusive("attempt:recovery", async () => {
     const person = await liveSeat(readCookie(request));
-    if (!isOwner(person)) return { error: "Only the owner can cancel a recovery." };
+    if (!isOwner(person)) {
+      await noteRefusedRecovery(person ? `a ${person.role} seat tried to cancel an owner recovery` : "someone who was not signed in tried to cancel an owner recovery");
+      return { error: "Only the owner can cancel a recovery." };
+    }
     const book = await readRecovery();
     if (!book.waiting) return { error: "No recovery is waiting." };
     delete book.waiting;
@@ -1960,20 +2012,31 @@ export function completeRecovery(
 ): Promise<{ error: string; locked?: boolean } | { step: "setup"; secret: string; backups: string[]; cookie: string }> {
   return exclusive("attempt:recovery", async () => {
     const left = await lockedFor("recovery", "owner", source);
-    if (left > 0) return { error: tooMany(left), locked: true };
+    if (left > 0) {
+      await noteRefusedRecovery("a recovery completion was tried while the address was locked", "recovery_locked");
+      return { error: tooMany(left), locked: true };
+    }
     const plain = cleanRecoveryKey(keyText);
     const book = await readRecovery();
     if (!plain || !keyMatches(book, plain)) {
       await missed("recovery", "owner", source);
+      await noteRefusedRecovery("a wrong recovery key was used to complete a recovery", "recovery_key_wrong");
       return { error: "That recovery key does not open anything." };
     }
-    if (!book.waiting) return { error: "Start the recovery first. It opens after the waiting time." };
+    if (!book.waiting) {
+      await noteRefusedRecovery("a recovery was completed before it was started", "recovery_not_started");
+      return { error: "Start the recovery first. It opens after the waiting time." };
+    }
     const readyAt = Date.parse(book.waiting.readyAt);
     if (now < readyAt) {
+      await noteRefusedRecovery("a recovery was completed before the waiting time ended", "recovery_wait_not_over");
       return { error: `The waiting time is not over. It ends after ${book.waiting.readyAt.replace("T", " ").slice(0, 16)} UTC.` };
     }
     const weak = codeProblem("owner", nextCode.trim());
-    if (weak) return { error: weak };
+    if (weak) {
+      await noteRefusedRecovery("a recovery completion was refused because the new owner code was too weak", "recovery_code_weak");
+      return { error: weak };
+    }
     await forgiven("recovery", "owner", source);
     await exclusive("factors", async () => {
       const factors = await readFactors();

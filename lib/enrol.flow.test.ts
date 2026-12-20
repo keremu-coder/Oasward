@@ -8,7 +8,7 @@ import { totp } from "./totp";
 // The whole authenticator setup through the real routes, with the cookie carried between them the way a browser carries it.
 process.chdir(mkdtempSync(path.join(tmpdir(), "oasward-enrol-")));
 process.env.MAVREN_SESSION_SECRET = "e".repeat(40);
-process.env.NODE_ENV = "test";
+Object.assign(process.env, { NODE_ENV: "test" }); // NODE_ENV is typed read-only; the value set is the same
 delete process.env.MAVREN_STORE;
 mkdirSync("data", { recursive: true });
 writeFileSync("data/codes.json", JSON.stringify({ owner: "a long synthetic phrase for the owner" }));

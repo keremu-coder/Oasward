@@ -69,6 +69,8 @@ export type Ledger = {
   industry: string;
   rollout: number;
   frozen?: boolean;
+  /** Shown only: the database freeze could not be read ("unknown"), or it disagrees with `frozen` ("mismatch"). Never saved. */
+  freezeNote?: "unknown" | "mismatch";
   bankList?: BankList;
   paid?: Record<string, string>;
   witness?: Record<string, string>;
@@ -1897,7 +1899,7 @@ export function watchGap(ledger: Ledger, today: string): string | null {
 
 export function releaseBlock(p: Payment, ledger: Ledger): string | null {
   if (ledger.released[p.id] || ledger.rejected[p.id]) return "Already decided.";
-  if (ledger.frozen) return "Every payment is frozen. Lift the freeze before anything leaves.";
+  if (ledger.frozen) return "The payment freeze is on. Lift it before this bill is released.";
   const gap = watchGap(ledger, todayStamp());
   if (gap) return gap;
   const role = ledger.role;
@@ -2631,7 +2633,7 @@ export function authorChange(prev: Ledger, next: Ledger, role: Role, today: stri
     note(
       "freeze",
       "Chairman",
-      wantFrozen ? "Every payment frozen. Nothing leaves until this is lifted." : "The freeze was lifted.",
+      wantFrozen ? "Payments frozen by the owner. Oasward will not release a payment until the owner lifts it." : "The freeze was lifted.",
       "alert",
     );
   }

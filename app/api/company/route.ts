@@ -1,3 +1,4 @@
+import { recordSeatRefusal } from "@/lib/seatrefusal.server";
 import { randomBytes } from "crypto";
 import { addCompany, alertCompany, doorPeople, grantOwnerAccess, groupBrief, isOwner, liveSeat, openCompany, ownerAccessFor, ownerConsentRequired, revokeOwnerAccess, publicGroup, readCompany, readCookie, readGroup, refuseCrossSite, registryRequired, scopeOf, trialView, writeCompany, writeLedger, type CompanyBook } from "@/lib/door.server";
 import { tellIfNew } from "@/lib/alert.server";
@@ -97,7 +98,10 @@ export async function POST(request: Request) {
   }
   const writingBill = typeof body.invoices === "string" || Boolean(body.bill);
   const ownerChange = body.live !== undefined || typeof body.name === "string" || Boolean(body.seats) || body.line !== undefined || body.industry !== undefined || body.watch !== undefined;
-  if (ownerChange && person.role !== "chairman") return Response.json({ error: "Only the owner can change the company." }, { status: 403 });
+  if (ownerChange && person.role !== "chairman") {
+    await recordSeatRefusal(person, "company_settings");
+    return Response.json({ error: "Only the owner can change the company." }, { status: 403 });
+  }
   if (writingBill && !filing) return Response.json({ error: "This seat cannot file a bill." }, { status: 403 });
   if (!writingBill && person.role !== "chairman") return Response.json({ error: "Only the owner can change the company." }, { status: 403 });
   if (typeof body.invoices === "string") {

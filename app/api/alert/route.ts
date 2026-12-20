@@ -1,3 +1,4 @@
+import { recordSeatRefusal } from "@/lib/seatrefusal.server";
 import { alertKey, mailLimit, mailReady, textReady, tryMail, warnMoved } from "@/lib/alert.server";
 import { pushHostOk } from "@/lib/alert";
 import { alertCompany, confirmCompanyOwnerPhone, isCompanyOwner, liveSeat, readAlertDoor, readCookie, refuseCrossSite, writeAlertDoor, type PhoneAlert, scopeOf } from "@/lib/door.server";
@@ -18,7 +19,10 @@ export async function POST(request: Request) {
   if (foreign) return foreign;
   const person = await liveSeat(readCookie(request));
   if (!person) return Response.json({ error: "Sign in as yourself." }, { status: 401 });
-  if (!isCompanyOwner(person)) return Response.json({ error: "Only this company's owner can set its alerts." }, { status: 403 });
+  if (!isCompanyOwner(person)) {
+    await recordSeatRefusal(person, "alert_settings");
+    return Response.json({ error: "Only this company's owner can set its alerts." }, { status: 403 });
+  }
   const body = (await request.json().catch(() => null)) as { subscription?: { endpoint?: string; keys?: { p256dh?: string; auth?: string } }; email?: string; sms?: string; code?: string; test?: boolean } | null;
   if (!body) return Response.json({ error: "Nothing was sent." }, { status: 400 });
   const confirmed = await confirmCompanyOwnerPhone(request, body.code ?? "");

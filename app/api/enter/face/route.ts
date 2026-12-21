@@ -31,5 +31,5 @@ export const POST = serial(async (request: Request) => {
   if ("error" in result) return Response.json({ error: result.error, locked: "locked" in result ? result.locked : undefined }, { status: 401 });
   const headers = new Headers();
   for (const cookie of result.cookies) headers.append("set-cookie", cookie);
-  return Response.json({ person: result.person }, { headers });
+  return Response.json({ person: result.person, notice: "notice" in result ? result.notice : undefined }, { headers });
 });

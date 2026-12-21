@@ -1613,42 +1613,63 @@ function setupKeyMatches(given: string): boolean {
   return want.length > 0 && checkSetupKey(want, given, true) === null;
 }
 
-/** True when the proof is the server's setup key or one unused spare code of the owner. Nothing is used up here. */
-async function enrolmentProofHolds(proof: string): Promise<boolean> {
+type ProofKind = "setup-key" | "spare-code";
+
+/** Which kind of second proof this is, or null when it is neither. The setup key is checked first. Nothing is used up here. */
+async function enrolmentProofKind(proof: string): Promise<ProofKind | null> {
   const given = proof.trim();
-  if (!given) return false;
-  if (setupKeyMatches(given)) return true;
+  if (!given) return null;
+  if (setupKeyMatches(given)) return "setup-key";
   const factor = (await readFactors("home")).owner;
-  return Boolean(factor?.backup.some((hash) => codeMatches(hash, given)));
+  return factor?.backup.some((hash) => codeMatches(hash, given)) ? "spare-code" : null;
 }
 
 const ALREADY_REGISTERED = "The owner's device is already registered. Sign in with it, or use the recovery route.";
 const ENROL_PROOF_NEEDED = "To register the first device, also enter one unused spare code from your paper, or the setup key.";
+const SPARE_NOT_CONFIRMED =
+  "Your device is registered. The spare code you typed could not be confirmed as used up. Treat that spare code as used: cross it off your paper and do not rely on it. Replace your spare codes the next time you set up the phone.";
+
+type SpareOutcome = { confirmed: true } | { confirmed: false; reason: "missing" | "conflict" | "failed" };
 
 /**
- * Uses a spare code up, after the first device is stored. The setup key is not a stored code and is never used up. A conflict with another change to
- * the factors record is retried on fresh data. If it still cannot be recorded the device stays registered (it is already stored) and the spare code stays valid;
- * that is logged without the code, and the audit trail says so, so the owner can use or replace it.
+ * Removes the spare code that served as proof, AFTER the first device is stored. It never throws and never undoes the device. A conflict with another change
+ * to the factors record is retried on fresh data (three tries). If the code is no longer there, or removal cannot be confirmed for any other reason, the answer
+ * says so: the caller tells the owner to treat that code as used, and a warning and an audit entry are written. Neither carries the code.
  */
-async function useUpSpareCode(proof: string): Promise<void> {
+export async function useUpSpareCode(proof: string): Promise<SpareOutcome> {  // exported only so tests can drive each failure
   const given = proof.trim();
-  if (!given || setupKeyMatches(given)) return;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const factors = await readFactors("home");
-    const factor = factors.owner;
-    const index = factor ? factor.backup.findIndex((hash) => codeMatches(hash, given)) : -1;
-    if (!factor || index < 0) return;
-    factor.backup.splice(index, 1);
-    factors.owner = factor;
-    try {
-      await writeFactors(factors, "home");
-      return;
-    } catch (error) {
-      if (!(error instanceof ConflictError)) throw error;
+  let reason: "missing" | "conflict" | "failed" = "conflict";
+  try {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const factors = await readFactors("home");
+      const factor = factors.owner;
+      const index = factor ? factor.backup.findIndex((hash) => codeMatches(hash, given)) : -1;
+      if (!factor || index < 0) {
+        reason = "missing";
+        break;
+      }
+      factor.backup.splice(index, 1);
+      factors.owner = factor;
+      try {
+        await writeFactors(factors, "home");
+        return { confirmed: true };
+      } catch (error) {
+        if (!(error instanceof ConflictError)) {
+          reason = "failed";
+          break;
+        }
+      }
     }
+  } catch {
+    reason = "failed";
   }
-  console.warn(JSON.stringify({ event: "enrolment_spare_code_not_recorded" }));
-  await recordInAudit("The owner's first device was registered, but the spare code used could not be marked as used. Treat that spare code as used.", "home", "alert").catch(() => undefined);
+  console.warn(JSON.stringify({ event: "enrolment_spare_code_not_confirmed", reason }));
+  await recordInAudit(
+    "The owner's first device was registered, but the spare code used as proof could not be confirmed as used up. Treat that spare code as used and replace the spare codes.",
+    "home",
+    "alert",
+  ).catch(() => console.warn(JSON.stringify({ event: "enrolment_spare_code_audit_failed" })));
+  return { confirmed: false, reason };
 }
 
 export async function faceCheck(
@@ -1657,7 +1678,7 @@ export async function faceCheck(
   home: boolean,
   skip = false,
   proof = "",
-): Promise<{ error: string; locked?: boolean } | { person: { id: string; name: string; role: Role }; cookies: string[] }> {
+): Promise<{ error: string; locked?: boolean } | { person: { id: string; name: string; role: Role }; cookies: string[]; notice?: string }> {
   const wait = openBody<Wait>("wait", readWait(request));
   // The pass from the six numbers carries no face challenge yet. Only a real face check needs one, so skip must not.
   if (!wait || (wait.kind !== "face" && wait.kind !== "face-setup") || (!skip && !wait.challenge)) return { error: "Start the face check again." };
@@ -1679,13 +1700,14 @@ export async function faceCheck(
     }
     const left = await lockedFor("enrol", "owner");
     if (left > 0) return { error: tooMany(left), locked: true };
-    if (!(await enrolmentProofHolds(proof))) {
+    if (!(await enrolmentProofKind(proof))) {
       await missed("enrol", "owner");
       await recordInAudit("A first-device registration for the owner was refused: the paper spare code or setup key was missing or wrong.");
       return { error: ENROL_PROOF_NEEDED };
     }
   }
   if (!(await consumeChallenge(challenge))) return { error: "Start the face check again." };
+  let noticeAfterRegistration: string | undefined;
   if (wait.kind === "face-setup") {
     const verified = await verifyRegistrationResponse({
       response: response as RegistrationResponseJSON,
@@ -1702,10 +1724,12 @@ export async function faceCheck(
     // number of processes, registering at once, the database lets exactly one write through. exclusive() only orders requests inside this one
     // process; it is not what makes this safe. The spare code is used up AFTER the key is stored, so a request that loses the race, fails the
     // face check, or hits any error before this point has not used one up.
+    let spareNotice: string | undefined;
     const refused = await exclusive("factors:home", async (): Promise<{ error: string } | null> => {
       const keys = await readKeys();
       if (keys.some((key) => key.person === "owner")) return { error: ALREADY_REGISTERED };
-      if (!(await enrolmentProofHolds(proof))) return { error: ENROL_PROOF_NEEDED };
+      const kind = await enrolmentProofKind(proof);
+      if (!kind) return { error: ENROL_PROOF_NEEDED };
       keys.push({
         person: "owner",
         id: credential.id,
@@ -1719,12 +1743,21 @@ export async function faceCheck(
         if (error instanceof ConflictError) return { error: ALREADY_REGISTERED };
         throw error;
       }
-      await useUpSpareCode(proof);
+      // From here the device IS registered. Nothing below may turn that into a failure or take the device back.
+      if (kind === "spare-code") {
+        const outcome = await useUpSpareCode(proof);
+        if (!outcome.confirmed) spareNotice = SPARE_NOT_CONFIRMED;
+      }
       return null;
     });
     if (refused) return refused;
-    await forgiven("enrol", "owner");
-    await recordInAudit("The owner's first device was registered, with a spare code or the setup key as the second proof.");
+    noticeAfterRegistration = spareNotice;
+    try {
+      await forgiven("enrol", "owner");
+      await recordInAudit("The owner's first device was registered, with a spare code or the setup key as the second proof.");
+    } catch {
+      console.warn(JSON.stringify({ event: "enrolment_followup_failed" }));
+    }
   } else {
     const keys = await readKeys();
     const key = keys.find((item) => item.person === "owner" && item.id === (response as AuthenticationResponseJSON).id);
@@ -1746,7 +1779,7 @@ export async function faceCheck(
     key.counter = verified.authenticationInfo.newCounter;
     await writeKeys(keys);
   }
-  return { person, cookies: [setCookie(await issueSeat(person.id)), clearWait()] };
+  return { person, cookies: [setCookie(await issueSeat(person.id)), clearWait()], ...(noticeAfterRegistration ? { notice: noticeAfterRegistration } : {}) };
 }
 
 export async function recoverOptions(request: Request): Promise<{ error: string } | { options: unknown; cookie: string }> {

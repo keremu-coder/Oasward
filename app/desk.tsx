@@ -991,6 +991,8 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
       setLedger(book.ledger);
       setNotice(null);
       setEnrol("");
+      // The device is registered. If the spare code could not be confirmed as used up, say so where it cannot be missed.
+      if (typeof data.notice === "string") window.alert(data.notice);
       setStep("code");
       setView(data.person.role === "chairman" ? "home" : "holds");
     } catch (caught) {

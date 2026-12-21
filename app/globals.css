@@ -1381,3 +1381,5 @@ body { min-height: 100vh; min-height: 100svh; }
 .oh-context .oh-co { font-size: 24px; line-height: 1.2; font-weight: 700; letter-spacing: 0; color: var(--ink); margin: 0; }
 .oh-context .oh-meta { font-size: 15px; }
 .decide .page-head, .decide.clear .page-head { text-align: left; justify-items: start; }
+.bill-sources .bill-summary li.critical, .bill-sources .bill-summary li.review, .bill-sources .bill-summary li.ok { border-color: var(--line); }
+.chips button { min-height: 44px; }

@@ -41,3 +41,14 @@ Checked and not a cause: viewport meta (`width=device-width, initial-scale=1, vi
 - `min-height: 100svh` with `100vh` fallback; `overflow-x: clip` on the page.
 - No scale-on-press for large rows and cards.
 - More rebuilt as grouped, icon lists with short labels. All 14 destinations kept.
+
+## Confirmed against the recording (added after the 42-second recording and design previews arrived)
+
+| Seen in the recording | Cause in the code | Fixed by |
+|---|---|---|
+| Content and the "Day" switch visible under and around the floating bar | Bar floats 12px above the safe area; theme switch rendered after the page with no clearance (finding 3) | Bar anchored to the foot; measured `--dock-space` on the page end |
+| Page jumps as Safari's toolbar collapses; tabs open part-way down | `100vh` (finding 4); scroll set after paint (finding 2) | `100svh`; per-tab scroll set before paint |
+| "‹ Back" under the header on Home, Bills and More; "‹ Home" on Decide | Trail Back drawn on every view; Decide's own Back | Not drawn on the four bar tabs; still shown on screens opened from More |
+| Bills: seven tall "0" tiles, filter row cut off at the right edge | Tile grid; chips scroll sideways with negative margins (finding 6) | Two-source split plus compact list; filters wrap |
+| More: one tall card per destination | Finding 7 | Grouped one-line lists with icons |
+| 9. (new) Header under the notch when added to the home screen | `viewport-fit=cover`, status bar `black-translucent`, no top safe-area padding | `padding-top: max(18px, safe-area + 8px)` |

@@ -16,7 +16,7 @@ import { authorChange, bindCompany, companyLedger, ledgerForCompany, nowStamp, P
 import { sealTrail, trailBroken } from "./chain";
 import { codeOk, codeProblem, hashSecretCode, isHashed } from "./codehash";
 import { exclusive } from "./exclusive";
-import { store } from "./store";
+import { ConflictError, store } from "./store";
 import { setSeatVerifier, sourceOf } from "./flood";
 import { trialLeft, trialSentence } from "./trial";
 import { afterMiss, FREE_TRIES_ALL, tooMany, waitMs, type Strikes } from "./guard";
@@ -1622,19 +1622,33 @@ async function enrolmentProofHolds(proof: string): Promise<boolean> {
   return Boolean(factor?.backup.some((hash) => codeMatches(hash, given)));
 }
 
-/** Uses the proof up: a spare code is removed for good, the setup key stays (it belongs to the server). Call inside the factors lock. */
-async function useEnrolmentProof(proof: string): Promise<boolean> {
+const ALREADY_REGISTERED = "The owner's device is already registered. Sign in with it, or use the recovery route.";
+const ENROL_PROOF_NEEDED = "To register the first device, also enter one unused spare code from your paper, or the setup key.";
+
+/**
+ * Uses a spare code up, after the first device is stored. The setup key is not a stored code and is never used up. A conflict with another change to
+ * the factors record is retried on fresh data. If it still cannot be recorded the device stays registered (it is already stored) and the spare code stays valid;
+ * that is logged without the code, and the audit trail says so, so the owner can use or replace it.
+ */
+async function useUpSpareCode(proof: string): Promise<void> {
   const given = proof.trim();
-  if (!given) return false;
-  if (setupKeyMatches(given)) return true;
-  const factors = await readFactors("home");
-  const factor = factors.owner;
-  const index = factor ? factor.backup.findIndex((hash) => codeMatches(hash, given)) : -1;
-  if (!factor || index < 0) return false;
-  factor.backup.splice(index, 1);
-  factors.owner = factor;
-  await writeFactors(factors, "home");
-  return true;
+  if (!given || setupKeyMatches(given)) return;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const factors = await readFactors("home");
+    const factor = factors.owner;
+    const index = factor ? factor.backup.findIndex((hash) => codeMatches(hash, given)) : -1;
+    if (!factor || index < 0) return;
+    factor.backup.splice(index, 1);
+    factors.owner = factor;
+    try {
+      await writeFactors(factors, "home");
+      return;
+    } catch (error) {
+      if (!(error instanceof ConflictError)) throw error;
+    }
+  }
+  console.warn(JSON.stringify({ event: "enrolment_spare_code_not_recorded" }));
+  await recordInAudit("The owner's first device was registered, but the spare code used could not be marked as used. Treat that spare code as used.", "home", "alert").catch(() => undefined);
 }
 
 export async function faceCheck(
@@ -1661,14 +1675,14 @@ export async function faceCheck(
     // The first passkey decides who the owner is from then on. The owner code and the six numbers are not enough to register it: someone who
     // stole both would otherwise register their own device and take the seat. An independent proof is needed as well (see enrolmentProof).
     if ((await readKeys()).some((key) => key.person === "owner")) {
-      return { error: "The owner's device is already registered. Sign in with it, or use the recovery route." };
+      return { error: ALREADY_REGISTERED };
     }
     const left = await lockedFor("enrol", "owner");
     if (left > 0) return { error: tooMany(left), locked: true };
     if (!(await enrolmentProofHolds(proof))) {
       await missed("enrol", "owner");
       await recordInAudit("A first-device registration for the owner was refused: the paper spare code or setup key was missing or wrong.");
-      return { error: "To register the first device, also enter one unused spare code from your paper, or the setup key." };
+      return { error: ENROL_PROOF_NEEDED };
     }
   }
   if (!(await consumeChallenge(challenge))) return { error: "Start the face check again." };
@@ -1683,12 +1697,15 @@ export async function faceCheck(
     if (!verified?.verified || (strictDevice() && !verified.registrationInfo.userVerified)) return { error: "This device did not check your face or fingerprint." };
     if (!verified.registrationInfo.userVerified) console.warn(JSON.stringify({ event: "passkey_registered_without_user_verification", purpose: "face-setup" }));
     const credential = verified.registrationInfo.credential;
-    // One step, under one lock: re-check that no owner device exists, use up the spare code, write the key. Two answers sent at once, or
-    // a registration that started before another finished, cannot both land.
+    // The key is written FIRST, and the write is a compare-and-set in the shared database: it names the version of the keys record that was read
+    // (or "no record yet") and the database refuses it if any other server has written that record since. So of any number of servers, in any
+    // number of processes, registering at once, the database lets exactly one write through. exclusive() only orders requests inside this one
+    // process; it is not what makes this safe. The spare code is used up AFTER the key is stored, so a request that loses the race, fails the
+    // face check, or hits any error before this point has not used one up.
     const refused = await exclusive("factors:home", async (): Promise<{ error: string } | null> => {
       const keys = await readKeys();
-      if (keys.some((key) => key.person === "owner")) return { error: "The owner's device is already registered. Sign in with it, or use the recovery route." };
-      if (!(await useEnrolmentProof(proof))) return { error: "To register the first device, also enter one unused spare code from your paper, or the setup key." };
+      if (keys.some((key) => key.person === "owner")) return { error: ALREADY_REGISTERED };
+      if (!(await enrolmentProofHolds(proof))) return { error: ENROL_PROOF_NEEDED };
       keys.push({
         person: "owner",
         id: credential.id,
@@ -1696,7 +1713,13 @@ export async function faceCheck(
         counter: credential.counter,
         home,
       });
-      await writeKeys(keys);
+      try {
+        await writeKeys(keys);
+      } catch (error) {
+        if (error instanceof ConflictError) return { error: ALREADY_REGISTERED };
+        throw error;
+      }
+      await useUpSpareCode(proof);
       return null;
     });
     if (refused) return refused;

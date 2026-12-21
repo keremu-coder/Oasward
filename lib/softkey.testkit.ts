@@ -1,6 +1,6 @@
 // Test-only software passkey. It signs real WebAuthn answers with a real P-256 key so the server's own checks run for real,
 // and it lets a test choose whether the "user verified" flag is set. It never ships: nothing outside *.test.ts imports it.
-import { createHash, createPrivateKey, generateKeyPairSync, randomBytes, sign, type KeyObject } from "node:crypto";
+import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, sign, type KeyObject } from "node:crypto";
 
 function cborHead(major: number, n: number): Buffer {
   if (n < 24) return Buffer.from([(major << 5) | n]);
@@ -25,18 +25,30 @@ export const FLAG_UP = 0x01;
 export const FLAG_UV = 0x04;
 
 export class SoftKey {
-  readonly credentialId = randomBytes(32);
+  readonly credentialId: Buffer;
   private readonly privateKey: KeyObject;
   private readonly x: Buffer;
   private readonly y: Buffer;
+  private readonly pem: string;
   counter = 0;
 
-  constructor() {
-    const pair = generateKeyPairSync("ec", { namedCurve: "P-256" });
-    this.privateKey = createPrivateKey(pair.privateKey.export({ type: "pkcs8", format: "pem" }));
-    const jwk = pair.publicKey.export({ format: "jwk" }) as { x: string; y: string };
+  /** A new passkey, or one rebuilt from toJSON() so that a different process can use the same key. */
+  constructor(seed?: { credentialId: string; pem: string; counter?: number }) {
+    this.credentialId = seed ? Buffer.from(seed.credentialId, "base64url") : randomBytes(32);
+    if (seed) {
+      this.pem = seed.pem;
+      this.counter = seed.counter ?? 0;
+    } else {
+      this.pem = generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({ type: "pkcs8", format: "pem" }).toString();
+    }
+    this.privateKey = createPrivateKey(this.pem);
+    const jwk = createPublicKey(this.privateKey).export({ format: "jwk" }) as { x: string; y: string };
     this.x = Buffer.from(jwk.x, "base64url");
     this.y = Buffer.from(jwk.y, "base64url");
+  }
+
+  toJSON(): { credentialId: string; pem: string; counter: number } {
+    return { credentialId: this.credentialId.toString("base64url"), pem: this.pem, counter: this.counter };
   }
 
   get id(): string {

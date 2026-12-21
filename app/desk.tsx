@@ -990,6 +990,7 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
       setPerson(data.person);
       setLedger(book.ledger);
       setNotice(null);
+      setEnrol("");
       setStep("code");
       setView(data.person.role === "chairman" ? "home" : "holds");
     } catch (caught) {
@@ -1579,7 +1580,7 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
               {step === "face-setup" ? (
                 <div className="reg-field">
                   <label htmlFor="enrol-proof">Spare code from the paper, or the setup key</label>
-                  <input id="enrol-proof" value={enrol} onChange={(event) => setEnrol(event.target.value)} autoComplete="off" autoCapitalize="off" spellCheck={false} />
+                  <PasswordInput id="enrol-proof" value={enrol} onChange={(event) => setEnrol(event.target.value)} autoComplete="off" autoCapitalize="off" spellCheck={false} />
                   <small>Needed once, to register the first device. A spare code is used up by this. The code and the six numbers alone cannot do it.</small>
                 </div>
               ) : null}

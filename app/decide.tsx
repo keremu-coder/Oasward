@@ -76,6 +76,10 @@ export function Decide({
   if (!bill) {
     return (
       <section className="decide clear">
+        <header className="page-head">
+          <h2>Decide</h2>
+          <p>Nothing is waiting for your answer.</p>
+        </header>
         <div className="decide-done">
           <span aria-hidden="true">✓</span>
           <h2>No bills are waiting for your answer</h2>
@@ -109,13 +113,11 @@ export function Decide({
 
   return (
     <section className="decide">
-      <div className="decide-top">
-        <button type="button" className="decide-back" onClick={onDone}>‹ Home</button>
-      </div>
+      <header className="page-head">
+        <h2>Decide</h2>
+        <p>{total === 1 ? "Last bill waiting for your answer." : `${total} bills waiting for your answer.`}</p>
+      </header>
       {message ? <p className="decide-msg" role="status">{message}</p> : null}
-      <div className="decide-count">
-        <span>{total === 1 ? "Last bill" : `${total} bills waiting`}</span>
-      </div>
       <RecordsNote company={company} />
 
       <div className={`decide-card ${hard ? "hard" : block ? "hold" : "ok"}`}>

@@ -1376,3 +1376,8 @@ body { min-height: 100vh; min-height: 100svh; }
 .bill-sources .bill-summary li { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 44px; padding: 8px 14px; border: 0; border-radius: 0; background: transparent; }
 .bill-sources .bill-summary li + li { border-top: 1px solid var(--line); }
 .bill-sources .bill-summary li b { font-size: 16px; }
+
+/* Home's company line is its page title; same size and weight as the other tabs' titles */
+.oh-context .oh-co { font-size: 24px; line-height: 1.2; font-weight: 700; letter-spacing: 0; color: var(--ink); margin: 0; }
+.oh-context .oh-meta { font-size: 15px; }
+.decide .page-head, .decide.clear .page-head { text-align: left; justify-items: start; }

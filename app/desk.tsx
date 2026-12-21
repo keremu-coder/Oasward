@@ -138,6 +138,7 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
   const [recKey, setRecKey] = useState("");
   const [ready, setReady] = useState(startReady);
   const [pinReady, setPinReady] = useState(false);
+  const [enrol, setEnrol] = useState("");
   const [locked, setLocked] = useState(false);
   const [pin, setPinText] = useState("");
   const [pinAgain, setPinAgain] = useState("");
@@ -978,7 +979,7 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
       const res = await fetch("/api/enter/face", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ response, home: house }),
+        body: JSON.stringify({ response, home: house, proof: step === "face-setup" ? enrol : "" }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -1575,6 +1576,13 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
                   ? `Use the computer or phone that stays at the house. It will ask for your face or fingerprint. ${BRAND} only checks that this is the device you register. It does not match your face to an identity card.`
                   : `The house device will ask for your face or fingerprint. ${BRAND} checks the device, not an identity card.`}
               </p>
+              {step === "face-setup" ? (
+                <div className="reg-field">
+                  <label htmlFor="enrol-proof">Spare code from the paper, or the setup key</label>
+                  <input id="enrol-proof" value={enrol} onChange={(event) => setEnrol(event.target.value)} autoComplete="off" autoCapitalize="off" spellCheck={false} />
+                  <small>Needed once, to register the first device. A spare code is used up by this. The code and the six numbers alone cannot do it.</small>
+                </div>
+              ) : null}
               {step === "face-setup" ? (
                 <label className="check">
                   <input type="checkbox" checked={house} onChange={(event) => setHouse(event.target.checked)} />

@@ -26,7 +26,8 @@ function cookieOf(setCookie: string): string {
 
 // The owner signs in the way the real door demands: code, six numbers, then a passkey that checked the person.
 const phone = new SoftKey();
-async function faceStep(cookie: string): Promise<string> {
+let spareCodes: string[] = [];
+async function faceStep(cookie: string, proof = ""): Promise<string> {
   const { faceCheck, faceOptions } = await import("./door.server");
   const request = new Request("http://127.0.0.1/api/enter/face", { headers: { cookie } });
   const options = await faceOptions(request);
@@ -34,7 +35,7 @@ async function faceStep(cookie: string): Promise<string> {
   const challenge = (options.options as { challenge: string }).challenge;
   const answer = options.step === "face-setup" ? phone.register(challenge, "https://door.example", "door.example", true) : phone.assert(challenge, "https://door.example", "door.example", true);
   const next = new Request("http://127.0.0.1/api/enter/face", { headers: { cookie: cookieOf(options.cookie) } });
-  const inside = await faceCheck(next, answer as never, options.step === "face-setup");
+  const inside = await faceCheck(next, answer as never, options.step === "face-setup", false, proof);
   if ("error" in inside) throw new Error(inside.error);
   return cookieOf(inside.cookies.find((c) => c.startsWith("mavren-seat=")) as string);
 }
@@ -49,11 +50,12 @@ async function signInOwner(): Promise<string> {
   assert.ok(!("error" in begun) && (begun.step === "setup" || begun.step === "factor"), "the owner code opens the first step");
   if ("error" in begun) throw new Error("unexpected sign-in step");
   if (begun.secret) ownerSecret = begun.secret;
+  if (begun.backups) spareCodes = begun.backups;
   const waitToken = decodeURIComponent(cookieOf(begun.cookie).slice("mavren-wait=".length));
   const finished = await finishSignIn(waitToken, totp(ownerSecret, Date.now() + (begun.step === "factor" ? 30_000 : 0)));
   assert.ok(!("error" in finished) && "step" in finished, "the six numbers lead on");
   if ("error" in finished || !("step" in finished)) throw new Error("six numbers refused");
-  return faceStep(cookieOf(finished.cookies[0]));
+  return faceStep(cookieOf(finished.cookies[0]), spareCodes[0]);
 }
 
 test("only the owner, typing the code again, can make the recovery key, and it is shown once", async () => {
@@ -62,6 +64,7 @@ test("only the owner, typing the code again, can make the recovery key, and it i
   assert.ok(!("error" in claimed) && claimed.secret);
   if ("error" in claimed || !claimed.secret) return;
   ownerSecret = claimed.secret;
+  spareCodes = claimed.backups ?? [];
   ownerCookie = await signInOwner();
 
   const nobody = await makeRecoveryKey(new Request("http://127.0.0.1/x"), CODE);
@@ -217,7 +220,7 @@ async function signInOwnerAgain(): Promise<string> {
   const waitToken = decodeURIComponent(cookieOf(begun.cookie).slice("mavren-wait=".length));
   const finished = await finishSignIn(waitToken, totp(begun.secret));
   if ("error" in finished || !("step" in finished)) throw new Error("six numbers refused");
-  return faceStep(cookieOf(finished.cookies[0]));
+  return faceStep(cookieOf(finished.cookies[0]), begun.backups?.[0]);
 }
 
 test("recovery keys are long, random and not guessable by trying", async () => {

@@ -1607,12 +1607,43 @@ export async function faceOptions(request: Request): Promise<{ error: string } |
   return { step: "face", options, cookie, canSkip: false };
 }
 
+/** The setup key held on the server, when there is one. It is never created or changed here. */
+function setupKeyMatches(given: string): boolean {
+  const want = (process.env.MAVREN_SETUP_TOKEN ?? "").trim();
+  return want.length > 0 && checkSetupKey(want, given, true) === null;
+}
+
+/** True when the proof is the server's setup key or one unused spare code of the owner. Nothing is used up here. */
+async function enrolmentProofHolds(proof: string): Promise<boolean> {
+  const given = proof.trim();
+  if (!given) return false;
+  if (setupKeyMatches(given)) return true;
+  const factor = (await readFactors("home")).owner;
+  return Boolean(factor?.backup.some((hash) => codeMatches(hash, given)));
+}
+
+/** Uses the proof up: a spare code is removed for good, the setup key stays (it belongs to the server). Call inside the factors lock. */
+async function useEnrolmentProof(proof: string): Promise<boolean> {
+  const given = proof.trim();
+  if (!given) return false;
+  if (setupKeyMatches(given)) return true;
+  const factors = await readFactors("home");
+  const factor = factors.owner;
+  const index = factor ? factor.backup.findIndex((hash) => codeMatches(hash, given)) : -1;
+  if (!factor || index < 0) return false;
+  factor.backup.splice(index, 1);
+  factors.owner = factor;
+  await writeFactors(factors, "home");
+  return true;
+}
+
 export async function faceCheck(
   request: Request,
   response: RegistrationResponseJSON | AuthenticationResponseJSON,
   home: boolean,
   skip = false,
-): Promise<{ error: string } | { person: { id: string; name: string; role: Role }; cookies: string[] }> {
+  proof = "",
+): Promise<{ error: string; locked?: boolean } | { person: { id: string; name: string; role: Role }; cookies: string[] }> {
   const wait = openBody<Wait>("wait", readWait(request));
   // The pass from the six numbers carries no face challenge yet. Only a real face check needs one, so skip must not.
   if (!wait || (wait.kind !== "face" && wait.kind !== "face-setup") || (!skip && !wait.challenge)) return { error: "Start the face check again." };
@@ -1626,6 +1657,20 @@ export async function faceCheck(
   const challenge = wait.challenge;
   if (!challenge || wait.id !== "owner") return { error: "Start the face check again." };
   // One answer per challenge. A replayed cookie and answer, or two sent at once, find it already used.
+  if (wait.kind === "face-setup") {
+    // The first passkey decides who the owner is from then on. The owner code and the six numbers are not enough to register it: someone who
+    // stole both would otherwise register their own device and take the seat. An independent proof is needed as well (see enrolmentProof).
+    if ((await readKeys()).some((key) => key.person === "owner")) {
+      return { error: "The owner's device is already registered. Sign in with it, or use the recovery route." };
+    }
+    const left = await lockedFor("enrol", "owner");
+    if (left > 0) return { error: tooMany(left), locked: true };
+    if (!(await enrolmentProofHolds(proof))) {
+      await missed("enrol", "owner");
+      await recordInAudit("A first-device registration for the owner was refused: the paper spare code or setup key was missing or wrong.");
+      return { error: "To register the first device, also enter one unused spare code from your paper, or the setup key." };
+    }
+  }
   if (!(await consumeChallenge(challenge))) return { error: "Start the face check again." };
   if (wait.kind === "face-setup") {
     const verified = await verifyRegistrationResponse({
@@ -1638,15 +1683,25 @@ export async function faceCheck(
     if (!verified?.verified || (strictDevice() && !verified.registrationInfo.userVerified)) return { error: "This device did not check your face or fingerprint." };
     if (!verified.registrationInfo.userVerified) console.warn(JSON.stringify({ event: "passkey_registered_without_user_verification", purpose: "face-setup" }));
     const credential = verified.registrationInfo.credential;
-    const keys = await readKeys();
-    keys.push({
-      person: "owner",
-      id: credential.id,
-      publicKey: Buffer.from(credential.publicKey).toString("base64url"),
-      counter: credential.counter,
-      home,
+    // One step, under one lock: re-check that no owner device exists, use up the spare code, write the key. Two answers sent at once, or
+    // a registration that started before another finished, cannot both land.
+    const refused = await exclusive("factors:home", async (): Promise<{ error: string } | null> => {
+      const keys = await readKeys();
+      if (keys.some((key) => key.person === "owner")) return { error: "The owner's device is already registered. Sign in with it, or use the recovery route." };
+      if (!(await useEnrolmentProof(proof))) return { error: "To register the first device, also enter one unused spare code from your paper, or the setup key." };
+      keys.push({
+        person: "owner",
+        id: credential.id,
+        publicKey: Buffer.from(credential.publicKey).toString("base64url"),
+        counter: credential.counter,
+        home,
+      });
+      await writeKeys(keys);
+      return null;
     });
-    await writeKeys(keys);
+    if (refused) return refused;
+    await forgiven("enrol", "owner");
+    await recordInAudit("The owner's first device was registered, with a spare code or the setup key as the second proof.");
   } else {
     const keys = await readKeys();
     const key = keys.find((item) => item.person === "owner" && item.id === (response as AuthenticationResponseJSON).id);

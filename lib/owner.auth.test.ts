@@ -76,7 +76,7 @@ test("setup: the owner is claimed and reaches the face-setup step with the code 
   assert.equal(seatIn((bad as never as { cookies?: string[] }).cookies ?? []), undefined, "and no owner seat is issued");
   // The honest owner registers with a face or fingerprint (user verified) and gets in.
   const opt2 = await challengeFor(cookieOf(finished.cookies[0]));
-  const ok = await d.faceCheck(asRequest(opt2.wait), phone.register(opt2.challenge, ORIGIN, RP, true) as never, true);
+  const ok = await d.faceCheck(asRequest(opt2.wait), phone.register(opt2.challenge, ORIGIN, RP, true) as never, true, false, spare[7]);
   assert.ok(!("error" in ok), `verified registration: ${JSON.stringify(ok)}`);
 });
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # After 071 is reversed and applied again (possible only where 073 is absent), the freeze must still be enforced and still audited.
-# KNOWN LIMITATION, printed not asserted: the freeze version counter restarts at 1, and the outbox skips a repeated key
+# HAZARD (closed by migration 076, proven by test 91 which uses the same steps; this test stays 071-only): the freeze version counter restarts at 1, and the outbox skips a repeated key
 # "payment-freeze-<tenant>-<version>", so the first freeze event of the new life is not queued for notification. Enforcement and the audit trail are unaffected.
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"; core="$here/../core"
@@ -22,4 +22,4 @@ echo "$r" | grep -q "payment_frozen" || fail "the freeze is not enforced after t
 a=$(q -c "select count(*) from core.audit_events where tenant_id='$T' and action in ('payment.freeze', 'payment.unfreeze')")
 [ "$a" = "3" ] || fail "expected 3 audit rows for 3 freeze changes, got $a"
 o=$(q -c "select count(*) from core.outbox_events where tenant_id='$T' and event_type='payment.freeze_changed'")
-echo "90 ok: enforced and audited after the cycle (audit rows $a). KNOWN LIMITATION: version restarted at $v; outbox holds $o events for 3 changes"
+echo "90 ok: enforced and audited after the cycle (audit rows $a). HAZARD without 076: version restarted at $v; outbox holds $o events for 3 changes"

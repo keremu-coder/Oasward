@@ -2416,12 +2416,23 @@ export function BillsSummary({ ledger, live }: { ledger: Ledger; live: boolean }
     ...(live ? ([["● Released, not confirmed paid", c.releasedUnconfirmed, "review"], ["✓ Paid, confirmed", c.paid, "ok"]] as [string, number, string][]) : []),
     ["– Refused", c.refused, "neutral"],
   ];
+  // Two sources, never mixed: what Oasward itself recorded, and what was checked against the bank statement.
+  const recorded = c.hard + c.proof + c.owner + c.ready + c.releasedUnconfirmed + c.refused + c.paid;
   return (
-    <ul className="bill-summary" aria-label="Bills by status">
-      {items.map(([label, n, tone]) => (
-        <li key={label} className={`${tone} ${n === 0 ? "zero" : ""}`}><b className="oh-fig sm">{n}</b><span>{label}</span></li>
-      ))}
-    </ul>
+    <section className="bill-sources" aria-label="Bills by source and status">
+      <div className="bill-split">
+        <p><span>Recorded in {BRAND}</span><b className="oh-fig sm">{recorded}</b></p>
+        <p className={live && c.paid > 0 ? "ok" : ""}>
+          <span>Confirmed on bank statement</span>
+          {live ? <b className="oh-fig sm">{c.paid}</b> : <small>Practice: nothing is sent</small>}
+        </p>
+      </div>
+      <ul className="bill-summary" aria-label="Bills by status">
+        {items.map(([label, n, tone]) => (
+          <li key={label} className={`${tone} ${n === 0 ? "zero" : ""}`}><span>{label}</span><b className="oh-fig sm">{n}</b></li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

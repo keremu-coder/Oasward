@@ -8,6 +8,7 @@ import type { Ledger } from "@/lib/ledger";
 import { buildOwnerHome, FIGURE_SOURCE, type CoreView } from "@/lib/ownerhome";
 import { pendingCount } from "./decide";
 import Go from "./go";
+import { dockSpace } from "@/lib/docklayout";
 
 export type OwnerView = "home" | "decide" | "holds" | "more";
 
@@ -36,8 +37,32 @@ export function Dock({ view, ledger, onGo }: { view: string; ledger: Ledger; onG
     { id: "more", label: "More", icon: "more" },
   ];
   const on = view === "decide" || view === "home" || view === "holds" ? view : "more";
+  const bar = useRef<HTMLElement>(null);
+  // Publishes the bar's real footprint as --dock-space. Every bottom clearance (page end, sticky Decide buttons, update notice)
+  // reads it, so content always ends above the bar whatever its height. Re-measured when the bar or the viewport changes size.
+  useEffect(() => {
+    const el = bar.current;
+    if (!el) return;
+    const root = document.documentElement;
+    const measure = () => {
+      const rect = el.getBoundingClientRect();
+      const rail = window.matchMedia("(min-width: 1000px)").matches;
+      root.style.setProperty("--dock-space", `${dockSpace({ viewportHeight: window.innerHeight, dockTop: rect.top, rail })}px`);
+    };
+    measure();
+    const watch = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
+    watch?.observe(el);
+    window.addEventListener("resize", measure);
+    window.visualViewport?.addEventListener("resize", measure);
+    return () => {
+      watch?.disconnect();
+      window.removeEventListener("resize", measure);
+      window.visualViewport?.removeEventListener("resize", measure);
+      root.style.removeProperty("--dock-space");
+    };
+  }, []);
   return (
-    <nav className="dock" aria-label="Main">
+    <nav className="dock" aria-label="Main" ref={bar}>
       <span className="dock-title">Oasward</span>
       {items.map((item) => (
         <button key={item.id} type="button" aria-current={on === item.id ? "page" : undefined} onClick={() => onGo(item.id)}>

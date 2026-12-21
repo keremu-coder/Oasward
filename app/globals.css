@@ -1302,3 +1302,40 @@ button.quiet-link, a.quiet-link { background: transparent; border: 0; color: var
 .oh-fz-err { margin: 8px 0 0; color: var(--critical, #b42318); font-size: 14px; }
 .oh-freeze-pair { display: inline-flex; flex-wrap: wrap; gap: 8px; }
 .oh-dialog { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+
+/* ===== Mobile shell (docs/mobile/ROOT_CAUSE.md) =====
+   One scroller (the page), one header, one page-title area, and a bottom bar that sits in a measured space.
+   --dock-space is set from the bar's real height by Dock (app/home.tsx); the value below is only the first-paint fallback. */
+:root { --dock-space: calc(84px + env(safe-area-inset-bottom)); --page-x: max(16px, env(safe-area-inset-left)); --tap: 48px; }
+html, body { overflow-x: clip; }
+body { min-height: 100vh; min-height: 100svh; }
+.shell { padding-top: max(18px, calc(env(safe-area-inset-top) + 8px)); }
+
+/* Touch: no shrink-on-press. A scroll that starts on a large row used to scale the whole card, which read as the page zooming. */
+@media (hover: none) {
+  button:active, a:active, .theme:active { transform: none; }
+  button:active, .more-link:active, .go:active { opacity: 0.72; }
+}
+
+/* Bottom bar on phones and iPad portrait: anchored to the foot, safe-area aware, content always ends above it */
+@media (max-width: 999px) {
+  .shell.has-dock { padding-bottom: var(--dock-space); }
+  .dock {
+    left: 0; right: 0; bottom: 0; width: 100%; margin: 0; transform: none;
+    border-radius: 0; border-width: 1px 0 0;
+    padding: 6px max(8px, env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+    gap: 2px;
+  }
+  .dock button { min-height: 52px; padding: 6px 2px; border-radius: 10px; font-size: 12px; }
+  .decide-actions, .decide-ask { bottom: var(--dock-space); }
+  .net-update { bottom: var(--dock-space); }
+}
+
+/* Filter rows wrap instead of scrolling sideways past the screen edge */
+.chips { flex-wrap: wrap; overflow: visible; margin-inline: 0; padding-inline: 0; -webkit-mask-image: none; mask-image: none; }
+.chips button { flex: 0 1 auto; min-height: 40px; }
+
+/* Page title area: the same on every owner tab */
+.page-head { display: grid; gap: 4px; margin: 0 0 16px; }
+.page-head h2 { margin: 0; font-size: 24px; line-height: 1.2; font-weight: 700; letter-spacing: 0; color: var(--ink); }
+.page-head p { margin: 0; color: var(--soft); font-size: 15px; line-height: 1.45; }

@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, 
 import Link from "next/link";
 import { BRAND } from "@/lib/brand";
 import { within } from "@/lib/within";
+import { scrollMemory } from "@/lib/scrollmemory";
 import { LegalLinks } from "./legal";
 import { BankPanel, Centre } from "./centre";
 import { RecoveryPanel } from "./recovery-panel";
@@ -67,6 +68,9 @@ import { clearYard, deviceState, hasUnsent, isUnlocked, loadYard, lockYard, save
 import { Decide } from "./decide";
 import { Dock, Home, MoreView } from "./home";
 import { billCounts, billLine } from "@/lib/billstatus";
+
+/** useLayoutEffect in the browser; useEffect on the server, where there is no layout. */
+const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
 const DOOR_NAMES = [
   { id: "owner", name: "The owner", hasCode: true },
@@ -205,8 +209,21 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
   const [billSite, setBillSite] = useState("Yard");
   const [seatNames, setSeatNames] = useState<Record<string, string>>({});
 
+  // Each tab keeps its own place. The offset is set before the browser paints, so a tab is never shown at another tab's offset
+  // and then jumped (the old code scrolled to the top after paint). The browser's own restoration is off: the desk owns it.
+  const scrollMem = useRef(scrollMemory());
+  const scrolledView = useRef<View>(view);
   useEffect(() => {
-    window.scrollTo(0, 0);
+    if ("scrollRestoration" in window.history) window.history.scrollRestoration = "manual";
+    const onScroll = () => scrollMem.current.leave(scrolledView.current, window.scrollY);
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+  useIsoLayoutEffect(() => {
+    if (scrolledView.current === view) return;
+    scrolledView.current = view;
+    const max = document.documentElement.scrollHeight - window.innerHeight;
+    window.scrollTo(0, scrollMem.current.enter(view, max));
   }, [view]);
 
   useEffect(() => {

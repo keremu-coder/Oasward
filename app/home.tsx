@@ -7,6 +7,7 @@ import { activityFeed } from "@/lib/centre";
 import type { Ledger } from "@/lib/ledger";
 import { buildOwnerHome, FIGURE_SOURCE, type CoreView } from "@/lib/ownerhome";
 import { pendingCount } from "./decide";
+import Go from "./go";
 
 export type OwnerView = "home" | "decide" | "holds" | "more";
 
@@ -143,7 +144,7 @@ export function Home({
                       {d.waiting ? <div><dt>Waiting</dt><dd>{d.waiting}</dd></div> : null}
                       <div><dt>Authority</dt><dd>{d.authority}</dd></div>
                     </dl>
-                    <a className="oh-btn" href={d.href ?? "#"}>Open the record</a>
+                    <Go className="oh-btn" href={d.href ?? "#"}>Open the record</Go>
                   </li>
                 ))}
               </ul>
@@ -158,11 +159,11 @@ export function Home({
               <ul className="oh-findings">
                 {home.findings.slice(0, 6).map((f) => (
                   <li key={f.id}>
-                    <a href={f.href}>
+                    <Go href={f.href}>
                       <span className={`oh-sev ${f.severity}`}><span aria-hidden="true">{f.severity === "critical" ? "▲" : "●"}</span> {TONE_WORD[f.severity]}</span>
                       <strong>{f.title}</strong>
                       <small>{f.module}{f.amount ? ` · ${f.amount}` : ""}{f.detail ? ` · ${f.detail}` : ""}</small>
-                    </a>
+                    </Go>
                   </li>
                 ))}
               </ul>
@@ -229,10 +230,10 @@ export function MoreView({
           ["/held-payments", "Payments held for you", "Payments waiting for a decision."],
         ].map(([href, title, line]) => (
           <li key={href}>
-            <a className="more-link" href={href}>
+            <Go className="more-link" href={href}>
               <span><strong>{title}</strong><small>{line}</small></span>
               <em aria-hidden="true">›</em>
-            </a>
+            </Go>
           </li>
         ))}
       </ul>
@@ -244,10 +245,10 @@ export function MoreView({
           ["/hires", "Hired equipment", "Cranes, trucks and generators on hire."],
         ].map(([href, title, line]) => (
           <li key={href}>
-            <a className="more-link" href={href}>
+            <Go className="more-link" href={href}>
               <span><strong>{title}</strong><small>{line}</small></span>
               <em aria-hidden="true">›</em>
-            </a>
+            </Go>
           </li>
         ))}
       </ul>

@@ -16,6 +16,7 @@ import {
 } from "@/lib/ledger";
 import { billDecision } from "@/lib/ownerhome";
 import { useCoreView } from "./coreview";
+import Go from "./go";
 
 /** Decide holds bills from the bill book. Payments and other decisions in the company records are a different list.
  *  This line says so, with the live count, so the owner is never told "nothing is waiting" while records hold something. */
@@ -32,7 +33,7 @@ function RecordsNote({ company }: { company: string }) {
     <p className="oh-note decide-records" role="status">
       <strong>{total} {total === 1 ? "item is" : "items are"} waiting in the company records</strong>
       {held ? `, including ${held.count} held ${held.count === 1 ? "payment" : "payments"}` : ""}. They are not in this list.{" "}
-      <a href={held ? held.href : waiting[0].href}>{held ? "Open Payments held for you" : "Open the first one"}</a>
+      <Go href={held ? held.href : waiting[0].href}>{held ? "Open Payments held for you" : "Open the first one"}</Go>
     </p>
   );
 }

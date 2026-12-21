@@ -69,6 +69,9 @@ import { Decide } from "./decide";
 import { Dock, Home, MoreView } from "./home";
 import { billCounts, billLine } from "@/lib/billstatus";
 
+/** The four places on the owner's bottom bar. On these the bar is the navigation, so no extra Back is drawn. */
+const TAB_VIEWS: readonly string[] = ["home", "decide", "holds", "more"];
+
 /** useLayoutEffect in the browser; useEffect on the server, where there is no layout. */
 const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
@@ -1703,7 +1706,7 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
             Leave
           </button>
         </div>
-        {view !== "centre" && view !== "home" && view !== "decide" ? <p className="fine">{BRAND} approves and records. It does not move money. Your bank still pays.</p> : null}
+        {view !== "centre" && view !== "home" && view !== "decide" && !(dock && (view === "holds" || view === "more")) ? <p className="fine">{BRAND} approves and records. It does not move money. Your bank still pays.</p> : null}
       </header>
 
       {ledger.frozen ? (
@@ -1796,7 +1799,7 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
           )}
         </p>
       ) : null}
-      {trail > 0 && view !== "today" ? (
+      {trail > 0 && view !== "today" && !(dock && TAB_VIEWS.includes(view)) ? (
         <button type="button" className="viewback" onClick={() => window.history.back()}>‹ Back</button>
       ) : null}
       {!dock ? (
@@ -1968,6 +1971,12 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
 
       {view === "holds" ? (
         <>
+          {dock ? (
+            <header className="page-head">
+              <h2>Bills</h2>
+              <p>{BRAND} approves and records. Your bank still pays.</p>
+            </header>
+          ) : null}
           {ledger.role === "finance" || ledger.role === "procurement" || ledger.role === "site" ? (
             <form className="card" onSubmit={(event) => void fileOwnBill(event)}>
               <span>File a bill</span>

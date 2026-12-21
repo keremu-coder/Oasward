@@ -218,10 +218,14 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
 
   useEffect(() => {
     void (async () => {
-      if ((await deviceState()) === "locked") {
+      // Coming back to this screen inside the app (Back, Home) mounts the desk again. If the PIN was already entered, the key is still in
+      // memory: carry on. Asking again here was the "enter your password again" after pressing Back.
+      const alreadyOpen = isUnlocked();
+      if (!alreadyOpen && (await deviceState()) === "locked") {
         setLocked(true);
         return;
       }
+      if (alreadyOpen) setPinReady(true);
       const saved = await loadYard();
       if (saved?.ledger && saved.person) {
         rememberCompany(saved.company);

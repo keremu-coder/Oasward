@@ -15,6 +15,9 @@ out=$(psql -At -q -c "begin; select core.use_tenant('$T'); select core.release_h
 echo "$out" | grep -q "owner_authority_required" || { echo "1: the release was not refused: $out"; exit 1; }
 [ "$(count)" = "0" ] || { echo "1: nothing should be recorded by the refused operation itself"; exit 1; }
 
+# The dedupe key is the minute of the clock, so steps 2 and 3 must not straddle a minute boundary: wait out the last seconds of a minute first.
+sec=$(date +%S); if [ "$((10#$sec))" -ge 50 ]; then sleep $((62 - 10#$sec)); fi
+
 # 2. The application then records it in a NEW transaction. The record persists and is hash-linked in the audit trail.
 rec() { q -c "select core.use_tenant('$T'); select core.record_security_attempt('$T', $1, $2, 'hold.release_refused', 'hold', '$H', 'refused', 'owner_authority_required')" | tail -1; }
 [ "$(rec "'$EMP'" "'employee'")" = "t" ] || { echo "2: not recorded"; exit 1; }

@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, 
 import Link from "next/link";
 import { BRAND } from "@/lib/brand";
 import { within } from "@/lib/within";
+import { scrollMemory } from "@/lib/scrollmemory";
 import { LegalLinks } from "./legal";
 import { BankPanel, Centre } from "./centre";
 import { RecoveryPanel } from "./recovery-panel";
@@ -67,6 +68,12 @@ import { clearYard, deviceState, hasUnsent, isUnlocked, loadYard, lockYard, save
 import { Decide } from "./decide";
 import { Dock, Home, MoreView } from "./home";
 import { billCounts, billLine } from "@/lib/billstatus";
+
+/** The four places on the owner's bottom bar. On these the bar is the navigation, so no extra Back is drawn. */
+const TAB_VIEWS: readonly string[] = ["home", "decide", "holds", "more"];
+
+/** useLayoutEffect in the browser; useEffect on the server, where there is no layout. */
+const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
 const DOOR_NAMES = [
   { id: "owner", name: "The owner", hasCode: true },
@@ -205,8 +212,21 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
   const [billSite, setBillSite] = useState("Yard");
   const [seatNames, setSeatNames] = useState<Record<string, string>>({});
 
+  // Each tab keeps its own place. The offset is set before the browser paints, so a tab is never shown at another tab's offset
+  // and then jumped (the old code scrolled to the top after paint). The browser's own restoration is off: the desk owns it.
+  const scrollMem = useRef(scrollMemory());
+  const scrolledView = useRef<View>(view);
   useEffect(() => {
-    window.scrollTo(0, 0);
+    if ("scrollRestoration" in window.history) window.history.scrollRestoration = "manual";
+    const onScroll = () => scrollMem.current.leave(scrolledView.current, window.scrollY);
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+  useIsoLayoutEffect(() => {
+    if (scrolledView.current === view) return;
+    scrolledView.current = view;
+    const max = document.documentElement.scrollHeight - window.innerHeight;
+    window.scrollTo(0, scrollMem.current.enter(view, max));
   }, [view]);
 
   useEffect(() => {
@@ -218,10 +238,14 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
 
   useEffect(() => {
     void (async () => {
-      if ((await deviceState()) === "locked") {
+      // Coming back to this screen inside the app (Back, Home) mounts the desk again. If the PIN was already entered, the key is still in
+      // memory: carry on. Asking again here was the "enter your password again" after pressing Back.
+      const alreadyOpen = isUnlocked();
+      if (!alreadyOpen && (await deviceState()) === "locked") {
         setLocked(true);
         return;
       }
+      if (alreadyOpen) setPinReady(true);
       const saved = await loadYard();
       if (saved?.ledger && saved.person) {
         rememberCompany(saved.company);
@@ -1682,7 +1706,7 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
             Leave
           </button>
         </div>
-        {view !== "centre" && view !== "home" && view !== "decide" ? <p className="fine">{BRAND} approves and records. It does not move money. Your bank still pays.</p> : null}
+        {view !== "centre" && view !== "home" && view !== "decide" && !(dock && (view === "holds" || view === "more")) ? <p className="fine">{BRAND} approves and records. It does not move money. Your bank still pays.</p> : null}
       </header>
 
       {ledger.frozen ? (
@@ -1775,7 +1799,7 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
           )}
         </p>
       ) : null}
-      {trail > 0 && view !== "today" ? (
+      {trail > 0 && view !== "today" && !(dock && TAB_VIEWS.includes(view)) ? (
         <button type="button" className="viewback" onClick={() => window.history.back()}>‹ Back</button>
       ) : null}
       {!dock ? (
@@ -1947,6 +1971,12 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
 
       {view === "holds" ? (
         <>
+          {dock ? (
+            <header className="page-head">
+              <h2>Bills</h2>
+              <p>{BRAND} approves and records. Your bank still pays.</p>
+            </header>
+          ) : null}
           {ledger.role === "finance" || ledger.role === "procurement" || ledger.role === "site" ? (
             <form className="card" onSubmit={(event) => void fileOwnBill(event)}>
               <span>File a bill</span>
@@ -2386,12 +2416,23 @@ export function BillsSummary({ ledger, live }: { ledger: Ledger; live: boolean }
     ...(live ? ([["● Released, not confirmed paid", c.releasedUnconfirmed, "review"], ["✓ Paid, confirmed", c.paid, "ok"]] as [string, number, string][]) : []),
     ["– Refused", c.refused, "neutral"],
   ];
+  // Two sources, never mixed: what Oasward itself recorded, and what was checked against the bank statement.
+  const recorded = c.hard + c.proof + c.owner + c.ready + c.releasedUnconfirmed + c.refused + c.paid;
   return (
-    <ul className="bill-summary" aria-label="Bills by status">
-      {items.map(([label, n, tone]) => (
-        <li key={label} className={`${tone} ${n === 0 ? "zero" : ""}`}><b className="oh-fig sm">{n}</b><span>{label}</span></li>
-      ))}
-    </ul>
+    <section className="bill-sources" aria-label="Bills by source and status">
+      <div className="bill-split">
+        <p><span>Recorded in {BRAND}</span><b className="oh-fig sm">{recorded}</b></p>
+        <p className={live && c.paid > 0 ? "ok" : ""}>
+          <span>Confirmed on bank statement</span>
+          {live ? <b className="oh-fig sm">{c.paid}</b> : <small>Practice: nothing is sent</small>}
+        </p>
+      </div>
+      <ul className="bill-summary" aria-label="Bills by status">
+        {items.map(([label, n, tone]) => (
+          <li key={label} className={`${tone} ${n === 0 ? "zero" : ""}`}><span>{label}</span><b className="oh-fig sm">{n}</b></li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

@@ -1302,3 +1302,152 @@ button.quiet-link, a.quiet-link { background: transparent; border: 0; color: var
 .oh-fz-err { margin: 8px 0 0; color: var(--critical, #b42318); font-size: 14px; }
 .oh-freeze-pair { display: inline-flex; flex-wrap: wrap; gap: 8px; }
 .oh-dialog { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+
+/* ===== Mobile shell (docs/mobile/ROOT_CAUSE.md) =====
+   One scroller (the page), one header, one page-title area, and a bottom bar that sits in a measured space.
+   --dock-space is set from the bar's real height by Dock (app/home.tsx); the value below is only the first-paint fallback. */
+:root { --dock-space: calc(84px + env(safe-area-inset-bottom)); --page-x: max(16px, env(safe-area-inset-left)); --tap: 48px; }
+html, body { overflow-x: clip; }
+body { min-height: 100vh; min-height: 100svh; }
+.shell { padding-top: max(18px, calc(env(safe-area-inset-top) + 8px)); }
+
+/* Touch: no shrink-on-press. A scroll that starts on a large row used to scale the whole card, which read as the page zooming. */
+@media (hover: none) {
+  button:active, a:active, .theme:active { transform: none; }
+  button:active, .more-link:active, .go:active { opacity: 0.72; }
+}
+
+/* Bottom bar on phones and iPad portrait: anchored to the foot, safe-area aware, content always ends above it */
+@media (max-width: 999px) {
+  .shell.has-dock { padding-bottom: var(--dock-space); }
+  .dock {
+    left: 0; right: 0; bottom: 0; width: 100%; margin: 0; transform: none;
+    border-radius: 0; border-width: 1px 0 0;
+    padding: 6px max(8px, env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+    gap: 2px;
+  }
+  .dock button { min-height: 52px; padding: 6px 2px; border-radius: 10px; font-size: 12px; }
+  .decide-actions, .decide-ask { bottom: var(--dock-space); }
+  .net-update { bottom: var(--dock-space); }
+}
+
+/* Filter rows wrap instead of scrolling sideways past the screen edge */
+.chips { flex-wrap: wrap; overflow: visible; margin-inline: 0; padding-inline: 0; -webkit-mask-image: none; mask-image: none; }
+.chips button { flex: 0 1 auto; min-height: 40px; }
+
+/* Page title area: the same on every owner tab */
+.page-head { display: grid; gap: 4px; margin: 0 0 16px; }
+.page-head h2 { margin: 0; font-size: 24px; line-height: 1.2; font-weight: 700; letter-spacing: 0; color: var(--ink); }
+.page-head p { margin: 0; color: var(--soft); font-size: 15px; line-height: 1.45; }
+
+/* More: grouped inset lists, one line per destination. Rows separated by hairlines, not stacked cards. */
+.more.more-v2 .more-group { margin: 20px 4px 8px; font-size: 13px; font-weight: 650; letter-spacing: 0; text-transform: none; color: var(--soft); }
+.more.more-v2 ul { list-style: none; margin: 0; padding: 0; display: block; border: 1px solid var(--line); border-radius: 14px; background: var(--card); overflow: hidden; }
+.more.more-v2 li + li { border-top: 1px solid var(--line); }
+.more.more-v2 li > button, .more.more-v2 li > .more-link {
+  display: grid; grid-template-columns: 28px 1fr auto; align-items: center; gap: 12px;
+  width: 100%; min-height: 60px; margin: 0; padding: 10px 14px; border: 0; border-radius: 0;
+  background: transparent; box-shadow: none; color: var(--ink); text-align: left; font: inherit; text-decoration: none;
+}
+.more.more-v2 .more-ico { color: var(--accent); justify-self: center; }
+.more.more-v2 li span { display: grid; gap: 2px; min-width: 0; }
+.more.more-v2 li strong { font-size: 16px; font-weight: 650; line-height: 1.25; }
+.more.more-v2 li small { font-size: 13px; line-height: 1.3; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.more.more-v2 li em { font-style: normal; font-size: 20px; color: var(--soft); }
+.more.more-v2 li > button:focus-visible, .more.more-v2 li > .more-link:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+@media (hover: hover) { .more.more-v2 li > button:hover, .more.more-v2 li > .more-link:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); } }
+
+/* The theme switch sits after the page: keep it, and the page end, above the bottom bar */
+@media (max-width: 999px) {
+  body:has(.shell.has-dock) { padding-bottom: var(--dock-space); }
+  .shell.has-dock { padding-bottom: 24px; }
+}
+
+/* Bills: the two sources side by side, then a compact status list (was seven tall tiles) */
+.bill-sources { margin: 0 0 14px; display: grid; gap: 10px; }
+.bill-split { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--line); border-radius: 14px; background: var(--card); overflow: hidden; }
+.bill-split p { margin: 0; padding: 14px; display: grid; gap: 6px; align-content: start; }
+.bill-split p + p { border-left: 1px solid var(--line); }
+.bill-split span { font-size: 13px; font-weight: 650; color: var(--soft); line-height: 1.3; }
+.bill-split b { font-size: 26px; color: var(--ink); }
+.bill-split p.ok b { color: var(--ok); }
+.bill-split small { font-size: 13px; color: var(--soft); }
+.bill-sources .bill-summary { display: block; margin: 0; border: 1px solid var(--line); border-radius: 14px; background: var(--card); overflow: hidden; }
+.bill-sources .bill-summary li { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 44px; padding: 8px 14px; border: 0; border-radius: 0; background: transparent; }
+.bill-sources .bill-summary li + li { border-top: 1px solid var(--line); }
+.bill-sources .bill-summary li b { font-size: 16px; }
+
+/* Home's company line is its page title; same size and weight as the other tabs' titles */
+.oh-context .oh-co { font-size: 24px; line-height: 1.2; font-weight: 700; letter-spacing: 0; color: var(--ink); margin: 0; }
+.oh-context .oh-meta { font-size: 15px; }
+.decide .page-head, .decide.clear .page-head { text-align: left; justify-items: start; }
+.bill-sources .bill-summary li.critical, .bill-sources .bill-summary li.review, .bill-sources .bill-summary li.ok { border-color: var(--line); }
+.chips button { min-height: 44px; }
+
+/* ===== Responsive pass: phone, tablet, desktop each get their own arrangement (docs/mobile/RESPONSIVE.md) ===== */
+/* The practice notice is a block of its own: it no longer touches the page title under it */
+.shell > .notice { margin: 0 0 16px; }
+.shell > .notice button { min-height: 44px; }
+
+/* Touch: every control reaches 44px, legal links included */
+@media (pointer: coarse) {
+  .backbar a, .shell button, .shell select { min-height: 44px; }
+  .legal a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 6px; }
+}
+
+/* Home: a greeting title; the protection card and tiles are tighter on a phone */
+.oh-context .oh-co { font-size: 26px; }
+@media (max-width: 699px) {
+  .oh-protect { padding: 14px; gap: 10px; }
+  .oh-protect-head { font-size: 17px; }
+  .oh-checks { gap: 8px; }
+  .oh-checks li { align-items: flex-start; font-size: 13.5px; line-height: 1.35; }
+  .oh-tile { padding: 12px; gap: 3px; }
+  .oh-tile .oh-note { font-size: 12.5px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+}
+
+/* Side rail (iPad landscape and desktop): the count sits at the end of the row, not on the label */
+@media (min-width: 1000px) {
+  .dock-icon { position: static; }
+  .dock button { position: relative; }
+  .dock .badge { top: 50%; left: auto; right: 12px; margin: 0; transform: translateY(-50%); }
+  /* the page is centred in the room beside the rail instead of hugging it */
+  .shell.has-dock { margin-left: max(var(--rail-width), calc((100vw - 1500px) / 2)); }
+}
+
+/* Decide: a decision is read in a column; it keeps a readable width on wide screens */
+@media (min-width: 768px) {
+  .decide { max-width: 880px; margin-inline: 0; }
+  .decide-actions, .decide-ask { max-width: 880px; }
+}
+
+/* Bills: the sources and the status list sit side by side where there is room */
+@media (min-width: 1000px) {
+  .bill-sources { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+}
+
+/* More: tablets and desktops get cards in a grid of their own, grouped, instead of one long stretched list */
+@media (min-width: 768px) {
+  .more.more-v2 ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; border: 0; background: transparent; border-radius: 0; overflow: visible; }
+  .more.more-v2 li + li { border-top: 0; }
+  .more.more-v2 li > button, .more.more-v2 li > .more-link { border: 1px solid var(--line); border-radius: 14px; background: var(--card); min-height: 72px; padding: 14px 16px; }
+  .more.more-v2 .more-group { margin: 26px 2px 10px; }
+  .more.more-v2 li small { white-space: normal; }
+}
+@media (min-width: 1000px) {
+  .more.more-v2 ul { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+/* The practice notice is one compact row: the sentence and its button together */
+.shell > .notice { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 14px; }
+.shell > .notice button { margin-left: auto; }
+/* Controls keep a 44px target with a mouse too, so the same layout works for a trackpad and a thumb */
+.top button, .backbar button, .legal a, .bills-list button, .line-row button { min-height: 44px; }
+.legal a { display: inline-flex; align-items: center; padding: 0 6px; }
+.seat button { min-height: 44px; }
+.shell .row button, .shell .actions button { min-height: 44px; }
+/* Home fills the same column as the header and the notice above it (it was narrower and centred on wide screens) */
+@media (min-width: 768px) { .oh { max-width: none; margin: 0; } }
+/* iPad portrait: the four bar items stay together in the middle instead of spreading edge to edge */
+@media (min-width: 768px) and (max-width: 999px) {
+  .dock { padding-inline: max(8px, calc((100% - 640px) / 2)); }
+}

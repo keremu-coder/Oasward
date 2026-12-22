@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
+import Go from "../go";
 
 type Order = { id: string; description: string; supplier: string; amountMinor: number; received: number | null };
 type Pay = { id: string; state: string; reasons: string[]; amountMinor: number; reference: string | null; requestedByMe: boolean; approvedByMe: boolean; instructedByMe: boolean; resolution?: string | null };
@@ -136,7 +137,7 @@ export default function Panel() {
             <div>{i.supplier}, {i.quantity} units, {naira(i.amountMinor)}. Recorded by {i.byMe ? "you" : "someone else"}.</div>
             <div>{INVOICE[i.state] ?? i.state}{i.reasons.length ? `: ${i.reasons.map((r) => MATCH[r] ?? r).join("; ")}` : ""}</div>
             {p ? <div><b>{PAY[p.state] ?? p.state}</b>{p.reasons.length ? ` (${p.reasons.map((r) => HOLD[r] ?? r).join("; ")})` : ""}{p.reference ? `. Bank reference ${p.reference}` : ""}</div> : null}
-            {p?.state === "HELD" ? <div><a href="/held-payments">Open the Held payments screen</a></div> : null}
+            {p?.state === "HELD" ? <div><Go href="/held-payments">Open the Held payments screen</Go></div> : null}
 
             {i.state === "SUBMITTED" && can.includes("invoice.match") && !i.byMe ? (
               <button style={button} type="button" disabled={sending} onClick={() => void run(() => post({ action: "match", invoice: i.id }), "Match done.")}>Match this invoice</button>

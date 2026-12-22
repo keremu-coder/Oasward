@@ -61,3 +61,14 @@ export async function recordRefusal(a: Attempt): Promise<boolean> {
     return false;
   }
 }
+
+/**
+ * For a money step that was refused on purpose (frozen, no permission, same person twice). Call it from the catch block, after the failed
+ * transaction has ended. `actor` must be the identity id the server took from the signed-in session. It does nothing for any other failure, never throws and
+ * never changes what the person is told.
+ */
+export async function recordIfRefused(tenant: string, actor: string | null, subject: { type: string; ref: string }, error: unknown): Promise<void> {
+  if (!isSecurityRefusal(error)) return;
+  const reason = reasonCode(error);
+  await recordRefusal({ tenant, actor, action: reason === "payment_frozen" ? "payment.release_refused" : "permission.refused", subjectType: subject.type, subjectRef: subject.ref, reason });
+}

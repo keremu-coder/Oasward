@@ -15,11 +15,12 @@ export function waitMs(strikes: Strikes | undefined, now: number): number {
 // stranger has to work hard before it bites, and it never blocks an address that person has used.
 export const FREE_TRIES_ALL = 20;
 
-export function afterMiss(strikes: Strikes | undefined, now: number, free = FREE_TRIES): Strikes {
+/** `longest`: how many of the lock steps may be reached. 1 means no lock is ever longer than the first (one minute). */
+export function afterMiss(strikes: Strikes | undefined, now: number, free = FREE_TRIES, longest = LOCK_MS.length): Strikes {
   const earlier = strikes && now - strikes.last < FORGET_MS ? strikes.count : 0;
   const count = earlier + 1;
   const over = count - free;
-  const until = over >= 0 ? now + LOCK_MS[Math.min(over, LOCK_MS.length - 1)] : 0;
+  const until = over >= 0 ? now + LOCK_MS[Math.min(over, Math.max(1, longest) - 1, LOCK_MS.length - 1)] : 0;
   return { count, last: now, until };
 }
 

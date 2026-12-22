@@ -1,5 +1,6 @@
 // Workforce and payroll in `core`: workers who are paid only after someone else met them in person, pay changes and payroll runs decided by someone who did not prepare them.
 // The database enforces every rule and every difference of person. This module checks the input, uses the restricted login, and says why in plain words.
+import { recordIfRefused } from "./securityaudit.server";
 import { withTenant } from "./core.server";
 import { last4, sealAccount } from "./accounts.server";
 import { parseNaira } from "./purchasing.server";
@@ -76,13 +77,14 @@ export async function overview(company: Owner, me: string, canWatch: boolean): P
 
 type Done = { ok: true } | { error: string };
 
-async function call(company: Owner, sql: string, values: unknown[]): Promise<Done> {
+async function call(company: Owner, sql: string, values: unknown[], audit?: { actor: string; type: string; ref: string }): Promise<Done> {
   try {
     await withTenant(company.tenant, async (db) => {
       await db.query(sql, values);
     });
     return { ok: true };
   } catch (error) {
+    if (audit) await recordIfRefused(company.tenant, audit.actor, { type: audit.type, ref: audit.ref }, error);
     return { error: sayWhy(error) };
   }
 }
@@ -150,5 +152,5 @@ export async function decideRun(company: Owner, me: string, id: unknown, decisio
   if (decision !== "approve" && decision !== "reject") return { error: "Choose approve or reject." };
   const why = text(reason, 300);
   if (decision === "reject" && why.length < 5) return { error: "Say why, in at least 5 characters." };
-  return call(company, "select core.decide_payroll($1::uuid,$2::uuid,$3::uuid,$4,$5,$6)", [company.tenant, me, String(id), decision, why || null, "payroll-screen"]);
+  return call(company, "select core.decide_payroll($1::uuid,$2::uuid,$3::uuid,$4,$5,$6)", [company.tenant, me, String(id), decision, why || null, "payroll-screen"], { actor: me, type: "payroll_run", ref: String(id) });
 }

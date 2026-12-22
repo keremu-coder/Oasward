@@ -95,4 +95,12 @@ test("a log line names the kind of failure and never copies text from the databa
   assert.equal(plainCause(new Error("fresh_authentication_required: verify again")), "fresh_authentication_required");
   assert.equal(plainCause(new Error("Amount 49,600,000 for Harbor Light failed")), "error");
   assert.equal(plainCause("weird"), "error");
+  // The real driver gives every deliberate refusal our functions raise the generic SQLSTATE P0001. The coded word is the cause.
+  const refused = (message: string) => Object.assign(new Error(message), { code: "P0001" });
+  assert.equal(plainCause(refused("payment_frozen: the owner has frozen payments")), "payment_frozen");
+  assert.equal(plainCause(refused("permission_denied: payment.instruct")), "permission_denied");
+  assert.equal(plainCause(refused("owner_authority_required: only the owner")), "owner_authority_required");
+  // P0001 with a message that is not one of our coded words reports the code, and no other database code is replaced by a word.
+  assert.equal(plainCause(refused("Amount 49,600,000 for Harbor Light failed")), "P0001");
+  assert.equal(plainCause(Object.assign(new Error("payment_frozen: x"), { code: "23505" })), "23505");
 });

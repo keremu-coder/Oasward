@@ -19,7 +19,7 @@ import { exclusive } from "./exclusive";
 import { ConflictError, store } from "./store";
 import { setSeatVerifier, sourceOf } from "./flood";
 import { trialLeft, trialSentence } from "./trial";
-import { afterMiss, FREE_TRIES_ALL, tooMany, waitMs, type Strikes } from "./guard";
+import { afterMiss, FREE_TRIES, FREE_TRIES_ALL, tooMany, waitMs, type Strikes } from "./guard";
 import { checkSecret, checkSetupKey } from "./secret";
 import { hashCode, hashSpare, randomSecret, strongSpareCode, totpMatches, totpStep, codeMatches, clockSkew } from "./totp";
 import { claimTotpStep, factorRef } from "./totpclaim.server";
@@ -1012,8 +1012,10 @@ async function missed(step: string, id: string, source = "", company = "home"): 
     const book = await readSealed<StrikeBook>(STRIKES, {});
     const { own, all } = strikeKeys(step, id, source, company);
     const now = Date.now();
-    book[own] = afterMiss(book[own], now);
-    if (own !== all) book[all] = afterMiss(book[all], now, FREE_TRIES_ALL);
+    // Freezing payments is the emergency direction: its own wrong tries are slowed, but a lock on it never lasts longer than a minute.
+    const longest = step === FREEZE_STEP ? 1 : undefined;
+    book[own] = afterMiss(book[own], now, FREE_TRIES, longest);
+    if (own !== all) book[all] = afterMiss(book[all], now, FREE_TRIES_ALL, longest);
     await writeSealed(STRIKES, book);
   });
 }
@@ -1468,14 +1470,17 @@ export async function confirmOwnerPhone(digits: string): Promise<{ error: string
 }
 
 /** Verifies the active owner's own factor: the group owner's home factor, or the subsidiary CEO's company factor. */
-export async function confirmCompanyOwnerPhone(request: Request, digits: string): Promise<{ error: string; locked?: boolean } | { ok: true }> {
+/** The strike bucket for turning the payment freeze ON. It is separate from "alert", which the bank, support-access, held-payment and unfreeze proofs share, so wrong tries on those cannot lock the freeze. */
+export const FREEZE_STEP = "freeze";
+
+export async function confirmCompanyOwnerPhone(request: Request, digits: string, step: string = "alert"): Promise<{ error: string; locked?: boolean } | { ok: true }> {
   const person = await liveSeat(readCookie(request));
   if (!person) return { error: "Sign in as yourself." };
   if (!isCompanyOwner(person)) return { error: "Only this company's owner can approve this action." };
   const scope = person.id === "owner" ? "home" : person.company;
   return exclusive(`factors:${scope}`, async () => {
     const source = clientSource(request);
-    const left = await lockedFor("alert", person.id, source, scope);
+    const left = await lockedFor(step, person.id, source, scope);
     if (left > 0) return { error: tooMany(left), locked: true };
     const factors = await readFactors(scope);
     const factor = factors[person.id];
@@ -1486,14 +1491,14 @@ export async function confirmCompanyOwnerPhone(request: Request, digits: string)
     if (six === "no") {
       const index = factor.backup.findIndex((hash) => codeMatches(hash, digits));
       if (index < 0) {
-        await missed("alert", person.id, source, scope);
+        await missed(step, person.id, source, scope);
         return { error: "Those six numbers do not match. Nothing was changed." };
       }
       factor.backup.splice(index, 1);
       factors[person.id] = factor;
       await writeFactors(factors, scope);
     }
-    await forgiven("alert", person.id, source, scope);
+    await forgiven(step, person.id, source, scope);
     return { ok: true };
   });
 }

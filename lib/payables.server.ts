@@ -2,6 +2,7 @@
 // actually received, request payment (risky ones are held for the owner), approve, instruct, record the bank reference, confirm from the bank
 // statement, and reconcile. No money moves from here: the bank reference and the bank confirmation are typed from the bank, until a bank connector exists.
 // The database enforces every rule and every difference of person. This module checks the input, uses the restricted login, and says why in plain words.
+import { recordIfRefused } from "./securityaudit.server";
 import { withTenant } from "./core.server";
 import { openAccount, sealAccount } from "./accounts.server";
 import { railFor, type Instruction, type RailMode } from "./rail";
@@ -83,12 +84,13 @@ export async function overview(company: Owner, me: string): Promise<{ orders: Or
 
 type Done = { ok: true; id?: string; state?: string } | { error: string };
 
-async function call(company: Owner, sql: string, values: unknown[]): Promise<Done> {
+async function call(company: Owner, sql: string, values: unknown[], audit?: { actor: string; type: string; ref: string }): Promise<Done> {
   try {
     const row = await withTenant(company.tenant, async (db) => (await db.query(sql, values)).rows[0]);
     const id = row?.id;
     return id && UUID.test(String(id)) ? { ok: true, id: String(id) } : { ok: true, state: typeof id === "string" ? id : undefined };
   } catch (error) {
+    if (audit) await recordIfRefused(company.tenant, audit.actor, { type: audit.type, ref: audit.ref }, error);
     return { error: sayWhy(error) };
   }
 }
@@ -117,7 +119,7 @@ const needPayment = (id: unknown) => (UUID.test(String(id)) ? null : { error: "T
 const why = (reason: unknown) => { const w = text(reason, 300); return w.length >= 5 ? w : null; };
 
 export async function matchInvoice(company: Owner, me: string, id: unknown): Promise<Done> {
-  return needInvoice(id) ?? (await call(company, "select core.match_invoice($1::uuid,$2::uuid,$3::uuid,$4) as id", [company.tenant, me, String(id), "payables-screen"]));
+  return needInvoice(id) ?? (await call(company, "select core.match_invoice($1::uuid,$2::uuid,$3::uuid,$4) as id", [company.tenant, me, String(id), "payables-screen"], { actor: me, type: "payment", ref: String(id) }));
 }
 
 export async function requestPayment(company: Owner, me: string, id: unknown): Promise<Done> {
@@ -136,7 +138,7 @@ export async function approvePayment(company: Owner, me: string, id: unknown, re
   if (bad) return bad;
   const w = why(reason);
   if (!w) return { error: WORDS.reason_required };
-  return call(company, "select core.approve_payment($1::uuid,$2::uuid,$3::uuid,$4,$5) as id", [company.tenant, me, String(id), w, "payables-screen"]);
+  return call(company, "select core.approve_payment($1::uuid,$2::uuid,$3::uuid,$4,$5) as id", [company.tenant, me, String(id), w, "payables-screen"], { actor: me, type: "payment", ref: String(id) });
 }
 
 export async function rejectPayment(company: Owner, me: string, id: unknown, reason: unknown): Promise<Done> {
@@ -175,12 +177,13 @@ export async function recordBankReference(company: Owner, system: string, id: un
   if (bad) return bad;
   const ref = text(reference, 60);
   if (ref.length < 6) return { error: WORDS.bank_reference_required };
-  if (!sender) return call(company, "select core.submit_payment_to_bank($1::uuid,$2::uuid,$3::uuid,$4,$5) as id", [company.tenant, system, String(id), ref, "payables-screen"]);
+  if (!sender) return call(company, "select core.submit_payment_to_bank($1::uuid,$2::uuid,$3::uuid,$4,$5) as id", [company.tenant, system, String(id), ref, "payables-screen"], { actor: system, type: "payment", ref: String(id) });
   try {
     await withTenant(company.tenant, async (db) => { await db.query("select core.submit_payment_to_bank($1::uuid,$2::uuid,$3::uuid,$4,$5,$6::uuid) as id", [company.tenant, system, String(id), ref, "payables-screen", sender]); });
     return { ok: true };
   } catch (error) {
-    if ((error as { code?: string })?.code === "42883") return call(company, "select core.submit_payment_to_bank($1::uuid,$2::uuid,$3::uuid,$4,$5) as id", [company.tenant, system, String(id), ref, "payables-screen"]);
+    if ((error as { code?: string })?.code === "42883") return call(company, "select core.submit_payment_to_bank($1::uuid,$2::uuid,$3::uuid,$4,$5) as id", [company.tenant, system, String(id), ref, "payables-screen"], { actor: sender, type: "payment", ref: String(id) });
+    await recordIfRefused(company.tenant, sender, { type: "payment", ref: String(id) }, error);
     return { error: sayWhy(error) };
   }
 }
@@ -233,7 +236,10 @@ export async function sendThroughRail(company: Owner, system: string, id: unknow
     try {
       const reserved = await withTenant(company.tenant, async (db) => (await db.query("select core.claim_bank_dispatch($1::uuid,$2::uuid,$3::uuid,$4::uuid) as claimed", [company.tenant, system, String(id), sender])).rows[0]?.claimed === true);
       if (!reserved) return { error: "A transfer was already attempted. Check its outcome with the bank; automatic resend is blocked." };
-    } catch {
+    } catch (error) {
+      // Frozen (or refused for another deliberate reason): say so, and keep a record. Either way nothing was sent to the bank.
+      await recordIfRefused(company.tenant, sender, { type: "payment", ref: String(id) }, error);
+      if (plainCause(error) === "payment_frozen") return { error: WORDS.payment_frozen };
       return { error: "The transfer could not be reserved safely. This request did not contact the bank." };
     }
   }

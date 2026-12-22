@@ -17,5 +17,7 @@ export const POST = serial(async (request: Request) => {
   if (!body?.response) return Response.json({ error: "The device did not answer." }, { status: 400 });
   const result = await awaySave(request, body.response);
   if ("error" in result) return Response.json({ error: result.error }, { status: 403 });
-  return Response.json({ ok: true }, { headers: { "set-cookie": result.cookie } });
+  const headers = new Headers({ "set-cookie": result.cookie });
+  if (result.seat) headers.append("set-cookie", result.seat);
+  return Response.json({ ok: true }, { headers });
 });

@@ -16,7 +16,7 @@ function cookieOf(setCookie: string): string {
   return setCookie.split(";")[0];
 }
 
-test("Skip works straight after the six numbers when the installer allowed older phones", async () => {
+test("Even when the installer allowed older phones, Skip does not open the owner seat (OAS-2026-002)", async () => {
   process.env.MAVREN_DEVICE_CHECK = "relaxed";
   const { claimOwner, faceCheck, finishSignIn } = await import("./door.server");
   const claimed = await claimOwner("yard-gate-19", "");
@@ -30,7 +30,8 @@ test("Skip works straight after the six numbers when the installer allowed older
 
   const request = new Request("http://127.0.0.1/api/enter/face", { headers: { cookie: cookieOf(finished.cookies[0]) } });
   const skipped = await faceCheck(request, {} as never, false, true);
-  assert.ok(!("error" in skipped), "skip should let the owner in");
+  assert.ok("error" in skipped, "skip must be refused even in relaxed mode");
+  assert.ok(!("cookies" in skipped), "and no seat is issued");
 
   // A real face answer still needs a challenge, so it cannot ride on the same pass.
   const real = await faceCheck(request, {} as never, false, false);

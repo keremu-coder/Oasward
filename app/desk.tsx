@@ -111,7 +111,6 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
   const [needsOwnerCode, setNeedsOwnerCode] = useState(false);
   const [intro, setIntro] = useState(true);
   const claiming = useRef(false);
-  const [canSkip, setCanSkip] = useState(false);
   const [copied, setCopied] = useState("");
   const [seatWho, setSeatWho] = useState("amaka");
   const [seatCode, setSeatCode] = useState("");
@@ -146,6 +145,7 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
   const [recKey, setRecKey] = useState("");
   const [ready, setReady] = useState(startReady);
   const [pinReady, setPinReady] = useState(false);
+  const [enrol, setEnrol] = useState("");
   const [locked, setLocked] = useState(false);
   const [pin, setPinText] = useState("");
   const [pinAgain, setPinAgain] = useState("");
@@ -968,7 +968,6 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
         return;
       }
       if (data.step === "face" || data.step === "face-setup") {
-        setCanSkip(Boolean(data.canSkip));
         setStep(data.step);
         setNotice(typeof data.note === "string" ? data.note : null);
         return;
@@ -998,14 +997,13 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
       setNotice(opt.error ?? "This device did not check your face or fingerprint.");
       return;
     }
-    setCanSkip(Boolean(opt.canSkip));
     try {
       const response =
         opt.step === "face-setup" ? await startRegistration({ optionsJSON: opt.options }) : await startAuthentication({ optionsJSON: opt.options });
       const res = await fetch("/api/enter/face", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ response, home: house }),
+        body: JSON.stringify({ response, home: house, proof: step === "face-setup" ? enrol : "" }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -1016,31 +1014,15 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
       setPerson(data.person);
       setLedger(book.ledger);
       setNotice(null);
+      setEnrol("");
+      // The device is registered. If the spare code could not be confirmed as used up, say so where it cannot be missed.
+      if (typeof data.notice === "string") window.alert(data.notice);
       setStep("code");
       setView(data.person.role === "chairman" ? "home" : "holds");
     } catch (caught) {
       const why = caught instanceof Error ? `${caught.name}: ${caught.message}`.slice(0, 140) : "unknown";
-      setNotice(`This phone could not confirm a face or fingerprint (${why}). ${opt.canSkip ? "You can continue without it for this demo." : "Use the office computer, or ask the installer to allow older phones."}`);
+      setNotice(`This phone could not confirm a face or fingerprint (${why}). Use the registered device or the recovery route.`);
     }
-  }
-
-  async function skipDevice() {
-    const res = await fetch("/api/enter/face", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ skip: true }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      setNotice(data.error ?? "That did not work. Start again.");
-      return;
-    }
-    const book = await fetch("/api/ledger").then((response) => response.json());
-    setPerson(data.person);
-    setLedger(book.ledger);
-    setNotice(null);
-    setStep("code");
-    setView(data.person.role === "chairman" ? "home" : "holds");
   }
 
   async function copyText(text: string, label: string) {
@@ -1622,6 +1604,13 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
                   : `The house device will ask for your face or fingerprint. ${BRAND} checks the device, not an identity card.`}
               </p>
               {step === "face-setup" ? (
+                <div className="reg-field">
+                  <label htmlFor="enrol-proof">Spare code from the paper, or the setup key</label>
+                  <PasswordInput id="enrol-proof" value={enrol} onChange={(event) => setEnrol(event.target.value)} autoComplete="off" autoCapitalize="off" spellCheck={false} />
+                  <small>Needed once, to register the first device. A spare code is used up by this. The code and the six numbers alone cannot do it.</small>
+                </div>
+              ) : null}
+              {step === "face-setup" ? (
                 <label className="check">
                   <input type="checkbox" checked={house} onChange={(event) => setHouse(event.target.checked)} />
                   <span>This device stays at the house</span>
@@ -1630,11 +1619,6 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
               <button type="button" className="primary" disabled={sending} onClick={() => void once(useFace)}>
                 {sending ? "Working..." : "Check my face or fingerprint"}
               </button>
-              {canSkip ? (
-                <button type="button" disabled={sending} onClick={() => void once(skipDevice)}>
-                  Face ID or fingerprint is not working on this phone. Skip for now
-                </button>
-              ) : null}
             </div>
           ) : null}
           {step === "recover" ? (

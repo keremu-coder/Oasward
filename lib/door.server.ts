@@ -16,7 +16,7 @@ import { authorChange, bindCompany, companyLedger, ledgerForCompany, nowStamp, P
 import { sealTrail, trailBroken } from "./chain";
 import { codeOk, codeProblem, hashSecretCode, isHashed } from "./codehash";
 import { exclusive } from "./exclusive";
-import { store } from "./store";
+import { ConflictError, store } from "./store";
 import { setSeatVerifier, sourceOf } from "./flood";
 import { trialLeft, trialSentence } from "./trial";
 import { afterMiss, FREE_TRIES_ALL, tooMany, waitMs, type Strikes } from "./guard";
@@ -27,6 +27,8 @@ import { isSealed, lockBox, lockBoxFor, newDataKey, openAny, scopeOfSealed } fro
 
 const SEAT = "mavren-seat";
 const SEAT_SECONDS = 7 * 24 * 60 * 60;
+/** The owner can move money and freeze or release payments, so the owner's sign-in lasts hours, not days. Staff seats keep SEAT_SECONDS. */
+const OWNER_SEAT_SECONDS = 12 * 60 * 60;
 const WAIT = "mavren-wait";
 /** The widest phone clock error accepted at setup: 16 hours, which covers any wrong time zone. */
 const MAX_CLOCK_STEPS = 1920;
@@ -303,7 +305,7 @@ export async function issueSeat(personId: string, company = "home"): Promise<str
   const scope = personId === "owner" ? "home" : company;
   const gens = await readGens(scope);
   const payload = personId === "owner" ? { id: personId, v: gens[personId] ?? 0 } : { id: personId, v: gens[personId] ?? 0, co: scope };
-  return sealBody("seat", payload, SEAT_SECONDS * 1000);
+  return sealBody("seat", payload, (personId === "owner" ? OWNER_SEAT_SECONDS : SEAT_SECONDS) * 1000);
 }
 
 export function openSeal(token: string | null): { id: string; name: string; role: Role } | null {
@@ -1434,7 +1436,7 @@ export async function finishSignIn(
     const keys = await readKeys();
     const step = keys.some((key) => key.person === person.id) ? "face" : "face-setup";
     const held = sealBody("wait", { id: person.id, kind: step, co: "home" }, 10 * 60 * 1000);
-    return { step, canSkip: !strictDevice(), cookies: [waitCookie(held)], note };
+    return { step, canSkip: false, cookies: [waitCookie(held)], note };
   }
   return { person, cookies: [setCookie(await issueSeat(person.id, scope)), clearWait()], note };
 }
@@ -1588,20 +1590,86 @@ export async function faceOptions(request: Request): Promise<{ error: string } |
       userDisplayName: "The owner",
       userID: new TextEncoder().encode("owner"),
       attestationType: "none",
-      authenticatorSelection: { userVerification: "preferred", residentKey: "preferred" },
+      authenticatorSelection: { userVerification: strictDevice() ? "required" : "preferred", residentKey: "preferred" },
     });
     const cookie = waitCookie(sealBody("wait", { id: "owner", kind: "face-setup", challenge: options.challenge }, 10 * 60 * 1000));
-    return { step: "face-setup", options, cookie, canSkip: !strictDevice() };
+    // Skip no longer exists. canSkip stays in the answer, always false, so an older screen cannot show the button.
+    return { step: "face-setup", options, cookie, canSkip: false };
   }
   const keys = (await readKeys()).filter((key) => key.person === "owner");
   if (!keys.length) return { error: "This device has not learned your face or fingerprint." };
   const options = await generateAuthenticationOptions({
     rpID,
-    userVerification: "preferred",
+    userVerification: strictDevice() ? "required" : "preferred",
     allowCredentials: keys.map((key) => ({ id: key.id })),
   });
   const cookie = waitCookie(sealBody("wait", { id: "owner", kind: "face", challenge: options.challenge }, 10 * 60 * 1000));
-  return { step: "face", options, cookie, canSkip: !strictDevice() };
+  return { step: "face", options, cookie, canSkip: false };
+}
+
+/** The setup key held on the server, when there is one. It is never created or changed here. */
+function setupKeyMatches(given: string): boolean {
+  const want = (process.env.MAVREN_SETUP_TOKEN ?? "").trim();
+  return want.length > 0 && checkSetupKey(want, given, true) === null;
+}
+
+type ProofKind = "setup-key" | "spare-code";
+
+/** Which kind of second proof this is, or null when it is neither. The setup key is checked first. Nothing is used up here. */
+async function enrolmentProofKind(proof: string): Promise<ProofKind | null> {
+  const given = proof.trim();
+  if (!given) return null;
+  if (setupKeyMatches(given)) return "setup-key";
+  const factor = (await readFactors("home")).owner;
+  return factor?.backup.some((hash) => codeMatches(hash, given)) ? "spare-code" : null;
+}
+
+const ALREADY_REGISTERED = "The owner's device is already registered. Sign in with it, or use the recovery route.";
+const ENROL_PROOF_NEEDED = "To register the first device, also enter one unused spare code from your paper, or the setup key.";
+const SPARE_NOT_CONFIRMED =
+  "Your device is registered. The spare code you typed could not be confirmed as used up. Treat that spare code as used: cross it off your paper and do not rely on it. Replace your spare codes the next time you set up the phone.";
+
+type SpareOutcome = { confirmed: true } | { confirmed: false; reason: "missing" | "conflict" | "failed" };
+
+/**
+ * Removes the spare code that served as proof, AFTER the first device is stored. It never throws and never undoes the device. A conflict with another change
+ * to the factors record is retried on fresh data (three tries). If the code is no longer there, or removal cannot be confirmed for any other reason, the answer
+ * says so: the caller tells the owner to treat that code as used, and a warning and an audit entry are written. Neither carries the code.
+ */
+export async function useUpSpareCode(proof: string): Promise<SpareOutcome> {  // exported only so tests can drive each failure
+  const given = proof.trim();
+  let reason: "missing" | "conflict" | "failed" = "conflict";
+  try {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const factors = await readFactors("home");
+      const factor = factors.owner;
+      const index = factor ? factor.backup.findIndex((hash) => codeMatches(hash, given)) : -1;
+      if (!factor || index < 0) {
+        reason = "missing";
+        break;
+      }
+      factor.backup.splice(index, 1);
+      factors.owner = factor;
+      try {
+        await writeFactors(factors, "home");
+        return { confirmed: true };
+      } catch (error) {
+        if (!(error instanceof ConflictError)) {
+          reason = "failed";
+          break;
+        }
+      }
+    }
+  } catch {
+    reason = "failed";
+  }
+  console.warn(JSON.stringify({ event: "enrolment_spare_code_not_confirmed", reason }));
+  await recordInAudit(
+    "The owner's first device was registered, but the spare code used as proof could not be confirmed as used up. Treat that spare code as used and replace the spare codes.",
+    "home",
+    "alert",
+  ).catch(() => console.warn(JSON.stringify({ event: "enrolment_spare_code_audit_failed" })));
+  return { confirmed: false, reason };
 }
 
 export async function faceCheck(
@@ -1609,40 +1677,87 @@ export async function faceCheck(
   response: RegistrationResponseJSON | AuthenticationResponseJSON,
   home: boolean,
   skip = false,
-): Promise<{ error: string } | { person: { id: string; name: string; role: Role }; cookies: string[] }> {
+  proof = "",
+): Promise<{ error: string; locked?: boolean } | { person: { id: string; name: string; role: Role }; cookies: string[]; notice?: string }> {
   const wait = openBody<Wait>("wait", readWait(request));
   // The pass from the six numbers carries no face challenge yet. Only a real face check needs one, so skip must not.
   if (!wait || (wait.kind !== "face" && wait.kind !== "face-setup") || (!skip && !wait.challenge)) return { error: "Start the face check again." };
-  // The README promises three things for the owner's seat. Skipping the face is refused unless the installer allowed older phones.
-  if (skip && strictDevice()) return { error: "This door needs the owner's face or fingerprint. Use the registered device, or ask the installer to allow older phones." };
+  // There is no way past the device any more, in any mode. The owner code and six numbers open the door to this step, not through it.
+  // Older phones that cannot check a face or fingerprint (MAVREN_DEVICE_CHECK=relaxed) must still answer with the passkey registered for the owner;
+  // relaxed only stops the server from insisting that the passkey also checked the person.
+  if (skip) return { error: "This door needs the owner's registered device. Skipping is not possible. Use the registered device, or the recovery route." };
   const person = personFrom("owner");
   if (!person) return { error: "The owner is not on the door." };
   const { origin, rpID } = relyingParty(request);
-  // Older phones that cannot check a face or fingerprint: only when the installer set MAVREN_DEVICE_CHECK=relaxed.
-  if (skip && (wait.kind === "face" || wait.kind === "face-setup")) return { person, cookies: [setCookie(await issueSeat(person.id)), clearWait()] };
   const challenge = wait.challenge;
   if (!challenge || wait.id !== "owner") return { error: "Start the face check again." };
   // One answer per challenge. A replayed cookie and answer, or two sent at once, find it already used.
+  if (wait.kind === "face-setup") {
+    // The first passkey decides who the owner is from then on. The owner code and the six numbers are not enough to register it: someone who
+    // stole both would otherwise register their own device and take the seat. An independent proof is needed as well (see enrolmentProof).
+    if ((await readKeys()).some((key) => key.person === "owner")) {
+      return { error: ALREADY_REGISTERED };
+    }
+    const left = await lockedFor("enrol", "owner");
+    if (left > 0) return { error: tooMany(left), locked: true };
+    if (!(await enrolmentProofKind(proof))) {
+      await missed("enrol", "owner");
+      await recordInAudit("A first-device registration for the owner was refused: the paper spare code or setup key was missing or wrong.");
+      return { error: ENROL_PROOF_NEEDED };
+    }
+  }
   if (!(await consumeChallenge(challenge))) return { error: "Start the face check again." };
+  let noticeAfterRegistration: string | undefined;
   if (wait.kind === "face-setup") {
     const verified = await verifyRegistrationResponse({
       response: response as RegistrationResponseJSON,
       expectedChallenge: challenge,
       expectedOrigin: origin,
       expectedRPID: rpID,
-      requireUserVerification: false,
+      requireUserVerification: strictDevice(),
     }).catch(() => null);
-    if (!verified?.verified) return { error: "This device did not check your face or fingerprint." };
+    if (!verified?.verified || (strictDevice() && !verified.registrationInfo.userVerified)) return { error: "This device did not check your face or fingerprint." };
+    if (!verified.registrationInfo.userVerified) console.warn(JSON.stringify({ event: "passkey_registered_without_user_verification", purpose: "face-setup" }));
     const credential = verified.registrationInfo.credential;
-    const keys = await readKeys();
-    keys.push({
-      person: "owner",
-      id: credential.id,
-      publicKey: Buffer.from(credential.publicKey).toString("base64url"),
-      counter: credential.counter,
-      home,
+    // The key is written FIRST, and the write is a compare-and-set in the shared database: it names the version of the keys record that was read
+    // (or "no record yet") and the database refuses it if any other server has written that record since. So of any number of servers, in any
+    // number of processes, registering at once, the database lets exactly one write through. exclusive() only orders requests inside this one
+    // process; it is not what makes this safe. The spare code is used up AFTER the key is stored, so a request that loses the race, fails the
+    // face check, or hits any error before this point has not used one up.
+    let spareNotice: string | undefined;
+    const refused = await exclusive("factors:home", async (): Promise<{ error: string } | null> => {
+      const keys = await readKeys();
+      if (keys.some((key) => key.person === "owner")) return { error: ALREADY_REGISTERED };
+      const kind = await enrolmentProofKind(proof);
+      if (!kind) return { error: ENROL_PROOF_NEEDED };
+      keys.push({
+        person: "owner",
+        id: credential.id,
+        publicKey: Buffer.from(credential.publicKey).toString("base64url"),
+        counter: credential.counter,
+        home,
+      });
+      try {
+        await writeKeys(keys);
+      } catch (error) {
+        if (error instanceof ConflictError) return { error: ALREADY_REGISTERED };
+        throw error;
+      }
+      // From here the device IS registered. Nothing below may turn that into a failure or take the device back.
+      if (kind === "spare-code") {
+        const outcome = await useUpSpareCode(proof);
+        if (!outcome.confirmed) spareNotice = SPARE_NOT_CONFIRMED;
+      }
+      return null;
     });
-    await writeKeys(keys);
+    if (refused) return refused;
+    noticeAfterRegistration = spareNotice;
+    try {
+      await forgiven("enrol", "owner");
+      await recordInAudit("The owner's first device was registered, with a spare code or the setup key as the second proof.");
+    } catch {
+      console.warn(JSON.stringify({ event: "enrolment_followup_failed" }));
+    }
   } else {
     const keys = await readKeys();
     const key = keys.find((item) => item.person === "owner" && item.id === (response as AuthenticationResponseJSON).id);
@@ -1652,10 +1767,11 @@ export async function faceCheck(
       expectedChallenge: challenge,
       expectedOrigin: origin,
       expectedRPID: rpID,
-      requireUserVerification: false,
+      requireUserVerification: strictDevice(),
       credential: { id: key.id, publicKey: toBytes(key.publicKey), counter: key.counter },
     }).catch(() => null);
-    if (!verified?.verified) return { error: "This device did not check your face or fingerprint." };
+    if (!verified?.verified || (strictDevice() && !verified.authenticationInfo.userVerified)) return { error: "This device did not check your face or fingerprint." };
+    if (!verified.authenticationInfo.userVerified) console.warn(JSON.stringify({ event: "passkey_used_without_user_verification", purpose: "face" }));
     if (!counterMoved(key.counter, verified.authenticationInfo.newCounter)) {
       console.warn(JSON.stringify({ event: "passkey_counter_rollback", purpose: "face" }));
       return { error: "This device did not check your face or fingerprint." };
@@ -1663,7 +1779,7 @@ export async function faceCheck(
     key.counter = verified.authenticationInfo.newCounter;
     await writeKeys(keys);
   }
-  return { person, cookies: [setCookie(await issueSeat(person.id)), clearWait()] };
+  return { person, cookies: [setCookie(await issueSeat(person.id)), clearWait()], ...(noticeAfterRegistration ? { notice: noticeAfterRegistration } : {}) };
 }
 
 export async function recoverOptions(request: Request): Promise<{ error: string } | { options: unknown; cookie: string }> {
@@ -1726,7 +1842,9 @@ export async function recoverSeat(
     key.counter = verified.authenticationInfo.newCounter;
     await writeKeys(keys.filter((item) => item.person !== "owner" || item.id === key.id));
     await saveCode("owner", code);
-    await recordInAudit("The owner reset his code from a device he holds, with a spare code.");
+    // Every sign-in made before this reset ends now. The person who reset it signs in again with the new code.
+    await bumpGen("owner");
+    await recordInAudit("The owner reset his code from a device he holds, with a spare code. Every earlier sign-in was ended.");
     const secret = randomSecret();
     const backups = Array.from({ length: 8 }, () => strongSpareCode());
     delete fresh.owner;
@@ -1755,7 +1873,7 @@ export async function awayOptions(request: Request): Promise<{ error: string } |
   return { options, cookie: `${AWAY}=${encodeURIComponent(token)}; ${cookieTail()}; Max-Age=600` };
 }
 
-export async function awaySave(request: Request, response: RegistrationResponseJSON): Promise<{ error: string } | { ok: true; cookie: string }> {
+export async function awaySave(request: Request, response: RegistrationResponseJSON): Promise<{ error: string } | { ok: true; cookie: string; seat?: string }> {
   const person = await liveSeat(readCookie(request));
   if (!isOwner(person)) return { error: "Only the owner can add the device kept away from the house." };
   const held = openBody<{ id: string; challenge?: string }>("away", readCookie(request, AWAY));
@@ -1771,7 +1889,9 @@ export async function awaySave(request: Request, response: RegistrationResponseJ
   }).catch(() => null);
   if (!verified?.verified || (strictDevice() && !verified.registrationInfo.userVerified)) return { error: "This device did not check your face or fingerprint." };
   const credential = verified.registrationInfo.credential;
-  const keys = (await readKeys()).filter((key) => !(key.person === "owner" && key.away));
+  const before = await readKeys();
+  const replaced = before.some((key) => key.person === "owner" && key.away);
+  const keys = before.filter((key) => !(key.person === "owner" && key.away));
   keys.push({
     person: "owner",
     id: credential.id,
@@ -1781,7 +1901,12 @@ export async function awaySave(request: Request, response: RegistrationResponseJ
     away: true,
   });
   await writeKeys(keys);
-  return { ok: true, cookie: `${AWAY}=; ${cookieTail()}; Max-Age=0` };
+  const clear = `${AWAY}=; ${cookieTail()}; Max-Age=0`;
+  if (!replaced) return { ok: true, cookie: clear };
+  // A device was replaced. Every other sign-in ends, including one made from the old device. This sign-in continues on a fresh seat.
+  await bumpGen("owner");
+  await recordInAudit("The device kept away from the house was replaced. Every other sign-in was ended.");
+  return { ok: true, cookie: clear, seat: setCookie(await issueSeat("owner")) };
 }
 
 export async function readLedger(forced?: string): Promise<Ledger> {

@@ -17,6 +17,7 @@ export const POST = serial(async (request: Request) => {
     response?: RegistrationResponseJSON | AuthenticationResponseJSON;
     home?: boolean;
     skip?: boolean;
+    proof?: string;
   } | null;
   if (body?.skip) {
     const skipped = await faceCheck(request, {} as RegistrationResponseJSON, false, true);
@@ -26,9 +27,9 @@ export const POST = serial(async (request: Request) => {
     return Response.json({ person: skipped.person }, { headers: h });
   }
   if (!body?.response) return Response.json({ error: "The device did not answer." }, { status: 400 });
-  const result = await faceCheck(request, body.response, Boolean(body.home));
-  if ("error" in result) return Response.json({ error: result.error }, { status: 401 });
+  const result = await faceCheck(request, body.response, Boolean(body.home), false, typeof body.proof === "string" ? body.proof : "");
+  if ("error" in result) return Response.json({ error: result.error, locked: "locked" in result ? result.locked : undefined }, { status: 401 });
   const headers = new Headers();
   for (const cookie of result.cookies) headers.append("set-cookie", cookie);
-  return Response.json({ person: result.person }, { headers });
+  return Response.json({ person: result.person, notice: "notice" in result ? result.notice : undefined }, { headers });
 });

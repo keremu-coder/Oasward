@@ -11,6 +11,9 @@ export type CoreView =
   | { state: "not_configured" }         // this company has no records view (or this seat may not see it)
   | { state: "ok"; morning: Morning };
 
+/** What the server says about the payment freeze (GET /api/freeze). null: not asked yet or the answer did not arrive. */
+export type FreezeView = { status: "on" | "off" | "mismatch" | "unknown"; coverage: "database" | "bill_book_only" | "unknown" } | null;
+
 export type Tone = "critical" | "review" | "ok" | "info" | "neutral";
 export type TileState = "value" | "zero" | "loading" | "unavailable" | "not_configured";
 export type Tile = { id: string; label: string; value: string; state: TileState; tone: Tone; word: string; note: string };
@@ -73,7 +76,7 @@ export function billDecision(p: Payment, ledger: Ledger, now: number): Decision 
 
 const RANK = { critical: 0, review: 1, routine: 2 } as const;
 
-export function buildOwnerHome(ledger: Ledger, core: CoreView, now: number): OwnerHome {
+export function buildOwnerHome(ledger: Ledger, core: CoreView, now: number, freeze: FreezeView = null): OwnerHome {
   const board = moneyBoard(ledger);
   const level = threatLevel(ledger);
   const open = listedPayments().filter((p) => !ledger.released[p.id] && !ledger.rejected[p.id]);
@@ -155,15 +158,30 @@ export function buildOwnerHome(ledger: Ledger, core: CoreView, now: number): Own
     checks.push({ id: "records", label: "Checks on company records", state: "not_run", text: core.state === "loading" ? "Still loading" : "Could not be completed" });
   }
 
+  let protection: Protection;
+  const frozenWords = freezeWords(Boolean(ledger.frozen), freeze);
+  if (freeze?.status === "unknown") checks.push({ id: "freeze", label: "Payment freeze", state: "not_run", text: "Could not be checked" });
   const attention = checks.filter((c) => c.state === "attention").length;
   const notRun = checks.some((c) => c.state === "not_run");
-  let protection: Protection;
-  if (ledger.frozen) protection = { state: "frozen", headline: "Payments are frozen", sentence: "Oasward will not release a payment until you lift the freeze. Payments made outside Oasward are not affected.", checks };
+  if (frozenWords) protection = { state: "frozen", headline: frozenWords.headline, sentence: frozenWords.sentence, checks };
   else if (attention > 0) protection = { state: "attention", headline: `${attention} ${attention === 1 ? "area needs" : "areas need"} your attention`, sentence: "These are questions for a person to check, not conclusions.", checks };
   else if (notRun) protection = { state: core.state === "loading" ? "checking" : "incomplete", headline: core.state === "loading" ? "Checking" : "Some checks have not completed", sentence: core.state === "loading" ? "The records are still loading." : "Not everything could be checked. Nothing found so far is not the same as safe.", checks };
   else protection = { state: "clear", headline: "All clear", sentence: "Every check shown here has run and found nothing open. Oasward only sees payments that go through it.", checks };
 
   return { frozen: Boolean(ledger.frozen), level: level.level, levelTitle: level.title, tiles, protection, decisions, findings, asOf: m?.asOf ?? null };
+}
+
+/**
+ * What Home may say when payments are frozen. "Oasward will not release a payment" is claimed only when the database freeze confirms it.
+ * The bill-book flag alone stops bills in the bill book and nothing else; Home says exactly that. Returns null when nothing is frozen anywhere.
+ */
+export function freezeWords(billBookFrozen: boolean, freeze: FreezeView): { headline: string; sentence: string } | null {
+  const outside = "Payments made outside Oasward are not affected.";
+  if (freeze?.status === "mismatch") return { headline: "The payment freeze does not match", sentence: `It is set in one place and not the other, so releases are blocked. Use the freeze control to freeze or lift everywhere. ${outside}` };
+  if (freeze?.status === "on" && freeze.coverage === "database") return { headline: "Payments are frozen", sentence: `Oasward will not release a payment, in the bill book or in the company records, until you lift the freeze. ${outside}` };
+  if (!billBookFrozen) return null;
+  if (freeze?.coverage === "bill_book_only") return { headline: "Payments are frozen in the bill book only", sentence: `Bills in the bill book will not be released. Payments in the company records are NOT stopped, because the company-records freeze is not installed here. ${outside}` };
+  return { headline: "Payments are frozen in the bill book", sentence: `Bills in the bill book will not be released. Whether payments in the company records are also stopped could not be confirmed. ${outside}` };
 }
 
 /** Said once under the figures: where they come from, what period, and what they are not. */

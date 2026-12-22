@@ -31,3 +31,7 @@ Screenshots: `before-recording.jpg` (frames from the iPhone recording), `after-3
 - Screenshots come from a local harness that renders the real `Home`, `Decide`, `BillsSummary`, `MoreView` and `Dock` with the practice ledger. The signed-in desk needs a database and an owner sign-in that aren't available here. The harness isn't committed.
 - Scroll memory is covered by unit tests and the wiring, not by a recorded tab-switch on a device.
 - Home's content and order are unchanged apart from the title style. A full Home rework to match the preview (status card, three tiles, a "needs your attention" list) wasn't started.
+
+## Responsive pass (iPad and desktop, Home)
+
+See `RESPONSIVE.md` and `screens/`. Home now opens with a greeting title (company name in the line under it); More is a card grid on iPad and desktop; the side rail count no longer sits on its label; Decide keeps a readable width; Bills shows its sources and status list side by side on wide screens; Home fills the same column as the header; practice notice is one compact row. Not tested on a real device.

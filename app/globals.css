@@ -1383,3 +1383,71 @@ body { min-height: 100vh; min-height: 100svh; }
 .decide .page-head, .decide.clear .page-head { text-align: left; justify-items: start; }
 .bill-sources .bill-summary li.critical, .bill-sources .bill-summary li.review, .bill-sources .bill-summary li.ok { border-color: var(--line); }
 .chips button { min-height: 44px; }
+
+/* ===== Responsive pass: phone, tablet, desktop each get their own arrangement (docs/mobile/RESPONSIVE.md) ===== */
+/* The practice notice is a block of its own: it no longer touches the page title under it */
+.shell > .notice { margin: 0 0 16px; }
+.shell > .notice button { min-height: 44px; }
+
+/* Touch: every control reaches 44px, legal links included */
+@media (pointer: coarse) {
+  .backbar a, .shell button, .shell select { min-height: 44px; }
+  .legal a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 6px; }
+}
+
+/* Home: a greeting title; the protection card and tiles are tighter on a phone */
+.oh-context .oh-co { font-size: 26px; }
+@media (max-width: 699px) {
+  .oh-protect { padding: 14px; gap: 10px; }
+  .oh-protect-head { font-size: 17px; }
+  .oh-checks { gap: 8px; }
+  .oh-checks li { align-items: flex-start; font-size: 13.5px; line-height: 1.35; }
+  .oh-tile { padding: 12px; gap: 3px; }
+  .oh-tile .oh-note { font-size: 12.5px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+}
+
+/* Side rail (iPad landscape and desktop): the count sits at the end of the row, not on the label */
+@media (min-width: 1000px) {
+  .dock-icon { position: static; }
+  .dock button { position: relative; }
+  .dock .badge { top: 50%; left: auto; right: 12px; margin: 0; transform: translateY(-50%); }
+  /* the page is centred in the room beside the rail instead of hugging it */
+  .shell.has-dock { margin-left: max(var(--rail-width), calc((100vw - 1500px) / 2)); }
+}
+
+/* Decide: a decision is read in a column; it keeps a readable width on wide screens */
+@media (min-width: 768px) {
+  .decide { max-width: 880px; margin-inline: 0; }
+  .decide-actions, .decide-ask { max-width: 880px; }
+}
+
+/* Bills: the sources and the status list sit side by side where there is room */
+@media (min-width: 1000px) {
+  .bill-sources { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+}
+
+/* More: tablets and desktops get cards in a grid of their own, grouped, instead of one long stretched list */
+@media (min-width: 768px) {
+  .more.more-v2 ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; border: 0; background: transparent; border-radius: 0; overflow: visible; }
+  .more.more-v2 li + li { border-top: 0; }
+  .more.more-v2 li > button, .more.more-v2 li > .more-link { border: 1px solid var(--line); border-radius: 14px; background: var(--card); min-height: 72px; padding: 14px 16px; }
+  .more.more-v2 .more-group { margin: 26px 2px 10px; }
+  .more.more-v2 li small { white-space: normal; }
+}
+@media (min-width: 1000px) {
+  .more.more-v2 ul { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+/* The practice notice is one compact row: the sentence and its button together */
+.shell > .notice { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 14px; }
+.shell > .notice button { margin-left: auto; }
+/* Controls keep a 44px target with a mouse too, so the same layout works for a trackpad and a thumb */
+.top button, .backbar button, .legal a, .bills-list button, .line-row button { min-height: 44px; }
+.legal a { display: inline-flex; align-items: center; padding: 0 6px; }
+.seat button { min-height: 44px; }
+.shell .row button, .shell .actions button { min-height: 44px; }
+/* Home fills the same column as the header and the notice above it (it was narrower and centred on wide screens) */
+@media (min-width: 768px) { .oh { max-width: none; margin: 0; } }
+/* iPad portrait: the four bar items stay together in the middle instead of spreading edge to edge */
+@media (min-width: 768px) and (max-width: 999px) {
+  .dock { padding-inline: max(8px, calc((100% - 640px) / 2)); }
+}

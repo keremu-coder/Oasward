@@ -77,6 +77,12 @@ export function Dock({ view, ledger, onGo }: { view: string; ledger: Ledger; onG
   );
 }
 
+/** A greeting from the device's own clock. Home only renders after the book has loaded in the browser, so there is nothing to mismatch. */
+export function greeting(at: number): string {
+  const hour = new Date(at).getHours();
+  return hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+}
+
 const TONE_MARK: Record<string, string> = { critical: "▲", review: "●", ok: "✓", info: "i", neutral: "–" };
 const TONE_WORD: Record<string, string> = { critical: "Critical", review: "Review", routine: "Routine" };
 
@@ -106,8 +112,8 @@ export function Home({
     <section className="oh" aria-label="Home">
       <header className="oh-context">
         <div>
-          <p className="oh-co">{company || "Your company"}</p>
-          <p className="oh-meta">Owner view · whole company{home.asOf ? ` · records as of ${new Date(home.asOf).toLocaleTimeString("en-NG", { hour: "2-digit", minute: "2-digit" })}` : ""}</p>
+          <h2 className="oh-co">{greeting(now)}</h2>
+          <p className="oh-meta">{company || "Your company"} · Owner view{home.asOf ? ` · records as of ${new Date(home.asOf).toLocaleTimeString("en-NG", { hour: "2-digit", minute: "2-digit" })}` : ""}</p>
         </div>
         <span className={`oh-level ${home.level}`}>{home.levelTitle}</span>
       </header>

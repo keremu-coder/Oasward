@@ -383,3 +383,21 @@ test("the owner's home, dock and one-bill flow render for a practice book, an em
   assert.match(none, /No bills are waiting for your answer/);
   assert.match(none, /does not mean the company has no risks/);
 });
+
+test("Home greets by the device's hour: morning, afternoon, evening", () => {
+  const at = (hour: number) => new Date(2026, 11, 22, hour, 30).getTime();
+  assert.equal(ui.greeting(at(6)), "Good morning");
+  assert.equal(ui.greeting(at(11)), "Good morning");
+  assert.equal(ui.greeting(at(12)), "Good afternoon");
+  assert.equal(ui.greeting(at(16)), "Good afternoon");
+  assert.equal(ui.greeting(at(17)), "Good evening");
+  assert.equal(ui.greeting(at(23)), "Good evening");
+});
+
+test("the Home page title is the greeting and the company name stays visible on the page", () => {
+  const book = { ...practice(), role: "chairman" };
+  const noop = () => undefined;
+  const home = paint(React.createElement(ui.Home, { ledger: book, company: "Harbour Test", onDecide: noop, onFreeze: noop }), "home title");
+  assert.match(home, /Good (morning|afternoon|evening)/);
+  assert.match(home, /Harbour Test/);
+});

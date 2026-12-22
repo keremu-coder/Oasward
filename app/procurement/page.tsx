@@ -1,4 +1,6 @@
 // The way in to the buying screens, in the order a purchase moves. Each screen shows only what the signed-in seat may do.
+import Go from "../go";
+
 export const dynamic = "force-dynamic";
 
 const steps = [
@@ -34,10 +36,10 @@ export default function Procurement() {
       <h1 style={{ fontSize: 22 }}>Buying and paying</h1>
       <p>A purchase moves through these screens in order. Every step is done by a different person. Oasward records and checks each step; the bank moves the money.</p>
       {steps.map(([href, title, about]) => (
-        <a key={href} href={href} style={{ display: "block", border: "1px solid currentColor", borderRadius: 8, padding: 14, margin: "12px 0", color: "inherit", textDecoration: "none" }}>
+        <Go key={href} href={href} style={{ display: "block", border: "1px solid currentColor", borderRadius: 8, padding: 14, margin: "12px 0", color: "inherit", textDecoration: "none" }}>
           <b>{title}</b>
           <div>{about}</div>
-        </a>
+        </Go>
       ))}
     </main>
   );

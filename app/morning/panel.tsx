@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
+import Go from "../go";
 
 type Waiting = { kind: string; label: string; href: string; count: number; oldestDays: number };
 type Project = { code: string; name: string; budgetMinor: number; spentMinor: number; heldBackMinor: number; usedPct: number };
@@ -46,12 +47,12 @@ export default function Panel() {
           <>
             {redAtRisk > 0 ? <div style={{ marginBottom: 8 }}>{naira(redAtRisk)} at risk across the list below.</div> : null}
             {data.red.map((r, i) => (
-              <a key={`${r.domain}-${r.at}-${i}`} href={r.href} style={link}>
+              <Go key={`${r.domain}-${r.at}-${i}`} href={r.href} style={link}>
                 <b>{r.domain === "payment" ? "Payment" : r.domain === "invoice" ? "Invoice" : r.domain === "stock" ? "Stock" : r.domain === "diesel" ? "Diesel" : r.domain}</b>
                 {r.amountMinor > 0 ? <> · {naira(r.amountMinor)}</> : null}
                 <div>{r.detail}</div>
                 <div style={{ fontSize: 13 }}>{r.who ? `${r.who}. ` : ""}{r.at ? new Date(r.at).toLocaleString("en-NG", { timeZone: "Africa/Lagos" }) : ""}</div>
-              </a>
+              </Go>
             ))}
           </>
         )}
@@ -60,17 +61,17 @@ export default function Panel() {
       <div style={card}>
         <b>Waiting for a decision</b>
         {total === 0 ? <div>Nothing is waiting on anyone.</div> : data.waiting.map((w) => (
-          <a key={w.kind} href={w.href} style={link}>
+          <Go key={w.kind} href={w.href} style={link}>
             {w.label}: <b>{w.count}</b>{w.oldestDays >= 2 ? `, the oldest ${w.oldestDays} days` : ""}
-          </a>
+          </Go>
         ))}
       </div>
 
       {data.findings ? (
-        <a href="/investigations" style={{ ...card, display: "block", color: "inherit", textDecoration: "none" }}>
+        <Go href="/investigations" style={{ ...card, display: "block", color: "inherit", textDecoration: "none" }}>
           <b>What deserves a second look</b>
           <div>{data.findings.high} serious, {data.findings.medium} to check{data.findings.low > 0 ? `, ${data.findings.low} minor` : ""}.</div>
-        </a>
+        </Go>
       ) : null}
 
       <div style={card}>
@@ -83,7 +84,7 @@ export default function Panel() {
         ))}
       </div>
       <p style={{ fontSize: 13 }}>As of {new Date(data.asOf).toLocaleString("en-NG", { timeZone: "Africa/Lagos" })}. Read only: nothing here moves money.</p>
-      <p><a href="/procurement">All screens</a></p>
+      <p><Go href="/procurement">All screens</Go></p>
     </div>
   );
 }

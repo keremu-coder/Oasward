@@ -16,6 +16,7 @@ import {
 } from "@/lib/ledger";
 import { billDecision } from "@/lib/ownerhome";
 import { useCoreView } from "./coreview";
+import Go from "./go";
 
 /** Decide holds bills from the bill book. Payments and other decisions in the company records are a different list.
  *  This line says so, with the live count, so the owner is never told "nothing is waiting" while records hold something. */
@@ -32,7 +33,7 @@ function RecordsNote({ company }: { company: string }) {
     <p className="oh-note decide-records" role="status">
       <strong>{total} {total === 1 ? "item is" : "items are"} waiting in the company records</strong>
       {held ? `, including ${held.count} held ${held.count === 1 ? "payment" : "payments"}` : ""}. They are not in this list.{" "}
-      <a href={held ? held.href : waiting[0].href}>{held ? "Open Payments held for you" : "Open the first one"}</a>
+      <Go href={held ? held.href : waiting[0].href}>{held ? "Open Payments held for you" : "Open the first one"}</Go>
     </p>
   );
 }
@@ -75,6 +76,10 @@ export function Decide({
   if (!bill) {
     return (
       <section className="decide clear">
+        <header className="page-head">
+          <h2>Decide</h2>
+          <p>Nothing is waiting for your answer.</p>
+        </header>
         <div className="decide-done">
           <span aria-hidden="true">✓</span>
           <h2>No bills are waiting for your answer</h2>
@@ -108,13 +113,11 @@ export function Decide({
 
   return (
     <section className="decide">
-      <div className="decide-top">
-        <button type="button" className="decide-back" onClick={onDone}>‹ Home</button>
-      </div>
+      <header className="page-head">
+        <h2>Decide</h2>
+        <p>{total === 1 ? "Last bill waiting for your answer." : `${total} bills waiting for your answer.`}</p>
+      </header>
       {message ? <p className="decide-msg" role="status">{message}</p> : null}
-      <div className="decide-count">
-        <span>{total === 1 ? "Last bill" : `${total} bills waiting`}</span>
-      </div>
       <RecordsNote company={company} />
 
       <div className={`decide-card ${hard ? "hard" : block ? "hold" : "ok"}`}>

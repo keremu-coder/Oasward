@@ -1,0 +1,23 @@
+# Local malware-scanning test rig. Costs nothing: it runs on your own computer, nothing is deployed, nothing is exposed to the internet.
+# Port 3310 is bound to 127.0.0.1 only. Needs Docker Desktop (free for personal use) or Docker Engine. First start downloads ~300 MB of signatures.
+#   docker compose -f ops/clamav/docker-compose.yml up -d
+#   (wait until the container is healthy: signatures take a few minutes the first time)
+#   bash ops/clamav/eicar-test.sh
+services:
+  clamd:
+    image: clamav/clamav:stable
+    ports:
+      - "127.0.0.1:3310:3310"
+    environment:
+      CLAMD_CONF_MaxFileSize: 5M
+      CLAMD_CONF_StreamMaxLength: 5M
+    volumes:
+      - clamav-db:/var/lib/clamav
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/clamdcheck.sh"]
+      interval: 30s
+      timeout: 10s
+      retries: 20
+      start_period: 120s
+volumes:
+  clamav-db:

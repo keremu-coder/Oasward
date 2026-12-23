@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Per-run scratch directory, so two suites running at once on one machine cannot overwrite each other's files.
+TESTTMP="${TESTTMP:-$(mktemp -d)}"
 # Item: a freeze notification must never be silently dropped after the freeze (071) is reversed and applied again.
 # Method, on two throwaway databases that go through the SAME history: 071 applied, two freeze changes, 071 reversed, 071 and 073 applied again, one more freeze change.
 #   A (control, no 076):   the first change of the new life repeats an old notification key and the queue drops it.   -> proves the hazard is real
@@ -28,7 +30,7 @@ cycle() {  # $1 = database, $2 = "with076" | "without076"
   psql -d "$d" -At -q -v ON_ERROR_STOP=1 -c "select t.freeze('$T','$OWN',true,'new1')" >/dev/null || fail "freeze in the new life"
   psql -d "$d" -At -q -v ON_ERROR_STOP=1 -c "select t.freeze('$T','$OWN',false,'new1')" >/dev/null || fail "lift in the new life"
   psql -d "$d" -At -c "select count(*) from core.outbox_events where tenant_id='$T' and event_type='payment.freeze_changed'" | tr -d ' '
-  echo "$T" > "/tmp/tenant_$d"
+  echo "$T" > "${TESTTMP}/tenant_$d"
 }
 
 a="oasward_n91a_$$"; outA=$(cycle "$a" without076); b="oasward_n91b_$$"; outB=$(cycle "$b" with076)
@@ -36,7 +38,7 @@ countA=$(echo "$outA" | head -1); countB=$(echo "$outB" | head -1)
 echo "control (no 076): $countA notifications for 4 changes; with 076: $countB for 4 changes"
 [ "$countA" -lt 4 ] || fail "control: expected the old behaviour to drop a notification, but all $countA arrived (the hazard could not be shown)"
 [ "$countB" = "4" ] || fail "with 076 all 4 changes must be queued, got $countB"
-T=$(cat "/tmp/tenant_$b"); rm -f /tmp/tenant_oasward_n91*
+T=$(cat "${TESTTMP}/tenant_$b"); rm -f ${TESTTMP}/tenant_oasward_n91*
 dup=$(psql -d "$b" -At -c "select count(*) from (select dedupe_key from core.outbox_events where tenant_id='$T' and event_type='payment.freeze_changed' group by 1 having count(*) > 1) x")
 [ "$dup" = "0" ] || fail "duplicate keys"
 

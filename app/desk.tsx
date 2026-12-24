@@ -1,5 +1,6 @@
 "use client";
 
+import { KeptNotice } from "./kept-notice";
 import { FreezeControl } from "./freeze";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type InputHTMLAttributes } from "react";
 import Link from "next/link";
@@ -1822,14 +1823,7 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
       </nav>
       ) : null}
 
-      {keepNotice ? (
-        <p className="notice" role="alert">
-          <span>{keepNotice}</span>
-          <button type="button" onClick={() => setKeepNotice(null)}>
-            I have read this
-          </button>
-        </p>
-      ) : null}
+      <KeptNotice message={keepNotice} onDone={() => setKeepNotice(null)} />
       {notice && view !== "decide" ? <p className="notice">{notice}</p> : null}
 
       {view === "home" && ledger.role === "chairman" ? (

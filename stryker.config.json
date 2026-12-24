@@ -1,0 +1,13 @@
+{
+  "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
+  "_comment": "Mutation testing with the command runner (no extra test-runner plugin). Mutates the six-number check and the rate limiter; runs only the tests that cover them. Costs nothing. Run: npm run mutate",
+  "testRunner": "command",
+  "commandRunner": { "command": "npx tsx --test lib/totp.test.ts lib/totp.edges.test.ts lib/ratelimit.test.ts lib/ratelimit.edges.test.ts lib/spare.edges.test.ts" },
+  "mutate": ["lib/totp.ts", "lib/ratelimit.ts"],
+  "coverageAnalysis": "off",
+  "reporters": ["clear-text", "json"],
+  "jsonReporter": { "fileName": "reports/mutation/mutation.json" },
+  "timeoutMS": 30000,
+  "concurrency": 2,
+  "thresholds": { "high": 90, "low": 75, "break": 70 }
+}

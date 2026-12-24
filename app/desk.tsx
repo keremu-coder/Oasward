@@ -177,6 +177,8 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
   const [filter, setFilter] = useState<Filter>("open");
   const [openId, setOpenId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // A message that must survive the change of screen after sign-in (e.g. the device was registered but its spare code could not be confirmed as used up).
+  const [keepNotice, setKeepNotice] = useState<string | null>(null);
   const [reason, setReason] = useState("");
   const [counter, setCounter] = useState("");
   const [countQty, setCountQty] = useState("");
@@ -1016,7 +1018,7 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
       setNotice(null);
       setEnrol("");
       // The device is registered. If the spare code could not be confirmed as used up, say so where it cannot be missed.
-      if (typeof data.notice === "string") window.alert(data.notice);
+      if (typeof data.notice === "string") setKeepNotice(data.notice);
       setStep("code");
       setView(data.person.role === "chairman" ? "home" : "holds");
     } catch (caught) {
@@ -1820,6 +1822,14 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
       </nav>
       ) : null}
 
+      {keepNotice ? (
+        <p className="notice" role="alert">
+          <span>{keepNotice}</span>
+          <button type="button" onClick={() => setKeepNotice(null)}>
+            I have read this
+          </button>
+        </p>
+      ) : null}
       {notice && view !== "decide" ? <p className="notice">{notice}</p> : null}
 
       {view === "home" && ledger.role === "chairman" ? (

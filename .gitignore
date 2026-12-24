@@ -16,3 +16,7 @@ data/strikes.json
 data/company.json
 .mavren-key
 .mavren-session
+
+# mutation testing output
+reports/
+.stryker-tmp/

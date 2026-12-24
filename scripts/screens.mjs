@@ -2,7 +2,7 @@
 // A person on the site seat asks to buy something; the owner approves it by clicking. Then the main screens are opened as the owner and checked
 // for script errors and policy violations, and every page is scanned with axe for accessibility problems (reported, and serious or critical ones fail).
 import { readFileSync, writeFileSync } from "node:fs";
-import { chromium } from "playwright";
+import { launchBrowser } from "./browser.mjs";
 import AxeBuilder from "@axe-core/playwright";
 
 const base = process.env.SMOKE_URL ?? "https://localhost:3443";
@@ -10,7 +10,7 @@ const seeds = JSON.parse(readFileSync(process.env.SCREENS_SEED ?? "/tmp/screens-
 const problems = [];
 const a11y = [];
 const day = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
-const browser = await chromium.launch();
+const browser = await launchBrowser();
 
 async function seat(who) {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, ignoreHTTPSErrors: true });

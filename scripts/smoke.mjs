@@ -1,12 +1,12 @@
 // Browser smoke test: the built app, a real Chromium, the public pages. Run by CI after `npm run build` and `npm start`.
 // Fails on: a page that does not answer 200, a script error, a content-security-policy violation, a missing security header,
 // or an API route that answers success to a caller with no sign-in.
-import { chromium } from "playwright";
+import { launchBrowser } from "./browser.mjs";
 
 const base = process.env.SMOKE_URL ?? "http://localhost:3000";
 const pages = ["/", "/practice", "/register", "/privacy", "/terms"];
 const problems = [];
-const browser = await chromium.launch();
+const browser = await launchBrowser();
 const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
 
 for (const path of pages) {

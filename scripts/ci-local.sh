@@ -20,5 +20,11 @@ if [ "${DB:-0}" = 1 ]; then
     step "database suite on PostgreSQL $v" env PGHOST="${PGHOST:-/tmp}" PGPORT=$port PGUSER=postgres bash db/test.sh
   done
 fi
+if [ "${E2E:-0}" = 1 ]; then
+  # Browser smoke test on the production build, in the Chrome that is already installed (PW_CHROME), with no session secret from the environment but a test one for this run only.
+  export MAVREN_SESSION_SECRET="${MAVREN_SESSION_SECRET:-smoke-test-secret-smoke-test-secret-0123456789}" MAVREN_STORE=file PW_CHROME="${PW_CHROME:-/usr/bin/google-chrome}"
+  e2e_smoke() { (npm start >"$logs/server.log" 2>&1 & echo $! >"$logs/server.pid"); for i in $(seq 1 30); do curl -sf http://localhost:3000/privacy >/dev/null && break; sleep 2; done; node scripts/smoke.mjs; rc=$?; pkill -P "$(cat "$logs/server.pid")" 2>/dev/null; kill "$(cat "$logs/server.pid")" 2>/dev/null; pkill -f next-server 2>/dev/null; return $rc; }
+  step "browser smoke test (Chrome)" e2e_smoke
+fi
 [ $fail = 0 ] && echo "ALL STEPS PASSED" || echo "SOME STEPS FAILED"
 exit $fail

@@ -1,5 +1,5 @@
 -- Reversal of migration 077. NOT a migration: outside db/core/*.sql so the test runner never applies it. Run only by a person, as the migration owner
--- or a superuser, as one transaction. Gives PUBLIC execute on the seven functions again (the state before 077) and removes the explicit is_demo grant
+-- or a superuser, as one transaction. Gives PUBLIC execute on the seven functions again (an EQUIVALENT state to before 077: PUBLIC can execute; the stored ACL text is not byte-identical, because a default ACL that was NULL becomes explicit entries) and removes the explicit is_demo grant
 -- to oasward_core. oasward_app keeps its is_demo grant, as it had before 077. Safe to run twice.
 begin;
 set local lock_timeout = '5s';

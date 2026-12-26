@@ -1,0 +1,47 @@
+# Oasward remediation register (live)
+
+Last updated: 26 Dec 2026. Source revision for every statement below: GitHub `main` = `7c8bfb4f8bc58ef658cf4d5594001649899b8fae` unless a PR is named. Production app = Vercel deployment `dpl_8ageyNR4RY4xTGbnJz48P1pHuvJe` built from that same commit (verified 26 Dec). Production database migration history (read-only list, 26 Dec) = 73 entries ending `073_freeze_step_up`; **074 onward are NOT applied**. Vercel firewall (read-only): rule "Sign-in rate limit" on `/api/enter` (120 requests/minute/IP) active; managed rule groups are in **log** mode only.
+
+Status words: CONFIRMED, PARTIALLY CONFIRMED, FIXED LOCALLY, PR OPEN, MERGED, PRODUCTION VERIFIED, FALSE POSITIVE, OUTDATED, NOT REPRODUCED, NOT TESTED. "Independent review" is **none** for every row: only the author (an AI) and one AI sub-reviewer have looked; no human specialist has.
+
+## Reconciliation of source, deployment and database
+| ID | Fact | Status |
+|---|---|---|
+| S-1 | Git main = deployed app commit (7c8bfb4) | PRODUCTION VERIFIED (Vercel metadata) |
+| S-2 | Migrations 074, 075, 076 are merged in Git but not applied in production | PRODUCTION VERIFIED (migration list) — so hire-claim freeze gap (074), public freeze-lock formula (075) and notification fix (076) are live-exposed |
+| S-3 | An earlier note said "production stops at 063, no freeze tables" | OUTDATED: 071-073 are applied (list shows them) |
+| S-4 | Earlier claim "no firewall rule" | OUTDATED: a sign-in rate-limit rule exists. The in-memory per-instance limiter in the app still exists; managed rule groups only log |
+| S-5 | App at 7c8bfb4 may call database objects from 074-076 that production lacks | NOT TESTED (to do: grep call sites and exercise against a 073-level database) |
+
+## Findings
+| ID | Sev | Finding | Status | Repro | Root cause | Fix / test / PR | Remaining risk |
+|---|---|---|---|---|---|---|---|
+| R-01 | Critical | 4-person ghost-worker collusion and 10x raise raise 0 flags | CONFIRMED | PR #252 `06_payroll_projects.sql` + detection row | detection rules do not combine relationships, timing and missing independent work evidence | none yet | high |
+| R-02 | Critical | Administrator can edit confirmed hire days (app login cannot) | CONFIRMED | #252 `GAP:` row | no immutability trigger on `hire_logs` | none yet | high |
+| R-03 | Critical | Same file hash accepted for another subject | CONFIRMED | #252 | no per-tenant uniqueness/related-subject check | none yet | high |
+| R-04 | High | Future-dated evidence accepted | CONFIRMED | #252 | no upper bound on captured-at | none yet | medium |
+| R-05 | High | Evidence changed after acceptance | PARTIALLY CONFIRMED | #252: app role and superuser edits refused; administrator with guard disabled untested | trigger-only protection | none yet | medium |
+| R-06 | High | One reviewer advancing every evidence stage / submitter controlling verification | NOT REPRODUCED for single actor (refused in #252); same-person-via-two-roles NOT TESTED | #252 | n/a | none | unknown |
+| R-07 | Critical | Deleting the latest audit events is not detected | CONFIRMED | #252 `GAP:` | chain only checks internal consistency, no outside anchor | none yet (design needed) | high |
+| R-08 | High | verify_quantity accepts count above authorised | FIXED LOCALLY, PR OPEN | #252 | missing bound | #253 migration 079 + tests | not applied; no human review |
+| R-09 | Medium | Invoice number case variants; one document backs two invoices | FIXED LOCALLY, PR OPEN | #252 | missing checks | #253 | as above |
+| R-10 | Low | verified count 0 accepted | CONFIRMED | #252 `GAP:` | may be legitimate (empty truck) | decision needed | low |
+| R-11 | High | PO to a different supplier than quoted | NOT TESTED | needs second verified supplier | check exists in code (`quotation_mismatch`) | none | unknown |
+| R-12 | High | Fuel/stock detection raised 0 flags | NOT TESTED (single-event probe only; not proof) | #252 | no realistic scenario set yet | none | unknown |
+| R-13 | High | Requester who also holds the send right | NOT TESTED | needs a role combination fixture | - | none | unknown |
+| R-14 | High | Refusals recorded in a separate transaction | MERGED (#238) but NOT TESTED by me; migration 072 applied in production | - | - | - | PRODUCTION VERIFIED not claimed |
+| R-15 | High | Sign-in guessing scales with instances | PARTIALLY CONFIRMED: firewall rule exists; in-process limiter per instance remains | read-only config | - | none | medium |
+| R-16 | Medium | Managed firewall rule groups are log-only | CONFIRMED (read-only config) | - | configuration | none (needs owner decision) | medium |
+| R-17 | High | 7 security-definer functions executable by PUBLIC | CONFIRMED in production (read-only) | PR #245 | default privilege | #245 migration 077 | not applied |
+| R-18 | Medium | `step_up_spend_ctx` has no row-level security | CONFIRMED in production | #246 | omitted | #246 migration 078 | not applied |
+| R-19 | Medium | `/api/enter` disclosed seat counts before sign-in | PR OPEN | tests in #243 | - | #243 | not deployed |
+| R-20 | Low | Owner notice used a browser pop-up | PR OPEN | #244 | - | #244 (4 mutation-checked tests) | not deployed |
+| R-21 | Medium | PG16 test 80 case D failed once under heavy load | CONFIRMED once, NOT REPRODUCED since; cause unknown | one failing full run | unknown | #242 fixed an unrelated shared-path defect | open |
+| R-22 | Low | `owner.firstkey` race test hard-coded a spare code | FIXED LOCALLY, PR OPEN | cause proven (delay either device) | test assumption | #249 | AI review only |
+| R-23 | High | GitHub Actions cannot start (billing notice) | CONFIRMED, BLOCKED (owner to look at billing) | - | - | local runner `scripts/ci-local.sh` (#241) | no CI evidence exists |
+| R-24 | High | Backup restore never demonstrated | NOT TESTED: backup files not available here | - | - | - | high |
+| R-25 | High | Two books (bill book vs company records) can disagree; headline reads as company money | NOT TESTED (screen review pending) | - | design | - | high |
+| R-26 | High | Matched invoice reads as proof of delivery | NOT TESTED (wording review pending) | - | - | - | high |
+| R-27 | Medium | Fraud scores are not a catch rate; tuned on the sheet | CONFIRMED by documentation; no sealed evaluation set yet | - | - | evaluation framework pending | - |
+
+Review package, runbooks: #250 (077/078), #251 (074-076). Lock-contention measurements for 077/078 are in #250.

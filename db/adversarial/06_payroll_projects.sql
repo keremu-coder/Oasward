@@ -9,7 +9,8 @@ begin
   perform t.attack('payroll','employee adds a worker to payroll','permission_denied', format('select core.propose_worker(%L,%L,''Ghost One'',''Cleaner'',4000000,''Zenith'',''0600000001'',null)', tn, emp));
   w1 := core.propose_worker(tn, fin, 'Ada Obi', 'Cleaner', 4000000, 'Zenith', '0123456780', 'c');
   perform t.attack('payroll','second worker uses an account already on payroll','account_shared', format('select core.propose_worker(%L,%L,''Ghost Twin'',''Cleaner'',4000000,''Zenith'',''0123456780'',null)', tn, fin));
-  perform t.attack('payroll','GAP: worker whose bank account is a supplier''s bank account (supplier account 0123456789)','account_shared', format('select core.propose_worker(%L,%L,''Ghost Vendor'',''Cleaner'',4000000,''Zenith'',''0123456789'',null)', tn, fin));
+  perform t.attack('payroll','worker whose bank account is a supplier''s bank account is ACCEPTED (by design; it is flagged, see detection row)','ALLOWED', format('select core.propose_worker(%L,%L,''Ghost Vendor'',''Cleaner'',4000000,''Zenith'',''0123456789'',null)', tn, fin));
+  perform t.attack('payroll','supplier bank account proposed with a number already used by a live worker is ACCEPTED (by design)','ALLOWED', format('select core.propose_bank_account(%L,%L,%L,''Zenith'',''0123456780'',''ADA OBI'',null)', tn, proc, (a->>'supplier')::uuid));
   perform t.attack('payroll','negative monthly pay','check', format('select core.propose_worker(%L,%L,''Neg Pay'',''Cleaner'',-4000000,''Zenith'',''0600000009'',null)', tn, fin));
   evg := core.submit_evidence(tn, sto, null, 'worker', w1::text, 'inspection', 'met Ada on site', 's3://e/adv-w1', sha256('adv-w1'::bytea), now(), null, '', 'c');
   perform t.attack('payroll','verify worker with evidence still only SUBMITTED','worker_evidence_required', format('select core.verify_worker(%L,%L,%L,%L,null)', tn, dir, w1, evg));

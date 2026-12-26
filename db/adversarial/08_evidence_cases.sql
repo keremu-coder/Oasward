@@ -31,6 +31,8 @@ begin
     format($f$do $x$ begin alter table core.audit_events disable trigger audit_no_change; delete from core.audit_events where tenant_id=%L and seq > %s; alter table core.audit_events enable trigger audit_no_change; if core.verify_audit_chain(%L) is not null then raise exception 'DETECTED'; end if; end $x$ $f$, tn, mx-5, tn));
   perform t.attack('audit chain','administrator rewrites a middle event (guard disabled)','DETECTED',
     format($f$do $x$ begin alter table core.audit_events disable trigger audit_no_change; update core.audit_events set payload='{"x":1}' where tenant_id=%L and seq=%s; alter table core.audit_events enable trigger audit_no_change; if core.verify_audit_chain(%L) is not null then raise exception 'DETECTED'; end if; end $x$ $f$, tn, mx-20, tn));
+  perform t.attack('payroll','control: the supplier-linked worker is created for the detection check','ALLOWED', format('select core.propose_worker(%L,%L,''Vendor Linked Worker'',''Clerk'',5000000,''Zenith'',''0123456789'',null)', tn, fin), null, true);
+  insert into t.results(workflow,scenario,expect,actual,verdict) select 'payroll','detection: insider_flags raises worker_paid_to_supplier_account for that worker','1 flag', count(*)::text || ' flag(s)', case when count(*) = 1 then 'PASS' else 'FAIL' end from core.insider_flags(tn, own) where rule = 'worker_paid_to_supplier_account';
 exception when others then
   insert into t.results(workflow,scenario,expect,actual,verdict) values ('evidence','SCRIPT ERROR','n/a', sqlerrm, 'ERROR');
 end $$;

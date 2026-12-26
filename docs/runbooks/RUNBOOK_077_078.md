@@ -125,3 +125,22 @@ Not tested: real production traffic during the change; a human-operated Supabase
 **Review status:** the reviewer was Claude, the same system that wrote the migrations. An attempted second, independent review (a separate agent with no access to my conclusions) was cut off by a usage limit before producing findings. The checks above are therefore **not independent**. The owner may want a person with PostgreSQL experience to read the two short files (23 and 7 lines of SQL) before approving.
 
 Not covered by 077 (observation, not a finding against it): 14 invoker-rights trigger functions and 16 other functions in `core` remain PUBLIC-executable. They are not security-definer and cannot run with more rights than the caller.
+
+## 7. Lock contention while a freeze or a payment step is in flight (measured 26 Dec, PostgreSQL 17.11, disposable database at migration 073)
+
+Scripts and raw output: `docs/runbooks/evidence/lock_build.sh`, `lock_scenarios.sh`, `lock_contention_result_pg17.txt`. One run each, one machine, not repeated under load; the timings are indicative, not a guarantee. The scripts depend on branch paths on the author's machine and need editing to run elsewhere.
+
+| Scenario | Result |
+|---|---|
+| A payment freeze is being switched on (open transaction, 4 s); 078 starts 1 s later | 078 waited about 3 s until the freeze finished, then applied (RLS on) |
+| Same, freeze transaction open 9 s | 078 cancelled at 5.04 s ("canceling statement due to lock timeout"); RLS stayed off; nothing changed |
+| A payment approval transaction open 9 s; 078 starts 1 s later | 078 applied in 0.04 s (approval does not touch `step_up_spend_ctx`) |
+| Freeze in flight (4 s); 077 | 077 applied in 0.05 s, not blocked (PUBLIC-executable definer functions 7 -> 0) |
+| Approval in flight (4 s); 077 | 077 applied in 0.05 s |
+| Reverse: 078 transaction held open 4 s (a slow, careless run); owner switches the freeze on 1 s later | the freeze **waited about 3 s** then succeeded |
+| Reverse: same, owner approves a payment | not delayed (0.06 s) |
+| Reverse: 077 held open 4 s; owner freezes / approves | neither delayed (0.05-0.06 s) |
+
+Consequences for the run: do not paste anything else into the 078 transaction, and do not leave it open; the only measured harm of a slow 078 is a delay to the owner's freeze equal to how long the transaction stays open. 077 had no measured effect on in-flight work.
+
+Not measured: contention with the real application under load; behaviour on PostgreSQL 16 (suite tests pass there, lock timings were not repeated); a freeze started while 078 waits in the lock queue (a queued ACCESS EXCLUSIVE request can make later readers queue behind it for up to the 5 s timeout; not separately timed).

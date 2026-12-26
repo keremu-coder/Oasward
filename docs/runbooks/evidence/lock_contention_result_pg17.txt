@@ -1,0 +1,14 @@
+L1_freeze4s_then_078 | A  (rc=0) in 4.06s | B OK in 3.06s | 
+   after: rls=t public_exec_definer=7
+L2_freeze9s_then_078 | A  (rc=0) in 9.06s | B REFUSED: ERROR:  canceling statement due to lock timeout in 5.05s | 
+   after: rls=f public_exec_definer=7
+L3_approve9s_then_078 | A  (rc=0) in 9.07s | B OK in 0.05s | 
+   after: rls=t public_exec_definer=7
+L4_approve4s_then_077 | A  (rc=0) in 4.07s | B OK in 0.04s | 
+   after: rls=f public_exec_definer=0
+L5_freeze4s_then_077 | A  (rc=0) in 4.05s | B OK in 0.04s | 
+   after: rls=f public_exec_definer=0
+L6_078_open4s_owner_freeze | owner action SUCCEEDED after waiting 3.05s (migration txn held open 4s)
+L7_078_open4s_owner_approve | owner action SUCCEEDED after waiting 0.06s (migration txn held open 4s)
+L8_077_open4s_owner_freeze | owner action SUCCEEDED after waiting 0.04s (migration txn held open 4s)
+L9_077_open4s_owner_approve | owner action SUCCEEDED after waiting 0.05s (migration txn held open 4s)

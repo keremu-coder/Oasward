@@ -88,7 +88,7 @@ begin
   perform t.expect_error(format('select core.submit_invoice(%L,%L,%L,''INV-1'',10,580000000,''NGN'',''1012345678'',%L,null)', tn, proc, po, evi), 'separation_of_duties');
   perform t.expect_error(format('select core.submit_invoice(%L,%L,%L,''INV-1'',10,580000000,''NGN'',''1012345678'',%L,null)', tn, fin, po, ev), 'invoice_document_required');
   i1 := core.submit_invoice(tn, fin, po, 'INV-1', 10, 580000000, 'NGN', '1012345678', evi, 'c');
-  perform t.expect_error(format('select core.submit_invoice(%L,%L,%L,''INV-1'',10,580000000,''NGN'',''1012345678'',%L,null)', tn, fin, po, evi), 'invoices_tenant_id_supplier_id_invoice_no_key');
+  perform t.expect_error(format('select core.submit_invoice(%L,%L,%L,''INV-1'',10,580000000,''NGN'',''1012345678'',%L,null)', tn, fin, po, evi), 'duplicate_invoice');
 
   -- the match: not by the submitter; a clean invoice matches; a bad one is an exception with every reason
   perform t.expect_error(format('select core.match_invoice(%L,%L,%L,null)', tn, fin, i1), 'separation_of_duties');

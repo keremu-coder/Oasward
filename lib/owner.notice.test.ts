@@ -60,6 +60,9 @@ test("no message, nothing on the page; and the component never uses a pop-up", a
   const { container, unmount } = await mount(createElement(KeptNotice, { message: null, onDone: () => {} }));
   assert.equal(container.innerHTML, "");
   await unmount();
+  const empty = await mount(createElement(KeptNotice, { message: "", onDone: () => {} }));
+  assert.equal(empty.container.innerHTML, "", "an empty message must not leave an empty alert box with a button");
+  await empty.unmount();
   assert.equal(readFileSync(new URL("../app/kept-notice.tsx", import.meta.url), "utf8").includes("alert("), false);
 });
 

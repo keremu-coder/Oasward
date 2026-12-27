@@ -31,7 +31,7 @@ begin
   perform t.expect_error(format('select core.verify_asset(%L,%L,%L,''Depot'',%L,null)', tn, aud, ast, ev), 'asset_evidence_required');
   perform core.advance_evidence(tn, ev, sysid, 'VALIDATED', 'ok', null);
   perform core.advance_evidence(tn, ev, aud, 'INDEPENDENTLY_VERIFIED', 'seen', null);
-  perform core.advance_evidence(tn, ev, aud, 'ACCEPTED', null, null);
+  perform core.advance_evidence(tn, ev, own, 'ACCEPTED', null, null);
   perform t.expect_error(format('select core.verify_asset(%L,%L,%L,''Depot'',%L,null)', tn, fin, ast, ev), 'permission_denied');
   perform t.expect_error(format('select core.verify_asset(%L,%L,%L,''Depot'',%L,null)', tn, sto, ast, ev), 'separation_of_duties');
   perform core.verify_asset(tn, aud, ast, 'Depot two', ev, 'c');
@@ -43,7 +43,7 @@ begin
   ev2 := core.submit_evidence(tn, fin, null, 'asset', big::text, 'inspection', 'laptop seen', 's3://e/a2', sha256('a2'::bytea), now(), null, '', 'c');
   perform core.advance_evidence(tn, ev2, sysid, 'VALIDATED', 'ok', null);
   perform core.advance_evidence(tn, ev2, own, 'INDEPENDENTLY_VERIFIED', 'seen', null);
-  perform core.advance_evidence(tn, ev2, own, 'ACCEPTED', null, null);
+  perform core.advance_evidence(tn, ev2, aud, 'ACCEPTED', null, null);
   perform t.expect_error(format('select core.verify_asset(%L,%L,%L,''Office'',%L,null)', tn, aud, big, ev2), 'separation_of_duties');
 
   -- disposal: evidence, request, an independent decision, owner or director for big value
@@ -77,7 +77,7 @@ begin
   ev := core.submit_evidence(tn, own, null, 'asset', ast::text, 'inspection', 'desk broken', 's3://e/a4', sha256('a4'::bytea), now(), null, '', 'c');
   perform core.advance_evidence(tn, ev, sysid, 'VALIDATED', 'ok', null);
   perform core.advance_evidence(tn, ev, aud, 'INDEPENDENTLY_VERIFIED', 'seen', null);
-  perform core.advance_evidence(tn, ev, aud, 'ACCEPTED', null, null);
+  perform core.advance_evidence(tn, ev, core.add_member(tn, own, 'Second auditor', 'auditor', 'c'), 'ACCEPTED', null, null);
   dsp := core.request_disposal(tn, sto, ast, 'desk broken beyond repair', ev, 'c');
   perform t.expect_error(format('select core.decide_disposal(%L,%L,%L,''approve'',''custodian deciding own desk'',null)', tn, fin, dsp), 'separation_of_duties');
   perform t.expect_error(format('select core.decide_disposal(%L,%L,%L,''approve'',''supplier deciding own proof'',null)', tn, own, dsp), 'separation_of_duties');

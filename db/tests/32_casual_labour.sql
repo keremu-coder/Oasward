@@ -36,13 +36,13 @@ begin
   perform t.expect_error(format('select core.verify_casual_worker(%L,%L,%L,%L,null)', tn, dir, c1, ev), 'worker_evidence_required');
   perform core.advance_evidence(tn, ev, sysid, 'VALIDATED', 'ok', null);
   perform core.advance_evidence(tn, ev, aud, 'INDEPENDENTLY_VERIFIED', 'seen', null);
-  perform core.advance_evidence(tn, ev, aud, 'ACCEPTED', null, null);
+  perform core.advance_evidence(tn, ev, own, 'ACCEPTED', null, null);
   perform t.expect_error(format('select core.verify_casual_worker(%L,%L,%L,%L,null)', tn, emp, c1, ev), 'permission_denied');
   perform t.expect_error(format('select core.verify_casual_worker(%L,%L,%L,%L,null)', tn, dir, c2, ev), 'worker_evidence_required');   -- evidence is about someone else
   ev3 := core.submit_evidence(tn, dir, null, 'casual_worker', c2::text, 'inspection', 'director met Tonye', 's3://e/c2b', sha256('c2b'::bytea), now(), null, '', 'c');
   perform core.advance_evidence(tn, ev3, sysid, 'VALIDATED', 'ok', null);
   perform core.advance_evidence(tn, ev3, aud, 'INDEPENDENTLY_VERIFIED', 'seen', null);
-  perform core.advance_evidence(tn, ev3, aud, 'ACCEPTED', null, null);
+  perform core.advance_evidence(tn, ev3, own, 'ACCEPTED', null, null);
   perform t.expect_error(format('select core.verify_casual_worker(%L,%L,%L,%L,null)', tn, dir, c2, ev3), 'separation_of_duties');   -- evidence supplier
   perform t.expect_error(format('select core.verify_casual_worker(%L,%L,%L,%L,null)', tn, fin, c1, ev), 'permission_denied');
   perform core.verify_casual_worker(tn, dir, c1, ev, 'c');
@@ -50,7 +50,7 @@ begin
   ev2 := core.submit_evidence(tn, sto, null, 'casual_worker', c2::text, 'inspection', 'met Tonye', 's3://e/c2', sha256('c2'::bytea), now(), null, '', 'c');
   perform core.advance_evidence(tn, ev2, sysid, 'VALIDATED', 'ok', null);
   perform core.advance_evidence(tn, ev2, aud, 'INDEPENDENTLY_VERIFIED', 'seen', null);
-  perform core.advance_evidence(tn, ev2, aud, 'ACCEPTED', null, null);
+  perform core.advance_evidence(tn, ev2, own, 'ACCEPTED', null, null);
   perform core.verify_casual_worker(tn, aud, c2, ev2, 'c');
   perform t.eq((select state from core.casual_workers where id = c1), 'VERIFIED', 'confirmed worker is payable');
 

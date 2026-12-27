@@ -27,11 +27,11 @@ begin
   ev := core.submit_evidence(tn, fin, null, 'delivery', d1::text, 'external_document', 'mill certificate scan', 's3://e/cert1.pdf', sha256('cert1'::bytea), now(), null, '', 'c');
   perform core.advance_evidence(tn, ev, sysid, 'VALIDATED', 'ok', null);
   perform core.advance_evidence(tn, ev, aud, 'INDEPENDENTLY_VERIFIED', 'matches the mill portal', null);
-  perform core.advance_evidence(tn, ev, aud, 'ACCEPTED', null, null);
+  perform core.advance_evidence(tn, ev, own, 'ACCEPTED', null, null);
   ev_self := core.submit_evidence(tn, sto, null, 'delivery', d1::text, 'external_document', 'storekeeper own scan', 's3://e/cert1b.pdf', sha256('cert1b'::bytea), now(), null, '', 'c');
   perform core.advance_evidence(tn, ev_self, sysid, 'VALIDATED', 'ok', null);
   perform core.advance_evidence(tn, ev_self, aud, 'INDEPENDENTLY_VERIFIED', 'ok', null);
-  perform core.advance_evidence(tn, ev_self, aud, 'ACCEPTED', null, null);
+  perform core.advance_evidence(tn, ev_self, own, 'ACCEPTED', null, null);
   ev_wrong := core.submit_evidence(tn, fin, null, 'delivery', d1::text, 'external_document', 'not yet accepted', 's3://e/cert1c.pdf', sha256('cert1c'::bytea), now(), null, '', 'c');
 
   -- the item flag
@@ -49,6 +49,10 @@ begin
   perform t.expect_error(format('select core.record_material_certificate(%L,%L,%L,%L,''MC-1'',''H-100'',''Mill'',60,%L,null)', tn, sto, it, d1, ev_self), 'separation_of_duties');
   perform t.expect_error(format('select core.record_material_certificate(%L,%L,%L,%L,''MC-1'',''H-100'',''Mill'',101,%L,null)', tn, sto, it, d1, ev), 'certificates_exceed_delivery');
   c1 := core.record_material_certificate(tn, sto, it, d1, 'MC-1', 'H-100', 'Mill A', 60, ev, 'c');
+  ev := core.submit_evidence(tn, fin, null, 'delivery', d1::text, 'external_document', 'mill certificate scan again', 's3://e/cert1dup.pdf', sha256('cert1dup'::bytea), now(), null, '', 'c');
+  perform core.advance_evidence(tn, ev, sysid, 'VALIDATED', 'ok', null);
+  perform core.advance_evidence(tn, ev, aud, 'INDEPENDENTLY_VERIFIED', 'ok', null);
+  perform core.advance_evidence(tn, ev, own, 'ACCEPTED', null, null);
   perform t.expect_error(format('select core.record_material_certificate(%L,%L,%L,%L,''mc-1'',''H-101'',''Mill'',10,%L,null)', tn, sto, it, d1, ev), 'certificate_already_recorded');
   perform t.expect_error(format('select core.record_material_certificate(%L,%L,%L,%L,''MC-2'',''H-101'',''Mill'',41,%L,null)', tn, sto, it, d1, ev), 'certificates_exceed_delivery');
   c2 := core.record_material_certificate(tn, proc, it, d1, 'MC-2', 'H-101', 'Mill A', 40, ev, 'c');
@@ -87,7 +91,7 @@ begin
   ev := core.submit_evidence(tn, fin, null, 'delivery', d2::text, 'external_document', 'mill certificate scan', 's3://e/cert3.pdf', sha256('cert3'::bytea), now(), null, '', 'c');
   perform core.advance_evidence(tn, ev, sysid, 'VALIDATED', 'ok', null);
   perform core.advance_evidence(tn, ev, aud, 'INDEPENDENTLY_VERIFIED', 'ok', null);
-  perform core.advance_evidence(tn, ev, aud, 'ACCEPTED', null, null);
+  perform core.advance_evidence(tn, ev, own, 'ACCEPTED', null, null);
   c3 := core.record_material_certificate(tn, sto, it, d2, 'MC-9', 'h-100', 'Mill B', 40, ev, 'c');
   perform t.eq((select count(*)::int from core.insider_flags(tn, aud) where rule = 'heat_number_reused'), 1, 'the same heat number from two suppliers is a finding');
 end $$;

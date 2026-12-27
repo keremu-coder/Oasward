@@ -13,7 +13,7 @@ begin
   ev := core.submit_evidence(tn, sto, null, 'worker', w1::text, 'inspection', 'met Ada on site', 's3://e/w1', sha256('w1'::bytea), now(), null, '', 'c');
   perform core.advance_evidence(tn, ev, sysid, 'VALIDATED', 'ok', null);
   perform core.advance_evidence(tn, ev, aud, 'INDEPENDENTLY_VERIFIED', 'seen', null);
-  perform core.advance_evidence(tn, ev, aud, 'ACCEPTED', null, null);
+  perform core.advance_evidence(tn, ev, own, 'ACCEPTED', null, null);
   perform core.verify_worker(tn, dir, w1, ev, 'c');
   -- a run prepared before the freeze
   run1 := core.prepare_payroll(tn, own, '2026-10', 'c');

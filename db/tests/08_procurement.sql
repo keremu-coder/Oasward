@@ -33,7 +33,7 @@ begin
   perform t.expect_error(format('select core.verify_bank_account(%L,%L,%L,%L,null)', tn, fin, acct, ev), 'independent_evidence_required'); -- not yet accepted
   perform core.advance_evidence(tn, ev, sysid, 'VALIDATED', 'ok', null);
   perform core.advance_evidence(tn, ev, aud, 'INDEPENDENTLY_VERIFIED', 'bank called back', null);
-  perform core.advance_evidence(tn, ev, aud, 'ACCEPTED', null, null);
+  perform core.advance_evidence(tn, ev, own, 'ACCEPTED', null, null);
   -- evidence for another account is no use
   perform t.expect_error(format('select core.verify_bank_account(%L,%L,%L,%L,null)', tn, aud, core.propose_bank_account(tn, proc, s, 'GTB', '0123456789', 'OKORO SUPPLIES LTD', 'c'), ev), 'independent_evidence_required');
   perform core.verify_bank_account(tn, aud, acct, ev, 'c');

@@ -29,11 +29,11 @@ begin
   perform t.eq((select count(*) from core.surprise_assignments where tenant_id = tn and state = 'OPEN')::int, 2, 'two open');
 
   select id, assigned_to into asg, who from core.surprise_assignments where tenant_id = tn and item_id = item and state = 'OPEN';
-  -- The owner submits the count sheet: the auditor has no evidence.submit right, and which counter is assigned is random.
-  ev := core.submit_evidence(tn, own, null, 'stock_item', item::text, 'physical_measurement', 'count', 's3://e/s1', sha256('s1'::bytea), now(), null, '', 'c');
+  -- Finance submits the count sheet (the auditor has no evidence.submit right, and which counter is assigned is random); the auditor checks it and the owner accepts it.
+  ev := core.submit_evidence(tn, fin, null, 'stock_item', item::text, 'physical_measurement', 'count', 's3://e/s1', sha256('s1'::bytea), now(), null, '', 'c');
   perform core.advance_evidence(tn, ev, sysid, 'VALIDATED', 'ok', null);
   perform core.advance_evidence(tn, ev, aud, 'INDEPENDENTLY_VERIFIED', 'seen', null);
-  perform core.advance_evidence(tn, ev, aud, 'ACCEPTED', null, null);
+  perform core.advance_evidence(tn, ev, own, 'ACCEPTED', null, null);
 
   perform t.expect_error(format('select core.record_surprise_count(%L,%L,%L,190,%L,null)', tn, emp, asg, ev), 'separation_of_duties');
   c := core.record_surprise_count(tn, who, asg, 190, ev, 'c');

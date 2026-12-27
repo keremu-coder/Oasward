@@ -47,5 +47,5 @@ export async function PUT(request: Request) {
   }
   const result = body?.action === "verifyAccount" ? await verifyAccount(company, me, String(body.account ?? ""), body.letterName, body.exception) : await reviewDocument(company, me, String(body?.id ?? ""), body?.decision, body?.note);
   if ("error" in result) return Response.json({ error: result.error }, { status: 400 });
-  return Response.json({ ok: true });
+  return Response.json({ ok: true, ...("stage" in result ? { stage: result.stage } : {}) });
 }

@@ -19,7 +19,7 @@ begin
   ev := core.submit_evidence(tn, (a->>'finance')::uuid, null, 'delivery', d::text, 'physical_measurement', 'count', 's3://e/' || p_tag || 'c', sha256(('c' || p_tag)::bytea), now(), null, '', 'c');
   perform core.advance_evidence(tn, ev, (a->>'system')::uuid, 'VALIDATED', 'ok', null);
   perform core.advance_evidence(tn, ev, (a->>'auditor')::uuid, 'INDEPENDENTLY_VERIFIED', 'recounted', null);
-  perform core.advance_evidence(tn, ev, (a->>'auditor')::uuid, 'ACCEPTED', null, null);
+  perform core.advance_evidence(tn, ev, (a->>'owner')::uuid, 'ACCEPTED', null, null);
   perform core.verify_quantity(tn, (a->>'auditor')::uuid, d, 10, ev, 'c');
   perform core.receive_goods(tn, (a->>'storekeeper')::uuid, d, 10, null, 'c');
   inv := core.submit_invoice(tn, (a->>'finance')::uuid, po, 'INV-' || p_tag, p_inv_qty, p_inv_amount, 'NGN', p_account,
@@ -44,7 +44,7 @@ begin
   ev := core.submit_evidence(tn, fin, null, 'supplier_bank_account', acct::text, 'bank_confirmation', 'bank letter', 's3://e/b.pdf', sha256('b'::bytea), now(), null, '', 'c');
   perform core.advance_evidence(tn, ev, sysid, 'VALIDATED', 'ok', null);
   perform core.advance_evidence(tn, ev, aud, 'INDEPENDENTLY_VERIFIED', 'called back', null);
-  perform core.advance_evidence(tn, ev, aud, 'ACCEPTED', null, null);
+  perform core.advance_evidence(tn, ev, own, 'ACCEPTED', null, null);
   perform core.verify_bank_account(tn, aud, acct, ev, 'c');
   perform core.declare_interest(tn, proc, s, 'none', '', 'c');
   perform core.declare_interest(tn, dir, s, 'none', '', 'c');
@@ -54,7 +54,7 @@ begin
   evp := core.submit_evidence(tn, fin, null, 'payment', p::text, 'independent_confirmation', 'callback', 's3://e/cb.pdf', sha256('cb'::bytea), now(), null, '', 'c');
   perform core.advance_evidence(tn, evp, sysid, 'VALIDATED', 'ok', null);
   perform core.advance_evidence(tn, evp, aud, 'INDEPENDENTLY_VERIFIED', 'agreed', null);
-  perform core.advance_evidence(tn, evp, aud, 'ACCEPTED', null, null);
+  perform core.advance_evidence(tn, evp, own, 'ACCEPTED', null, null);
   update core.procurement_policy set large_release_minor = 500000000 where tenant_id = tn;
   res := core.release_hold(tn, h, own, 'release', 'supplier confirmed by phone', t.stepup(a, own), 'idem-p86-0001', false, 'c');
   perform t.eq(res->>'state', 'RELEASE_PENDING', 'release requested before the freeze');

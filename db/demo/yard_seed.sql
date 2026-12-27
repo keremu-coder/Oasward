@@ -38,7 +38,7 @@ begin
     ev := core.submit_evidence(p_tenant, fin, null, 'supplier_bank_account', w::text, 'bank_confirmation', 'bank letter', 's3://demo/bank' || i, sha256(convert_to('demo-bank-' || i, 'UTF8')), now(), null, '', c);
     perform core.advance_evidence(p_tenant, ev, aud1, 'VALIDATED', 'letter matches the account', c);
     perform core.advance_evidence(p_tenant, ev, aud1, 'INDEPENDENTLY_VERIFIED', 'bank called back', c);
-    perform core.advance_evidence(p_tenant, ev, aud1, 'ACCEPTED', null, c);
+    perform core.advance_evidence(p_tenant, ev, own, 'ACCEPTED', null, c);
     perform core.verify_bank_account(p_tenant, aud1, w, ev, c);
     perform core.declare_interest(p_tenant, proc, a, 'none', '', c);
     perform core.declare_interest(p_tenant, fin, a, 'none', '', c);
@@ -68,7 +68,7 @@ begin
     ev := core.submit_evidence(p_tenant, sto, null, 'casual_worker', w::text, 'inspection', 'photo with ' || names[i], 's3://demo/crew' || i, sha256(convert_to('demo-crew-' || i, 'UTF8')), now(), null, '', c);
     perform core.advance_evidence(p_tenant, ev, aud1, 'VALIDATED', 'photo is clear', c);
     perform core.advance_evidence(p_tenant, ev, aud1, 'INDEPENDENTLY_VERIFIED', 'seen on site', c);
-    perform core.advance_evidence(p_tenant, ev, aud1, 'ACCEPTED', null, c);
+    perform core.advance_evidence(p_tenant, ev, own, 'ACCEPTED', null, c);
     perform core.verify_casual_worker(p_tenant, aud2, w, ev, c);
     cw := cw || w;
   end loop;

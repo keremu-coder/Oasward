@@ -3,6 +3,8 @@
 #  - .github/workflows/check.yml: the throwaway session secret used only by the CI smoke test (not a production value)
 #  - lib/door.server.ts: KEY_ALPHABET, the list of letters and digits used to build recovery keys (not a key)
 #  - lib/holds.server.test.ts: a made-up test key typed into a unit test
+#  - lib/totp.edges.test.ts: the public RFC 4226 test key (base32 of "12345678901234567890"), a published test vector
+#  - lib/spare.codes.test.ts: a made-up recovery key typed into a unit test (checks the hash round trip)
 #  - lib/totp.test.ts: the public RFC 6238 test secret (base32 of "12345678901234567890"-style digits), a published test vector
 title = "Oasward secret scan"
 
@@ -17,4 +19,6 @@ regexes = [
   '''const KEY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"''',
   '''key: "abcdef123456"''',
   '''const secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"''',
+  '''const SECRET = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"''',
+  '''const key = "ABCDE-FGHJK-LMNPQ-RSTUV-WXYZ2"''',
 ]

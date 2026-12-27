@@ -15,7 +15,7 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -32,7 +32,7 @@ jobs:
       MAVREN_SESSION_SECRET: smoke-test-secret-smoke-test-secret-0123456789
       MAVREN_STORE: file
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -80,7 +80,7 @@ jobs:
       SCREENS_SEED: /tmp/screens-seed.json
       MAVREN_ORIGIN: https://localhost:3443
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -138,7 +138,7 @@ jobs:
       PGUSER: postgres
       PGPASSWORD: oasward
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # Node first: tests 84, 87 and 94 start the real app code (tsx) against the database.
       - uses: actions/setup-node@v4
         with:
@@ -157,7 +157,7 @@ jobs:
   audit:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -175,7 +175,7 @@ jobs:
   secrets:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Scan the history for committed secrets

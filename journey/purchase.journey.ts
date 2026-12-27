@@ -26,7 +26,7 @@ test("1. owner and each seat can sign in and see only their own seat", async () 
 
 const P = "/api/core/purchasing", SU = "/api/core/suppliers", EV = "/api/core/evidence", OR = "/api/core/orders", PA = "/api/core/payables";
 const get = async (route: any, path: string, who: Who) => (await ok(`GET ${path}`, h.call(route.GET, "GET", path, who))) as Record<string, any>;
-const doc = (text = "scanned document, page 1") => ({ name: "proof.pdf", type: "application/pdf", text: "%PDF-1.4\n" + text + "\n%%EOF" });
+const doc = (text = "scanned document, page 1") => ({ name: "proof.pdf", type: "application/pdf", text: "%PDF-1.4\n% fixture padding: the file check refuses anything under 40 bytes\n" + text + "\n%%EOF" });
 
 test("2. a budget, then a purchase request that only someone else can approve", async () => {
   await ok("budget", post(h.routes.purchasing, P, "owner", { action: "budget", name: "Site works 2026", naira: "50,000,000", from: day(-30), to: day(300) }));
@@ -151,7 +151,7 @@ test("6. invoice, three-way match, payment request, approval, instruction, bank 
   console.log("good hold:", JSON.stringify(hl));
   const conf = await ok("confirmation evidence", h.call(h.routes.evidence.POST, "POST", EV, "tunde", form({ type: "independent_confirmation", subjectType: "payment", subjectRef: S.payment }, doc("supplier phoned back on the number from the contract"))));
   await ok("accept confirmation", h.call(h.routes.evidence.PUT, "PUT", EV, "ibrahim", { id: conf.id, decision: "accept", note: "Call-back matches the contract number" }));
-  const rel = await post(h.routes.holds, "/api/core/holds", "owner", { hold: hl.id, decision: "release", reason: "Account verified with bank proof; delivery verified", key: "journey-hold-key-3", code: h.ownerSix() });
+  const rel = await post(h.routes.holds, "/api/core/holds", "owner", { hold: hl.id, decision: "release", reason: "Account verified with bank proof; delivery verified", key: "journey-hold-key-3", code: h.ownerSix(1) });
   console.log("release:", rel.status, JSON.stringify(rel.body));
   await ok("approve", post(h.routes.payables, PA, "owner", { action: "approve", payment: S.payment, reason: "Delivery verified, invoice matches" }));
   const selfInstruct = await post(h.routes.payables, PA, "second", { action: "instruct", payment: S.payment });

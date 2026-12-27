@@ -86,7 +86,8 @@ export async function boot() {
   const waitToken = decodeURIComponent(/=([^;]*)/.exec(claim.cookie)![1]);
   const finished = await door.finishSignIn(waitToken, totp(claim.secret));
   if ("error" in finished) throw new Error("finishSignIn: " + finished.error);
-  const ownerSix = () => totp(claim.secret!);
+  // A code can be used once. `later` asks for the code of the next thirty-second step (the server accepts one step either side), so a second use in the same test run is not a replay.
+  const ownerSix = (later = 0) => totp(claim.secret!, Date.now() + later * 30000);
   async function call(handler: (r: Request) => Promise<Response> | Response, method: string, path: string, who: Who | null, body?: unknown, extra: Record<string, string> = {}): Promise<Reply> {
     const headers: Record<string, string> = { ...extra };
     if (who) headers.cookie = `mavren-seat=${cookies[who]}`;

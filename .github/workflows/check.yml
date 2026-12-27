@@ -139,13 +139,14 @@ jobs:
       PGPASSWORD: oasward
     steps:
       - uses: actions/checkout@v4
-      - name: Database foundation tests
-        run: bash db/test.sh
+      # Node first: tests 84, 87 and 94 start the real app code (tsx) against the database.
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Database foundation tests
+        run: bash db/test.sh
       - name: Signed-in purchase journey (real route handlers, real signed cookies, real Postgres)
         run: bash db/journey.sh
       - name: Restore drill (dump, restore into an empty database, compare counts and content hashes, verify audit chains)

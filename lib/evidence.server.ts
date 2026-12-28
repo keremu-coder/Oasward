@@ -85,12 +85,6 @@ export async function uploadDocument(company: Owner, key: string, me: string, in
   const doc = randomUUID();
   const sha = createHash("sha256").update(input.bytes).digest();
   try {
-    // The same person sending the same file for the same subject again (a retry after a refusal further on) gets the record they already made.
-    // The database still refuses the same file from anyone else, and refuses a second copy if two sends race.
-    const again = await withTenant(company.tenant, async (db) => (await db.query(
-      "select id::text, scan_state from core.evidence_objects where subject_type = $1 and subject_ref = $2 and sha256 = $3 and submitted_by = $4::uuid and state <> 'REJECTED' and scan_state <> 'infected' order by created_at limit 1",
-      [clean.subjectType, clean.subjectRef, sha, me])).rows[0]);
-    if (again) return { ok: true, id: String(again.id), scan: String(again.scan_state) };
     const id = await serial(async () => {
       await docs.write(key, doc, { name: clean.name, mime: clean.mime, data: input.bytes.toString("base64") });
       return withTenant(company.tenant, async (db) => {
@@ -104,6 +98,16 @@ export async function uploadDocument(company: Owner, key: string, me: string, in
     if (scan === "infected") return { error: "This file was blocked: the virus scanner found a threat in it. It was kept aside and cannot be opened. Ask for a clean copy." };
     return { ok: true, id, scan };
   } catch (error) {
+    // The same person sending the same file for the same subject again (a retry after a refusal further on) gets the record they already made.
+    // The database still refuses the same file from anyone else. (The sealed copy just written stays unreferenced; it is never linked to a record.)
+    if (String((error as Error)?.message ?? "").includes("evidence_duplicate")) {
+      try {
+        const again = await withTenant(company.tenant, async (db) => (await db.query(
+          "select id::text as id, scan_state from core.evidence_objects where subject_type = $1 and subject_ref = $2 and sha256 = $3 and submitted_by = $4::uuid and state <> 'REJECTED' and scan_state <> 'infected' order by created_at limit 1",
+          [clean.subjectType, clean.subjectRef, sha, me])).rows[0]);
+        if (again) return { ok: true, id: String(again.id), scan: String(again.scan_state) };
+      } catch { /* fall through to the plain refusal */ }
+    }
     return { error: sayWhy(error) };
   }
 }

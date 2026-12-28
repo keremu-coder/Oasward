@@ -113,3 +113,26 @@ test("the reasons go to the server log, and what was typed never does", async ()
   assert.ok(!/TYPED-SECRET|nobody-here/.test(all), "no submitted code and no unknown seat name may be logged");
   assert.ok(!/log-a|log-b|log-c/.test(all), "the source address is not logged");
 });
+
+test("a stranger at the door is not told the licence cap or the seat count", async () => {
+  const { doorState } = await import("./door.server");
+  const state = (await doorState(false, "home", false)) as Record<string, unknown>;
+  assert.equal(state.seats, null);
+  assert.equal(JSON.stringify(state).includes("included"), false);
+});
+
+test("a signed-in person still gets the seat count and the cap", async () => {
+  const { doorState } = await import("./door.server");
+  const state = await doorState(true, "home", false);
+  assert.ok(state.seats && typeof state.seats.used === "number" && typeof state.seats.included === "number");
+});
+
+test("a direct request to /api/enter with no cookie carries no licence cap or seat count", async () => {
+  const { GET } = await import("../app/api/enter/route");
+  const res = await GET(new Request("http://localhost/api/enter"));
+  assert.equal(res.status, 200);
+  const body = (await res.json()) as { seats: unknown; people: unknown[]; person: unknown };
+  assert.equal(body.seats, null);
+  assert.ok(body.people.length > 0);
+  assert.equal(body.person == null, true);
+});

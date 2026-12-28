@@ -905,7 +905,16 @@ function strictDevice(): boolean {
   return process.env.MAVREN_DEVICE_CHECK !== "relaxed";
 }
 
-export async function doorState(signedIn = false, company = "home", revealNames = false) {
+type DoorSeats = { used: number; included: number };
+type DoorStateBase = Awaited<ReturnType<typeof readDoorState>>;
+/** A signed-in caller always gets the seat count; a stranger gets `seats: null`. */
+export async function doorState(signedIn: true, company?: string, revealNames?: boolean): Promise<DoorStateBase & { seats: DoorSeats }>;
+export async function doorState(signedIn?: boolean, company?: string, revealNames?: boolean): Promise<DoorStateBase>;
+export async function doorState(signedIn = false, company = "home", revealNames = false): Promise<DoorStateBase> {
+  return readDoorState(signedIn, company, revealNames);
+}
+
+async function readDoorState(signedIn: boolean, company: string, revealNames: boolean) {
   const scope = (await heldCompany(company)) || "home";
   const [codes, extras, group, homeCodes] = await Promise.all([
     readCodes(scope),
@@ -936,7 +945,8 @@ export async function doorState(signedIn = false, company = "home", revealNames 
       ? [{ id: "home", name: homeName }, ...group.companies.map((item) => ({ id: item.id, name: item.name }))]
       : [{ id: "home", name: "This book" }, ...group.companies.map((item, index) => ({ id: item.id, name: `Company ${index + 2}` }))],
     companyId: scope,
-    seats: { used: people.length, included: seatCap() },
+    // The licence cap and how many seats are in use are business information: only a signed-in person is told.
+    seats: (signedIn ? { used: people.length, included: seatCap() } : null) as DoorSeats | null,
     needsOwnerCode: !ownerHasCode,
     company: signedIn && book ? { name: book.name, seats: book.seats, ownBills: book.payments.length, live: book.live } : null,
   };

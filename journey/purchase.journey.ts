@@ -58,6 +58,7 @@ test("3. a supplier is proposed by one seat and verified by another; its bank ac
   const selfReview = await h.call(h.routes.evidence.PUT, "PUT", EV, "amaka", { id: S.proof, decision: "accept", note: "I accept my own upload" });
   assert.equal(selfReview.status, 400, "the uploader must not review their own proof");
   await ok("review", h.call(h.routes.evidence.PUT, "PUT", EV, "ibrahim", { id: S.proof, decision: "accept", note: "Matches the bank letter" }));
+  await ok("final accept", h.call(h.routes.evidence.PUT, "PUT", EV, "owner", { id: S.proof, decision: "accept", note: "Second person accepts the checked bank proof" }));
   const noName = await h.call(h.routes.evidence.PUT, "PUT", EV, "second", { action: "verifyAccount", account: S.account });
   assert.equal(noName.status, 400, "the name on the bank letter is required");
   const wrongName = await h.call(h.routes.evidence.PUT, "PUT", EV, "second", { action: "verifyAccount", account: S.account, letterName: "Somebody Else Holdings" });
@@ -98,6 +99,7 @@ test("5. delivery: authorised, gate-logged, counted with independent evidence, t
   const selfReview = await h.call(h.routes.evidence.PUT, "PUT", EV, "second", { id: up.id, decision: "accept", note: "my own count" });
   assert.equal(selfReview.status, 400, "the person who counted must not review their own count sheet");
   await ok("review count", h.call(h.routes.evidence.PUT, "PUT", EV, "ibrahim", { id: up.id, decision: "accept", note: "Count sheet matches the gate log" }));
+  await ok("final accept count", h.call(h.routes.evidence.PUT, "PUT", EV, "owner", { id: up.id, decision: "accept", note: "Second person accepts the checked count sheet" }));
   await ok("verify count", post(h.routes.orders, OR, "ibrahim", { action: "count", delivery: S.delivery, qty: 200 }));
   await ok("receive", post(h.routes.orders, OR, "tunde", { action: "receive", delivery: S.delivery, qty: 200 }));
   const o = (await get(h.routes.orders, OR, "owner")).orders[0];
@@ -151,6 +153,7 @@ test("6. invoice, three-way match, payment request, approval, instruction, bank 
   console.log("good hold:", JSON.stringify(hl));
   const conf = await ok("confirmation evidence", h.call(h.routes.evidence.POST, "POST", EV, "tunde", form({ type: "independent_confirmation", subjectType: "payment", subjectRef: S.payment }, doc("supplier phoned back on the number from the contract"))));
   await ok("accept confirmation", h.call(h.routes.evidence.PUT, "PUT", EV, "ibrahim", { id: conf.id, decision: "accept", note: "Call-back matches the contract number" }));
+  await ok("final accept confirmation", h.call(h.routes.evidence.PUT, "PUT", EV, "owner", { id: conf.id, decision: "accept", note: "Second person accepts the checked confirmation" }));
   const rel = await post(h.routes.holds, "/api/core/holds", "owner", { hold: hl.id, decision: "release", reason: "Account verified with bank proof; delivery verified", key: "journey-hold-key-3", code: h.ownerSix(1) });
   console.log("release:", rel.status, JSON.stringify(rel.body));
   await ok("approve", post(h.routes.payables, PA, "owner", { action: "approve", payment: S.payment, reason: "Delivery verified, invoice matches" }));

@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Per-run scratch directory, so two suites running at once on one machine cannot overwrite each other's files.
+TESTTMP="${TESTTMP:-$(mktemp -d)}"
 # Migration 071 reversal and migration 073 forward recovery, tested on THROWAWAY databases only (created and dropped here).
 # Nothing here is ever run against a persistent database. The reversal and resume scripts live outside db/core/*.sql on purpose.
 set -euo pipefail
@@ -25,7 +27,7 @@ union all select 'pol '||polrelid::regclass::text||' '||polname||' '||coalesce(p
 order by 1;
 SQL
 }
-same() { [ "$(inv "$1" | wc -l)" -gt 200 ] || fail "the catalog inventory is empty or too small, so the comparison would prove nothing"; diff <(inv "$1") <(inv "$2") >/tmp/mig79.diff || { cat /tmp/mig79.diff; fail "$3"; }; }
+same() { [ "$(inv "$1" | wc -l)" -gt 200 ] || fail "the catalog inventory is empty or too small, so the comparison would prove nothing"; diff <(inv "$1") <(inv "$2") >${TESTTMP}/mig79.diff || { cat ${TESTTMP}/mig79.diff; fail "$3"; }; }
 has() { psql -d "$1" -At -q -c "$2" | grep -qx "$3"; }
 
 # ---------- 071 reversal ----------
@@ -61,9 +63,9 @@ res=$(psql -d "$full" -At -q -f "$core/recovery/073_check.sql" | awk -F'|' '{pri
 
 # (1) recommended way to apply: one transaction. A failure leaves nothing behind.
 s1=$(mk s1); upto "$s1" 72; pre=$(mk pre); upto "$pre" 72
-sed '$d' "$core/073_freeze_step_up.sql" > /tmp/mig79_broken.sql   # drops the final "reset role;" line and then fails on purpose
-echo "select 1/0;" >> /tmp/mig79_broken.sql
-if psql -d "$s1" --single-transaction -v ON_ERROR_STOP=1 -q -f /tmp/mig79_broken.sql >/dev/null 2>&1; then fail "the broken migration should have failed"; fi
+sed '$d' "$core/073_freeze_step_up.sql" > ${TESTTMP}/mig79_broken.sql   # drops the final "reset role;" line and then fails on purpose
+echo "select 1/0;" >> ${TESTTMP}/mig79_broken.sql
+if psql -d "$s1" --single-transaction -v ON_ERROR_STOP=1 -q -f ${TESTTMP}/mig79_broken.sql >/dev/null 2>&1; then fail "the broken migration should have failed"; fi
 same "$pre" "$s1" "a failed single-transaction 073 left residue"
 echo "ok 073 applied in one transaction: a failure leaves the database exactly as it was"
 
@@ -73,8 +75,8 @@ s2=$(mk s2); upto "$s2" 72
 psql -d "$s2" -v ON_ERROR_STOP=1 -q -f "$here/00_helpers.sql" >/dev/null
 tenant=$(psql -d "$s2" -At -q -c "select (t.company('Partial 073')->>'tenant')")
 psql -d "$s2" -v ON_ERROR_STOP=1 -q -c "insert into core.payment_freezes(tenant_id, frozen, reason) values ('$tenant', true, 'seeded')" >/dev/null
-awk '{print} /^drop function core.set_payment_freeze\(uuid, uuid, boolean, text, text\);/{exit}' "$core/073_freeze_step_up.sql" > /tmp/mig79_half.sql
-psql -d "$s2" -v ON_ERROR_STOP=1 -q -f /tmp/mig79_half.sql >/dev/null
+awk '{print} /^drop function core.set_payment_freeze\(uuid, uuid, boolean, text, text\);/{exit}' "$core/073_freeze_step_up.sql" > ${TESTTMP}/mig79_half.sql
+psql -d "$s2" -v ON_ERROR_STOP=1 -q -f ${TESTTMP}/mig79_half.sql >/dev/null
 check=$(psql -d "$s2" -At -q -f "$core/recovery/073_check.sql")
 echo "$check" | grep -q '|f|f$' || fail "the 073 check should report incomplete in the half-applied state"
 echo "$check" | grep -q 'set_payment_freeze(6 arguments)|f' || fail "the check should show the 6-argument setter missing"
@@ -98,8 +100,8 @@ echo "ok 073 half-applied: freeze still enforced, setter fails closed, resume sc
 
 # (3) stopped earlier: the old setter still exists (weaker: no step-up). The check reports it; the resume script completes it.
 s3=$(mk s3); upto "$s3" 72
-awk '{print} /^create trigger step_up_action_guard/{exit}' "$core/073_freeze_step_up.sql" > /tmp/mig79_early.sql
-psql -d "$s3" -v ON_ERROR_STOP=1 -q -f /tmp/mig79_early.sql >/dev/null
+awk '{print} /^create trigger step_up_action_guard/{exit}' "$core/073_freeze_step_up.sql" > ${TESTTMP}/mig79_early.sql
+psql -d "$s3" -v ON_ERROR_STOP=1 -q -f ${TESTTMP}/mig79_early.sql >/dev/null
 psql -d "$s3" -At -q -f "$core/recovery/073_check.sql" | grep -q 'old 5-argument set_payment_freeze is gone|f' || fail "the check should flag the old setter"
 psql -d "$s3" -v ON_ERROR_STOP=1 -q -f "$core/recovery/073_resume.sql" >/dev/null
 same "$full" "$s3" "resume from an early stop is not identical to a normal migration"

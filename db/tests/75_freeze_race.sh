@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Per-run scratch directory, so two suites running at once on one machine cannot overwrite each other's files.
+TESTTMP="${TESTTMP:-$(mktemp -d)}"
 # The payment freeze under real concurrent sessions on committed data.
 # A: a release already in flight when the owner freezes. The freeze waits for it; that payment has passed the point where Oasward can stop it.
 # B: a freeze in flight when a release arrives. The release waits for the freeze, then is refused.
@@ -50,27 +52,27 @@ state() { q -c "select state from core.payments where id = '$1'"; }
 frozen() { q -c "select frozen from core.payment_freezes where tenant_id = '$T'"; }
 
 # A: an approval is in flight (holds its work 1.5 s), the freeze arrives 0.4 s later and must wait for it.
-run "$(approve "$P1")" 1.5 > /tmp/oas-fa1.out &
+run "$(approve "$P1")" 1.5 > ${TESTTMP}/oas-fa1.out &
 sleep 0.4
-run "$(freeze true)" 0 > /tmp/oas-fa2.out &
+run "$(freeze true)" 0 > ${TESTTMP}/oas-fa2.out &
 wait
-[ "$(state "$P1")" = "APPROVED" ] || { echo "A: the in-flight approval should have committed first"; cat /tmp/oas-fa1.out /tmp/oas-fa2.out; exit 1; }
-[ "$(frozen)" = "t" ] || { echo "A: the freeze did not apply after the approval"; cat /tmp/oas-fa2.out; exit 1; }
+[ "$(state "$P1")" = "APPROVED" ] || { echo "A: the in-flight approval should have committed first"; cat ${TESTTMP}/oas-fa1.out ${TESTTMP}/oas-fa2.out; exit 1; }
+[ "$(frozen)" = "t" ] || { echo "A: the freeze did not apply after the approval"; cat ${TESTTMP}/oas-fa2.out; exit 1; }
 echo "A ok: the release already in flight completed; the freeze then applied"
 
 # B: the freeze is in flight (holds the company lock 1.5 s) when a release arrives 0.4 s later. It waits, then is refused.
 q -c "select core.use_tenant('$T'); select core.set_payment_freeze('$T','$OWN',false,'race test','race', core.record_step_up_for('$T','$OWN','totp','payment.unfreeze'));" >/dev/null
-run "$(freeze true)" 1.5 > /tmp/oas-fb1.out &
+run "$(freeze true)" 1.5 > ${TESTTMP}/oas-fb1.out &
 sleep 0.4
-run "$(approve "$P2")" 0 > /tmp/oas-fb2.out &
+run "$(approve "$P2")" 0 > ${TESTTMP}/oas-fb2.out &
 wait
-grep -q "payment_frozen" /tmp/oas-fb2.out || { echo "B: the release was not refused after the freeze"; cat /tmp/oas-fb2.out; exit 1; }
+grep -q "payment_frozen" ${TESTTMP}/oas-fb2.out || { echo "B: the release was not refused after the freeze"; cat ${TESTTMP}/oas-fb2.out; exit 1; }
 [ "$(state "$P2")" = "PENDING_APPROVAL" ] || { echo "B: the payment moved while frozen"; exit 1; }
 echo "B ok: the release waited for the freeze and was refused"
 
 # C: eight releases at the same time while frozen. Every one is refused and nothing moves.
-for i in 1 2 3 4 5 6 7 8; do run "$(approve "$P3")" 0 > /tmp/oas-fc$i.out & done
+for i in 1 2 3 4 5 6 7 8; do run "$(approve "$P3")" 0 > ${TESTTMP}/oas-fc$i.out & done
 wait
-for i in 1 2 3 4 5 6 7 8; do grep -q "payment_frozen" /tmp/oas-fc$i.out || { echo "C: attempt $i was not refused"; cat /tmp/oas-fc$i.out; exit 1; }; done
+for i in 1 2 3 4 5 6 7 8; do grep -q "payment_frozen" ${TESTTMP}/oas-fc$i.out || { echo "C: attempt $i was not refused"; cat ${TESTTMP}/oas-fc$i.out; exit 1; }; done
 [ "$(state "$P3")" = "PENDING_APPROVAL" ] || { echo "C: the payment moved while frozen"; exit 1; }
 echo "C ok: eight concurrent releases refused, nothing moved"

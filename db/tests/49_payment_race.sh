@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Per-run scratch directory, so two suites running at once on one machine cannot overwrite each other's files.
+TESTTMP="${TESTTMP:-$(mktemp -d)}"
 # Payments under real concurrent sessions on committed data. Money must move exactly once however many requests arrive.
 # A: two submissions with different bank references at once. B: two confirmations at once. C: two payment requests for one invoice at once.
 # D: one bank callback delivered eight times at once, then applied eight times at once.
@@ -53,33 +55,33 @@ run() { # sql sleep -> output (errors included), inside one transaction so the r
 }
 
 # A: two different bank references for one instructed payment, at the same time. One wins.
-run "select core.submit_payment_to_bank('$T','$SYS','$P1','RACE-REF-0001','a');" 1.5 > /tmp/oas-pa1.out &
+run "select core.submit_payment_to_bank('$T','$SYS','$P1','RACE-REF-0001','a');" 1.5 > ${TESTTMP}/oas-pa1.out &
 sleep 0.4
-run "select core.submit_payment_to_bank('$T','$SYS','$P1','RACE-REF-0002','a');" 0 > /tmp/oas-pa2.out &
+run "select core.submit_payment_to_bank('$T','$SYS','$P1','RACE-REF-0002','a');" 0 > ${TESTTMP}/oas-pa2.out &
 wait
-[ "$(q -c "select state || '|' || bank_reference from core.payments where id = '$P1'")" = "SUBMITTED|RACE-REF-0001" ] || { echo "A: wrong final state"; cat /tmp/oas-pa1.out /tmp/oas-pa2.out; exit 1; }
-grep -q "payment_out_of_order" /tmp/oas-pa2.out || { echo "A: the second submission was not refused"; cat /tmp/oas-pa2.out; exit 1; }
+[ "$(q -c "select state || '|' || bank_reference from core.payments where id = '$P1'")" = "SUBMITTED|RACE-REF-0001" ] || { echo "A: wrong final state"; cat ${TESTTMP}/oas-pa1.out ${TESTTMP}/oas-pa2.out; exit 1; }
+grep -q "payment_out_of_order" ${TESTTMP}/oas-pa2.out || { echo "A: the second submission was not refused"; cat ${TESTTMP}/oas-pa2.out; exit 1; }
 [ "$(q -c "select count(*) from core.audit_events where tenant_id = '$T' and action = 'payment.submitted' and target_id = '$P1'")" = "1" ] || { echo "A: more than one submission in the audit trail"; exit 1; }
 echo "A ok: one submission, one bank reference, loser refused"
 
 # B: submit P2, then two confirmations at once. One wins.
 q -c "select core.use_tenant('$T'); select core.submit_payment_to_bank('$T','$SYS','$P2','RACE-REF-0003','b')" >/dev/null
-run "select core.confirm_payment('$T','$SYS','$P2',580000000,'1012345678','b');" 1.5 > /tmp/oas-pb1.out &
+run "select core.confirm_payment('$T','$SYS','$P2',580000000,'1012345678','b');" 1.5 > ${TESTTMP}/oas-pb1.out &
 sleep 0.4
-run "select core.confirm_payment('$T','$SYS','$P2',580000000,'1012345678','b');" 0 > /tmp/oas-pb2.out &
+run "select core.confirm_payment('$T','$SYS','$P2',580000000,'1012345678','b');" 0 > ${TESTTMP}/oas-pb2.out &
 wait
-[ "$(q -c "select state from core.payments where id = '$P2'")" = "CONFIRMED" ] || { echo "B: wrong final state"; cat /tmp/oas-pb1.out /tmp/oas-pb2.out; exit 1; }
-grep -q "payment_out_of_order" /tmp/oas-pb2.out || { echo "B: the second confirmation was not refused"; cat /tmp/oas-pb2.out; exit 1; }
+[ "$(q -c "select state from core.payments where id = '$P2'")" = "CONFIRMED" ] || { echo "B: wrong final state"; cat ${TESTTMP}/oas-pb1.out ${TESTTMP}/oas-pb2.out; exit 1; }
+grep -q "payment_out_of_order" ${TESTTMP}/oas-pb2.out || { echo "B: the second confirmation was not refused"; cat ${TESTTMP}/oas-pb2.out; exit 1; }
 [ "$(q -c "select count(*) from core.audit_events where tenant_id = '$T' and action = 'payment.confirmed' and target_id = '$P2'")" = "1" ] || { echo "B: confirmed more than once"; exit 1; }
 echo "B ok: one confirmation, loser refused"
 
 # C: two payment requests for one matched invoice at once. Only one payment may exist.
-run "select core.request_payment('$T','$DIR','$INV','c');" 1.5 > /tmp/oas-pc1.out &
+run "select core.request_payment('$T','$DIR','$INV','c');" 1.5 > ${TESTTMP}/oas-pc1.out &
 sleep 0.4
-run "select core.request_payment('$T','$DIR','$INV','c');" 0 > /tmp/oas-pc2.out &
+run "select core.request_payment('$T','$DIR','$INV','c');" 0 > ${TESTTMP}/oas-pc2.out &
 wait
-[ "$(q -c "select count(*) from core.payments where invoice_id = '$INV'")" = "1" ] || { echo "C: expected one payment for the invoice"; cat /tmp/oas-pc1.out /tmp/oas-pc2.out; exit 1; }
-grep -Eqi "error|duplicate|already" /tmp/oas-pc2.out || { echo "C: the second request was not refused"; cat /tmp/oas-pc2.out; exit 1; }
+[ "$(q -c "select count(*) from core.payments where invoice_id = '$INV'")" = "1" ] || { echo "C: expected one payment for the invoice"; cat ${TESTTMP}/oas-pc1.out ${TESTTMP}/oas-pc2.out; exit 1; }
+grep -Eqi "error|duplicate|already" ${TESTTMP}/oas-pc2.out || { echo "C: the second request was not refused"; cat ${TESTTMP}/oas-pc2.out; exit 1; }
 echo "C ok: one payment for one invoice, second request refused"
 
 # D: the same bank callback arrives eight times at once, then is applied eight times at once.

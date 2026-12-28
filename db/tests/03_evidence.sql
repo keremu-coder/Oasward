@@ -21,7 +21,7 @@ begin
   perform t.expect_error(format('select core.advance_evidence(%L, %L, %L, ''INDEPENDENTLY_VERIFIED'', null, null)', tn, e2, (a->>'storekeeper')::uuid), 'permission_denied');
   perform core.advance_evidence(tn, e2, (a->>'auditor')::uuid, 'INDEPENDENTLY_VERIFIED', 'second weighing agreed', null);
   perform t.expect_error(format('select core.advance_evidence(%L, %L, %L, ''ACCEPTED'', null, null)', tn, e2, (a->>'director')::uuid), 'permission_denied');
-  perform core.advance_evidence(tn, e2, (a->>'auditor')::uuid, 'ACCEPTED', null, null);
+  perform core.advance_evidence(tn, e2, own, 'ACCEPTED', null, null);
   perform t.eq((select state from core.evidence_objects where id = e2), 'ACCEPTED', 'accepted by someone independent');
   perform t.expect_error(format('select core.advance_evidence(%L, %L, %L, ''REJECTED'', null, null)', tn, e2, (a->>'auditor')::uuid), 'accepted_evidence_is_not_rejected');
   perform t.eq((select count(*) from core.evidence_custody where evidence_id = e2)::int, 4, 'custody has submitted, validated, verified, accepted');

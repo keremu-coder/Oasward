@@ -40,7 +40,7 @@ begin
   perform t.expect_error(format('select core.record_stock_count(%L,%L,%L,60,%L,null)', tn, aud, item, ev), 'count_evidence_required');
   perform core.advance_evidence(tn, ev, sysid, 'VALIDATED', 'ok', null);
   perform core.advance_evidence(tn, ev, aud, 'INDEPENDENTLY_VERIFIED', 'recounted', null);
-  perform core.advance_evidence(tn, ev, aud, 'ACCEPTED', null, null);
+  perform core.advance_evidence(tn, ev, own, 'ACCEPTED', null, null);
   perform t.expect_error(format('select core.record_stock_count(%L,%L,%L,60,%L,null)', tn, fin, item, ev), 'permission_denied');
   cnt := core.record_stock_count(tn, aud, item, 60, ev, 'c');
   perform t.eq((select state from core.stock_counts where id = cnt), 'COUNTED', 'a difference waits for approval');
@@ -55,13 +55,13 @@ begin
   ev := core.submit_evidence(tn, sto, null, 'stock_item', item::text, 'physical_measurement', 'my own reading', 's3://e/c3', sha256('c3'::bytea), now(), null, '', 'c');
   perform core.advance_evidence(tn, ev, sysid, 'VALIDATED', 'ok', null);
   perform core.advance_evidence(tn, ev, aud, 'INDEPENDENTLY_VERIFIED', 'recounted', null);
-  perform core.advance_evidence(tn, ev, aud, 'ACCEPTED', null, null);
+  perform core.advance_evidence(tn, ev, own, 'ACCEPTED', null, null);
   perform t.expect_error(format('select core.record_stock_count(%L,%L,%L,60,%L,null)', tn, sto, item, ev), 'separation_of_duties');
   -- a fresh count that is approved posts the difference
   ev2 := core.submit_evidence(tn, fin, null, 'stock_item', item::text, 'physical_measurement', 'dip stick reading', 's3://e/c2', sha256('c2'::bytea), now(), null, '', 'c');
   perform core.advance_evidence(tn, ev2, sysid, 'VALIDATED', 'ok', null);
   perform core.advance_evidence(tn, ev2, aud, 'INDEPENDENTLY_VERIFIED', 'recounted', null);
-  perform core.advance_evidence(tn, ev2, aud, 'ACCEPTED', null, null);
+  perform core.advance_evidence(tn, ev2, own, 'ACCEPTED', null, null);
   cnt := core.record_stock_count(tn, aud, item, 60, ev2, 'c');
   perform core.decide_count_adjustment(tn, own, cnt, 'approve', 'spillage during transfer', 'c');
   perform t.eq(core.stock_balance(tn, item), 60, 'adjustment brings the ledger to the count');

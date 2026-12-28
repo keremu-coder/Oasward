@@ -35,6 +35,17 @@ const WORDS: Record<string, string> = {
   name_mismatch: "The name on the bank letter does not match the account name and the supplier name. Check the letter, or give a written reason of at least 20 characters.",
   letter_name_required: "Type the name printed on the bank letter.",
   evidence_not_scanned: "This file has not passed a virus scan yet, so it cannot be checked or accepted.",
+  stage_separation: "You already checked this document. A second person must accept it.",
+  evidence_reuse_unresolved: "This exact file was recorded before, for something else. A second person must say whether that is fine before it is accepted.",
+  owner_acceptance_required: "This document arrived while an investigation was open on what it is about. Only the owner can accept it.",
+  evidence_duplicate: "This exact file is already recorded for this item. Use the existing record, or upload a different file.",
+  evidence_future_dated: "The date on this document is in the future. Check the date and try again.",
+  evidence_superseded: "A newer document replaced this one. Review the newer one.",
+  evidence_already_used: "This document already backs another record. Each record needs its own document.",
+  evidence_wrong_subject: "This document is about something else, so it cannot back this record.",
+  evidence_rejected: "This document was rejected, so it cannot back a record.",
+  evidence_infected: "This file did not pass the virus scan.",
+  owner_authority_required: "Only the owner can do this.",
 };
 export const sayWhy = (error: unknown) => WORDS[plainCause(error)] ?? "That did not work. Nothing was changed.";
 
@@ -87,6 +98,16 @@ export async function uploadDocument(company: Owner, key: string, me: string, in
     if (scan === "infected") return { error: "This file was blocked: the virus scanner found a threat in it. It was kept aside and cannot be opened. Ask for a clean copy." };
     return { ok: true, id, scan };
   } catch (error) {
+    // The same person sending the same file for the same subject again (a retry after a refusal further on) gets the record they already made.
+    // The database still refuses the same file from anyone else. (The sealed copy just written stays unreferenced; it is never linked to a record.)
+    if (String((error as Error)?.message ?? "").includes("evidence_duplicate")) {
+      try {
+        const again = await withTenant(company.tenant, async (db) => (await db.query(
+          "select id::text as id, scan_state from core.evidence_objects where subject_type = $1 and subject_ref = $2 and sha256 = $3 and submitted_by = $4::uuid and state <> 'REJECTED' and scan_state <> 'infected' order by created_at limit 1",
+          [clean.subjectType, clean.subjectRef, sha, me])).rows[0]);
+        if (again) return { ok: true, id: String(again.id), scan: String(again.scan_state) };
+      } catch { /* fall through to the plain refusal */ }
+    }
     return { error: sayWhy(error) };
   }
 }
@@ -144,23 +165,28 @@ export async function openDocument(company: Owner, key: string, me: string, id: 
   }
 }
 
-/** Accept runs the three review steps in one transaction as the same checker, who must not be the uploader. Reject needs a reason. */
-export async function reviewDocument(company: Owner, me: string, id: string, decision: unknown, note: unknown): Promise<{ ok: true } | { error: string }> {
+/**
+ * Accept is two people. The first person to press it runs the checking steps (validated, independently verified) and the document shows as checked;
+ * a second person, who did not upload or check it, accepts it. The database enforces this; here it only picks the steps. Reject needs a reason.
+ */
+export async function reviewDocument(company: Owner, me: string, id: string, decision: unknown, note: unknown): Promise<{ ok: true; stage?: "checked" | "accepted" | "rejected" } | { error: string }> {
   if (!UUID.test(id)) return { error: WORDS.evidence_not_found };
   if (decision !== "accept" && decision !== "reject") return { error: "Choose accept or reject." };
   const why = String(note ?? "").trim();
   if (decision === "reject" && why.length < 5) return { error: "Say why you reject it, in a few words." };
   try {
+    let stage: "checked" | "accepted" | "rejected" = "rejected";
     await withTenant(company.tenant, async (db) => {
       const row = await db.query("select state from core.evidence_objects where id = $1::uuid", [id]);
       const state = String(row.rows[0]?.state ?? "");
       const order = ["SUBMITTED", "VALIDATED", "INDEPENDENTLY_VERIFIED", "ACCEPTED"];
       const at = order.indexOf(state);
       if (at < 0 || at === order.length - 1) throw new Error("bad_transition: already checked");
-      const steps = decision === "reject" ? ["REJECTED"] : order.slice(at + 1);
+      const steps = decision === "reject" ? ["REJECTED"] : at < 2 ? order.slice(at + 1, 3) : ["ACCEPTED"];
+      if (decision === "accept") stage = at < 2 ? "checked" : "accepted";
       for (const to of steps) await db.query("select core.advance_evidence($1::uuid,$2::uuid,$3::uuid,$4,$5,$6)", [company.tenant, id, me, to, why || "checked on the documents screen", "documents-screen"]);
     });
-    return { ok: true };
+    return { ok: true, stage };
   } catch (error) {
     return { error: sayWhy(error) };
   }

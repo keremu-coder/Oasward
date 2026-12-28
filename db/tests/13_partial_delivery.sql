@@ -8,7 +8,7 @@ begin
   ev := core.submit_evidence(tn, (a->>'finance')::uuid, null, 'delivery', d::text, 'physical_measurement', 'count', 's3://e/' || tag, sha256(tag::bytea), now(), null, '', 'c');
   perform core.advance_evidence(tn, ev, (a->>'system')::uuid, 'VALIDATED', 'ok', null);
   perform core.advance_evidence(tn, ev, (a->>'auditor')::uuid, 'INDEPENDENTLY_VERIFIED', 'recounted', null);
-  perform core.advance_evidence(tn, ev, (a->>'auditor')::uuid, 'ACCEPTED', null, null);
+  perform core.advance_evidence(tn, ev, (a->>'owner')::uuid, 'ACCEPTED', null, null);
   perform core.verify_quantity(tn, (a->>'auditor')::uuid, d, qty, ev, 'c');
   perform core.receive_goods(tn, (a->>'storekeeper')::uuid, d, store_qty, case when store_qty <> qty then 'carton damaged at offloading' else null end, 'c');
 end $$;
@@ -29,7 +29,7 @@ begin
   ev := core.submit_evidence(tn, fin, null, 'supplier_bank_account', acct::text, 'bank_confirmation', 'bank letter', 's3://e/b.pdf', sha256('b'::bytea), now(), null, '', 'c');
   perform core.advance_evidence(tn, ev, sysid, 'VALIDATED', 'ok', null);
   perform core.advance_evidence(tn, ev, aud, 'INDEPENDENTLY_VERIFIED', 'called back', null);
-  perform core.advance_evidence(tn, ev, aud, 'ACCEPTED', null, null);
+  perform core.advance_evidence(tn, ev, (a->>'owner')::uuid, 'ACCEPTED', null, null);
   perform core.verify_bank_account(tn, aud, acct, ev, 'c');
   perform core.declare_interest(tn, proc, s, 'none', '', 'c');
   perform core.declare_interest(tn, dir, s, 'none', '', 'c');

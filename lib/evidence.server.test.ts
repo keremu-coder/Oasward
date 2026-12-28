@@ -59,12 +59,19 @@ test("an upload seals the file, then records its fingerprint in the database", a
   assert.ok(call.includes(JSON.stringify(createHash("sha256").update(PDF).digest())), "the fingerprint of the exact bytes is recorded");
 });
 
-test("accept runs the review steps in order; reject needs a reason; an already checked document is refused", async () => {
+test("accept is two people: the first checks, a second accepts; reject needs a reason; an already accepted document is refused", async () => {
   const log: string[] = [];
   useCorePool(fake(log, { state: "SUBMITTED" }));
-  assert.deepEqual(await reviewDocument(company, ME, EV, "accept", ""), { ok: true });
+  assert.deepEqual(await reviewDocument(company, ME, EV, "accept", ""), { ok: true, stage: "checked" });
   const steps = log.filter((line) => line.startsWith("core.advance_evidence")).map((line) => JSON.parse(line.slice(line.indexOf(":") + 1))[3]);
-  assert.deepEqual(steps, ["VALIDATED", "INDEPENDENTLY_VERIFIED", "ACCEPTED"]);
+  assert.deepEqual(steps, ["VALIDATED", "INDEPENDENTLY_VERIFIED"], "the first person never reaches ACCEPTED");
+  const second: string[] = [];
+  useCorePool(fake(second, { state: "INDEPENDENTLY_VERIFIED" }));
+  assert.deepEqual(await reviewDocument(company, ME, EV, "accept", ""), { ok: true, stage: "accepted" });
+  assert.deepEqual(second.filter((line) => line.startsWith("core.advance_evidence")).map((line) => JSON.parse(line.slice(line.indexOf(":") + 1))[3]), ["ACCEPTED"]);
+  useCorePool(fake([], { state: "INDEPENDENTLY_VERIFIED", failWith: "stage_separation: the person who checked this evidence cannot also accept it; a second person accepts" }));
+  const same = await reviewDocument(company, ME, EV, "accept", "");
+  assert.ok("error" in same && /second person must accept/.test(same.error) && !/stage_separation/.test(same.error));
   assert.ok("error" in (await reviewDocument(company, ME, EV, "reject", "no")));
   assert.ok("error" in (await reviewDocument(company, ME, "nope", "accept", "")));
   useCorePool(fake([], { state: "ACCEPTED" }));

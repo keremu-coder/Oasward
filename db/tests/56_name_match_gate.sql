@@ -10,7 +10,7 @@ begin
   ev := core.submit_evidence(tn, (a->>'finance')::uuid, null, 'supplier_bank_account', acct::text, 'bank_confirmation', 'bank letter', 's3://e/' || p_rc || '.pdf', sha256(p_rc::bytea), now(), null, '', 'c');
   perform core.advance_evidence(tn, ev, (a->>'system')::uuid, 'VALIDATED', 'ok', null);
   perform core.advance_evidence(tn, ev, (a->>'auditor')::uuid, 'INDEPENDENTLY_VERIFIED', 'called back', null);
-  perform core.advance_evidence(tn, ev, (a->>'auditor')::uuid, 'ACCEPTED', null, null);
+  perform core.advance_evidence(tn, ev, (a->>'owner')::uuid, 'ACCEPTED', null, null);
   return array[s, acct, ev];
 end $$;
 

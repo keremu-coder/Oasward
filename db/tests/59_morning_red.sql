@@ -24,7 +24,7 @@ begin
   ev := core.submit_evidence(tn, fin, null, 'stock_item', itm::text, 'physical_measurement', 'count sheet', 's3://e/count', sha256('c'::bytea), now(), null, '', 'c');
   perform core.advance_evidence(tn, ev, sysid, 'VALIDATED', 'ok', null);
   perform core.advance_evidence(tn, ev, aud, 'INDEPENDENTLY_VERIFIED', 'seen', null);
-  perform core.advance_evidence(tn, ev, aud, 'ACCEPTED', null, null);
+  perform core.advance_evidence(tn, ev, own, 'ACCEPTED', null, null);
   cnt := core.record_stock_count(tn, sto, itm, 80, ev, 'c');
   v := core.morning_view(tn, own);
   perform t.ok(exists (select 1 from jsonb_array_elements(v->'red') e where e->>'domain' = 'stock'), 'stock difference is red');

@@ -19,18 +19,18 @@ begin
   perform t.expect_error(format('select core.verify_worker(%L,%L,%L,%L,null)', tn, dir, w1, ev), 'worker_evidence_required');
   perform core.advance_evidence(tn, ev, sysid, 'VALIDATED', 'ok', null);
   perform core.advance_evidence(tn, ev, aud, 'INDEPENDENTLY_VERIFIED', 'seen', null);
-  perform core.advance_evidence(tn, ev, aud, 'ACCEPTED', null, null);
+  perform core.advance_evidence(tn, ev, own, 'ACCEPTED', null, null);
   perform t.expect_error(format('select core.verify_worker(%L,%L,%L,%L,null)', tn, fin, w1, ev), 'permission_denied');
   w2 := core.propose_worker(tn, own, 'Emeka Eze', 'Driver', 6000000, 'GTB', '0222222222', 'c');
   ev2 := core.submit_evidence(tn, sto, null, 'worker', w2::text, 'inspection', 'met Emeka', 's3://e/w2', sha256('w2'::bytea), now(), null, '', 'c');
   perform core.advance_evidence(tn, ev2, sysid, 'VALIDATED', 'ok', null);
   perform core.advance_evidence(tn, ev2, aud, 'INDEPENDENTLY_VERIFIED', 'seen', null);
-  perform core.advance_evidence(tn, ev2, aud, 'ACCEPTED', null, null);
+  perform core.advance_evidence(tn, ev2, own, 'ACCEPTED', null, null);
   perform t.expect_error(format('select core.verify_worker(%L,%L,%L,%L,null)', tn, own, w2, ev2), 'separation_of_duties');
   ev3 := core.submit_evidence(tn, dir, null, 'worker', w2::text, 'inspection', 'director met Emeka', 's3://e/w2b', sha256('w2b'::bytea), now(), null, '', 'c');
   perform core.advance_evidence(tn, ev3, sysid, 'VALIDATED', 'ok', null);
   perform core.advance_evidence(tn, ev3, aud, 'INDEPENDENTLY_VERIFIED', 'seen', null);
-  perform core.advance_evidence(tn, ev3, aud, 'ACCEPTED', null, null);
+  perform core.advance_evidence(tn, ev3, own, 'ACCEPTED', null, null);
   perform t.expect_error(format('select core.verify_worker(%L,%L,%L,%L,null)', tn, dir, w2, ev3), 'separation_of_duties');
   perform core.verify_worker(tn, dir, w1, ev, 'c');
   perform core.verify_worker(tn, dir, w2, ev2, 'c');
@@ -64,7 +64,7 @@ begin
   ev := core.submit_evidence(tn, sto, null, 'worker', w3::text, 'inspection', 'met Chi', 's3://e/w3', sha256('w3'::bytea), now(), null, '', 'c');
   perform core.advance_evidence(tn, ev, sysid, 'VALIDATED', 'ok', null);
   perform core.advance_evidence(tn, ev, aud, 'INDEPENDENTLY_VERIFIED', 'seen', null);
-  perform core.advance_evidence(tn, ev, aud, 'ACCEPTED', null, null);
+  perform core.advance_evidence(tn, ev, own, 'ACCEPTED', null, null);
   perform core.verify_worker(tn, dir, w3, ev, 'c');
   run2 := core.prepare_payroll(tn, fin, '2026-11', 'c');
   perform t.expect_error(format('select core.decide_payroll(%L,%L,%L,''approve'',''ok'',null)', tn, dir, run2), 'variance_reason_required');
@@ -86,10 +86,10 @@ begin
   run3 := core.prepare_payroll(tn, fin, '2026-12', 'c');
   perform t.eq((select left_out_stale from core.payroll_runs where id = run3), 1, 'the expired worker is left out');
   perform t.eq((select line_count from core.payroll_runs where id = run3), 1, 'only the in-date worker is paid');
-  ev2 := core.submit_evidence(tn, sto, null, 'worker', w2::text, 'inspection', 'annual headcount', 's3://e/w2c', sha256('w2c'::bytea), now() + interval '1 hour', null, '', 'c');
+  ev2 := core.submit_evidence(tn, sto, null, 'worker', w2::text, 'inspection', 'annual headcount', 's3://e/w2c', sha256('w2c'::bytea), now(), null, '', 'c');
   perform core.advance_evidence(tn, ev2, sysid, 'VALIDATED', 'ok', null);
   perform core.advance_evidence(tn, ev2, aud, 'INDEPENDENTLY_VERIFIED', 'seen', null);
-  perform core.advance_evidence(tn, ev2, aud, 'ACCEPTED', null, null);
+  perform core.advance_evidence(tn, ev2, own, 'ACCEPTED', null, null);
   perform core.verify_worker(tn, dir, w2, ev2, 'c');
   perform t.ok((select verified_at > now() - interval '1 day' from core.workers where id = w2), 'renewed');
 

@@ -23,7 +23,7 @@ begin
   ev := core.submit_evidence(tn, fin, null, 'supplier_bank_account', acct::text, 'bank_confirmation', 'bank letter', 's3://e/rb.pdf', sha256('rb'::bytea), now(), null, '', 'c');
   perform core.advance_evidence(tn, ev, sysid, 'VALIDATED', 'ok', null);
   perform core.advance_evidence(tn, ev, aud, 'INDEPENDENTLY_VERIFIED', 'called back', null);
-  perform core.advance_evidence(tn, ev, aud, 'ACCEPTED', null, null);
+  perform core.advance_evidence(tn, ev, own, 'ACCEPTED', null, null);
   perform core.verify_bank_account(tn, aud, acct, ev, 'c');
   perform core.declare_interest(tn, proc, s, 'none', '', 'c');
   perform core.declare_interest(tn, dir, s, 'none', '', 'c');

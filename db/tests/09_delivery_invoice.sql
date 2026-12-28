@@ -15,7 +15,7 @@ begin
   ev := core.submit_evidence(tn, fin, null, 'supplier_bank_account', acct::text, 'bank_confirmation', 'bank letter', 's3://e/b.pdf', sha256('b'::bytea), now(), null, '', 'c');
   perform core.advance_evidence(tn, ev, sysid, 'VALIDATED', 'ok', null);
   perform core.advance_evidence(tn, ev, aud, 'INDEPENDENTLY_VERIFIED', 'called back', null);
-  perform core.advance_evidence(tn, ev, aud, 'ACCEPTED', null, null);
+  perform core.advance_evidence(tn, ev, own, 'ACCEPTED', null, null);
   perform core.verify_bank_account(tn, aud, acct, ev, 'c');
   perform core.declare_interest(tn, proc, s, 'none', '', 'c');
   perform core.declare_interest(tn, dir, s, 'none', '', 'c');
@@ -54,7 +54,7 @@ begin
   perform t.expect_error(format('select core.verify_quantity(%L,%L,%L,10,%L,null)', tn, aud, d, evd), 'independent_evidence_required');
   perform core.advance_evidence(tn, evd, sysid, 'VALIDATED', 'ok', null);
   perform core.advance_evidence(tn, evd, aud, 'INDEPENDENTLY_VERIFIED', 'recounted', null);
-  perform core.advance_evidence(tn, evd, aud, 'ACCEPTED', null, null);
+  perform core.advance_evidence(tn, evd, own, 'ACCEPTED', null, null);
   perform t.expect_error(format('select core.verify_quantity(%L,%L,%L,10,%L,null)', tn, emp, d, evd), 'permission_denied');
   perform t.expect_error(format('select core.verify_quantity(%L,%L,%L,10,%L,null)', tn, aud, d, ev), 'independent_evidence_required');
   perform core.verify_quantity(tn, aud, d, 10, evd, 'c');
@@ -79,7 +79,7 @@ begin
   ev2 := core.submit_evidence(tn, fin, null, 'delivery', d2::text, 'inspection', 'tank inspection', 's3://e/t.pdf', sha256('t'::bytea), now(), null, '', 'c');
   perform core.advance_evidence(tn, ev2, sysid, 'VALIDATED', 'ok', null);
   perform core.advance_evidence(tn, ev2, aud, 'INDEPENDENTLY_VERIFIED', 'seen', null);
-  perform core.advance_evidence(tn, ev2, aud, 'ACCEPTED', null, null);
+  perform core.advance_evidence(tn, ev2, own, 'ACCEPTED', null, null);
   perform core.verify_quantity(tn, aud, d2, 1, ev2, 'c');
   perform t.expect_error(format('select core.receive_goods(%L,%L,%L,1,null,null)', tn, sto, d2), 'separation_of_duties');
 
@@ -88,6 +88,7 @@ begin
   perform t.expect_error(format('select core.submit_invoice(%L,%L,%L,''INV-1'',10,580000000,''NGN'',''1012345678'',%L,null)', tn, proc, po, evi), 'separation_of_duties');
   perform t.expect_error(format('select core.submit_invoice(%L,%L,%L,''INV-1'',10,580000000,''NGN'',''1012345678'',%L,null)', tn, fin, po, ev), 'invoice_document_required');
   i1 := core.submit_invoice(tn, fin, po, 'INV-1', 10, 580000000, 'NGN', '1012345678', evi, 'c');
+  evi := core.submit_evidence(tn, fin, null, 'invoice', 'INV-1', 'external_document', 'supplier invoice again', 's3://e/i1b.pdf', sha256('i1b'::bytea), now(), null, '', 'c');
   perform t.expect_error(format('select core.submit_invoice(%L,%L,%L,''INV-1'',10,580000000,''NGN'',''1012345678'',%L,null)', tn, fin, po, evi), 'invoices_tenant_id_supplier_id_invoice_no_key');
 
   -- the match: not by the submitter; a clean invoice matches; a bad one is an exception with every reason

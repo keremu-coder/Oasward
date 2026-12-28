@@ -107,6 +107,9 @@ test("ATTACK: guessing spare codes is limited, and the limit fades so the real o
 const rival = new SoftKey();
 const owner = new SoftKey();
 let winnerKey: SoftKey = owner;
+// Which spare code each device used in the race below. Which device wins is decided by timing, so the tests after it must follow the winner.
+let winnerSpare = "";
+let loserSpare = "";
 
 test("a device that fails the face check does not use up the spare code", async () => {
   tick(24 * 3600);
@@ -135,6 +138,8 @@ test("RACE: two devices holding a face-setup pass register at once, both with a 
   const wait = await attackerPass();
   const opt = await challengeFor(wait);
   winnerKey = "error" in ra ? rival : owner;
+  winnerSpare = "error" in ra ? spare[4] : spare[2];
+  loserSpare = "error" in ra ? spare[2] : spare[4];
   const loserKey = "error" in ra ? owner : rival;
   const bad = await d.faceCheck(asRequest(opt.wait), loserKey.assert(opt.challenge, ORIGIN, RP, true) as never, false);
   assert.ok("error" in bad, "the device that lost the race does not open the owner seat");
@@ -152,8 +157,10 @@ test("a spare code used for the first device is gone: it no longer serves recove
     const challenge = (ro.options as { challenge: string }).challenge;
     return d.recoverSeat(asRequest(cookieOf(ro.cookie)), winnerKey.assert(challenge, ORIGIN, RP, true) as never, code, "marsh-lantern-73");
   };
-  const used = await recoverWith(spare[2]);
-  assert.ok("error" in used && /already used/.test(used.error), `spare 3 was consumed by the registration: ${JSON.stringify(used)}`);
-  const fresh = await recoverWith(spare[6]);
+  const used = await recoverWith(winnerSpare);
+  assert.ok("error" in used && /already used/.test(used.error), `the winner's spare code was consumed by the registration: ${JSON.stringify(used)}`);
+  // The device that lost the race failed before anything was used up, so its spare code is still good. (One successful recovery only: it issues a new
+  // set of paper codes, which retires the old ones, so a second recovery with an old code would rightly fail.)
+  const fresh = await recoverWith(loserSpare);
   assert.ok(!("error" in fresh), `an unused spare code still recovers the seat (the recovery route is intact): ${JSON.stringify(fresh)}`);
 });

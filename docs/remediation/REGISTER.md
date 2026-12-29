@@ -54,3 +54,14 @@ Review package, runbooks: #250 (077/078), #251 (074-076). Lock-contention measur
 - #257 (R-03): the first run after rebase failed only in the signed-in journey (journey accepted evidence with one person, 081 needs two; a retry re-sent the same file and was refused as a duplicate). Fixed (journey follows two-person acceptance; the same person re-sending the same file gets their existing record). Unit tests 700/0, journey 11/11 locally. New CI result not yet seen.
 - #258 (R-04): see R-07.
 - Production unchanged: migrations still end at 073. The freeze-lock stall (app login can hold the freeze lock) is fixed by 075, which is merged in Git but NOT applied; it stays open until the owner approves applying it.
+
+## Production change log
+
+### 2026-12-29 (UTC): migrations 074, 075, 076 applied to production (owner's explicit approval; these three only)
+- Backup before: `oasward-backup-2026-12-29.dump` (owner-taken, `pg_restore --list` OK, 1,701 entries). NO restore drill performed.
+- Before: migrations ended at `20261219221235 073_freeze_step_up` (73). After: `20261229100343 076_freeze_notification_token` (76).
+- Applied, each alone: `20261229100141 074_freeze_hire_claims`; `20261229100158 075_freeze_lock_secret`; `20261229100343 076_freeze_notification_token`. Source files at main 84401a5 (sha256 recorded in the report). Each succeeded; no deviation, no rollback used.
+- Schema diff before/after (437 -> 443 objects): added `hire_claim_freeze_guard()` + trigger, `freeze_lock_secret` + trigger, `freeze_life` + trigger; replaced `freeze_lock_key(uuid)` and `set_payment_freeze(...)`; nothing removed, no other grants changed.
+- Row counts unchanged (audit events 156, hire claims 1); no tenant frozen; no advisory locks held.
+- Not applied: 077-082. No PR merged. No Vercel setting changed. Live deployment unchanged (84401a5, READY); no runtime errors in the hour after.
+- Not tested on production (would need a write): freeze/hire-claim behaviour. Verified offline on PG16 + PG17 (tests 71-76, 78-81, 90-92, 94: 14/14).

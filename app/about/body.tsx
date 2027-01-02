@@ -6,7 +6,7 @@ import { BRAND, SUPPORT_EMAIL } from "@/lib/brand";
  * "What is not there yet" follows docs/OASWARD_KNOWN_LIMITATIONS.md and the capability matrix: change it when those change, and never state a date.
  * Rendered on the server, so a visitor or a search engine can read it without signing in.
  * Keep to that listing's rules: no named sums, no promise that theft is gone, not a bank, no outside certificate.
- * Company legal fields below are placeholders only. Fill them when the company is registered; do not invent them.
+ * The legal operator is JESUS KPEKPES LIMITED. Do not invent or publish registration numbers or addresses.
  */
 export function AboutBody() {
   return (
@@ -37,18 +37,12 @@ export function AboutBody() {
       <p><strong>Outside testing.</strong> An independent security test has not been done.</p>
 
       <h2>Who runs it</h2>
-      <p>The current name is {BRAND}. The registered company name has not yet been decided; registration details will be added when confirmed.</p>
+      <p>{BRAND} is a software product operated by JESUS KPEKPES LIMITED, a company registered in Nigeria.</p>
       <dl className="about-company">
-        <dt>Current name</dt>
+        <dt>Product name</dt>
         <dd>{BRAND}</dd>
-        <dt>Legal company name</dt>
-        <dd>Not yet decided</dd>
-        <dt>CAC number</dt>
-        <dd>—</dd>
-        <dt>Registered address</dt>
-        <dd>—</dd>
-        <dt>Named people</dt>
-        <dd>—</dd>
+        <dt>Legal operator</dt>
+        <dd>JESUS KPEKPES LIMITED</dd>
       </dl>
     </>
   );

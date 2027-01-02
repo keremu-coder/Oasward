@@ -5,6 +5,7 @@
   "description": "Payment control. One person cannot raise a vendor and pay that vendor.",
   "scripts": {
     "dev": "next dev",
+    "prebuild": "npm test",
     "build": "next build",
     "start": "next start",
     "check": "tsc --noEmit",

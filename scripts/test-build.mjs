@@ -19,12 +19,17 @@ collectTests(path.join(root, "lib"));
 testFiles.sort();
 if (testFiles.length === 0) throw new Error("No lib/*.test.ts files were found.");
 
+// The unit tests assume a clean environment. A build machine may carry deployment or database settings
+// (the public origin, the session secret, database URLs). Those must not leak into the tests.
+const HERMETIC_DROP = /^(MAVREN_ORIGIN|MAVREN_SESSION_SECRET|OASWARD_CORE_URL|OASWARD_CORE_AUTH_URL|SCREENS_SEED|PG[A-Z]+)$/;
+const cleanEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !HERMETIC_DROP.test(key)));
+
 const result = spawnSync(
   process.execPath,
   ["--import", "tsx", "--test", "--test-concurrency=1", ...testFiles],
   {
     cwd: root,
-    env: { ...process.env, NODE_ENV: "test", MAVREN_STORE: "file" },
+    env: { ...cleanEnv, NODE_ENV: "test", MAVREN_STORE: "file" },
     stdio: "inherit",
   },
 );

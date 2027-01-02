@@ -11,7 +11,7 @@ test("public page metadata uses its own canonical and Open Graph URL on oasward.
 
   assert.equal(metadata.alternates?.canonical, "https://oasward.com/about");
   assert.equal(String(metadata.openGraph?.url), "https://oasward.com/about");
-  assert.equal(metadata.twitter?.card, "summary_large_image");
+  assert.equal((metadata.twitter as { card?: string } | null | undefined)?.card, "summary_large_image");
   assert.equal(JSON.stringify(metadata).includes(".vercel.app"), false);
 });
 

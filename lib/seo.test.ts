@@ -25,3 +25,16 @@ test("the homepage canonical resolves to the owned root domain", () => {
   assert.equal(metadata.alternates?.canonical, "https://oasward.com/");
   assert.equal(String(metadata.openGraph?.url), "https://oasward.com/");
 });
+
+
+test("only deliberate public pages are indexable", () => {
+  for (const path of ["/", "/about", "/practice", "/privacy", "/terms", "/support", "/security"]) {
+    assert.equal(shouldNoindexPath(path), false, path);
+  }
+  for (const path of ["/procurement", "/payroll", "/fuel", "/assets", "/register", "/delete-account"]) {
+    assert.equal(shouldNoindexPath(path), true, path);
+  }
+  for (const path of ["/api/health", "/sitemap.xml", "/robots.txt", "/_next/static/app.js"]) {
+    assert.equal(shouldNoindexPath(path), false, path);
+  }
+});

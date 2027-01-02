@@ -13,6 +13,8 @@ for (const name of ["success", "repeated conflicts", "one conflict then success"
       cwd: process.cwd(),
     });
     const out = `${run.stdout}\n${run.stderr}`;
-    assert.ok(/# pass 1\b/.test(out) && /# fail 0\b/.test(out), `case "${name}" did not pass:\n${out.slice(-1800)}`);
+    const tapPassed = /# pass 1\\b/.test(out) && /# fail 0\\b/.test(out);
+    const specPassed = /✔\\s/.test(out) && !/✖\\s/.test(out);
+    assert.ok(tapPassed || specPassed, `case "${name}" did not pass:\n${out.slice(-1800)}`);
   });
 }

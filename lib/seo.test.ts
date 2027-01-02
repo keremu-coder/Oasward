@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { publicPageMetadata } from "./seo";
+import { publicPageMetadata, shouldNoindexPath } from "./seo";
 
 test("public page metadata uses its own canonical and Open Graph URL on oasward.com", () => {
   const metadata = publicPageMetadata({

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { publicPageMetadata } from "@/lib/seo";
 import { certificateKey } from "@/lib/cert";
 import { BRAND } from "@/lib/brand";
 import { LegalLinks } from "../legal";
@@ -6,10 +7,11 @@ import { CheckCertificate } from "./check";
 
 export const dynamic = "force-dynamic";
 
-export const metadata = {
-  title: `Security certificate | ${BRAND}`,
-  description: "The public key that signs an Oasward security certificate, and a place to check one.",
-};
+export const metadata = publicPageMetadata({
+  title: "Security certificate | Oasward",
+  description: "Verify an Oasward company-history certificate using the public verification key.",
+  path: "/security",
+});
 
 export default function Security() {
   let key = "";

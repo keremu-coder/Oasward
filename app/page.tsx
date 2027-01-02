@@ -9,7 +9,7 @@ export default function Page() {
       {/* For a visitor or a crawler that does not run scripts, who would otherwise read only the opening screen. */}
       <noscript>
         <section className="paper-page">
-          <h1>What {BRAND} is</h1>
+          <h1>{BRAND}: internal fraud and payment control software</h1>
           <AboutBody />
         </section>
       </noscript>

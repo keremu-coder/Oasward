@@ -5,7 +5,7 @@
   "description": "Payment control. One person cannot raise a vendor and pay that vendor.",
   "scripts": {
     "dev": "next dev",
-    "prebuild": "NODE_ENV=test MAVREN_STORE=file npm test",
+    "prebuild": "node scripts/test-build.mjs",
     "build": "next build",
     "start": "next start",
     "check": "tsc --noEmit",

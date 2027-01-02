@@ -1,13 +1,14 @@
 import Link from "next/link";
+import { publicPageMetadata } from "@/lib/seo";
 import { BRAND } from "@/lib/brand";
 import { LegalLinks } from "../legal";
 import { AboutBody } from "./body";
 
-export const metadata = {
-  title: `About | ${BRAND}`,
-  description: "Oasward is a book a company uses before its bank pays. One officer cannot raise a contractor and pay that contractor.",
-  alternates: { canonical: "/about" },
-};
+export const metadata = publicPageMetadata({
+  title: "About | Oasward",
+  description: "Oasward is business payment-control software that separates payment requests, independent delivery checks and owner approvals to help companies reduce internal fraud and financial loss.",
+  path: "/about",
+});
 
 export default function About() {
   return (

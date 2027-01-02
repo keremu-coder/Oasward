@@ -7,6 +7,7 @@ export const metadata = {
   title: `Register your company | ${BRAND}`,
   description: "Use the invitation you were given to register your company.",
   robots: { index: false, follow: false },
+  openGraph: { type: "website", url: "https://oasward.com/register", title: `Register your company | ${BRAND}`, description: "Use the invitation you were given to register your company.", },
 };
 
 const STEPS = [

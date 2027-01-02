@@ -4,6 +4,33 @@ import { SITE_ORIGIN } from "@/lib/site";
 
 const SHARE_IMAGE = `${SITE_ORIGIN}/og-oasward.png`;
 
+const INDEXABLE_PUBLIC_PATHS = new Set([
+  "/",
+  "/about",
+  "/practice",
+  "/privacy",
+  "/terms",
+  "/support",
+  "/security",
+]);
+
+const NON_HTML_PATHS = new Set([
+  "/robots.txt",
+  "/sitemap.xml",
+  "/manifest.webmanifest",
+  "/apple-touch-icon.png",
+  "/og-oasward.png",
+  "/favicon.ico",
+  "/sw.js",
+]);
+
+/** Only deliberate public information pages may be indexed. */
+export function shouldNoindexPath(pathname: string): boolean {
+  if (INDEXABLE_PUBLIC_PATHS.has(pathname) || NON_HTML_PATHS.has(pathname)) return false;
+  if (pathname.startsWith("/api/") || pathname.startsWith("/_next/") || pathname.startsWith("/icons/") || pathname.startsWith("/.well-known/")) return false;
+  return true;
+}
+
 type PublicPageMetadataInput = {
   title: string;
   description: string;

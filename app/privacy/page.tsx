@@ -1,11 +1,13 @@
 import Link from "next/link";
+import { publicPageMetadata } from "@/lib/seo";
 import { BRAND, SUPPORT_EMAIL } from "@/lib/brand";
 import { LegalLinks } from "../legal";
 
-export const metadata = {
-  title: `Privacy | ${BRAND}`,
+export const metadata = publicPageMetadata({
+  title: "Privacy | Oasward",
   description: "Privacy information for Oasward, operated by JESUS KPEKPES LIMITED, including data collection, use and deletion.",
-};
+  path: "/privacy",
+});
 
 export default function Privacy() {
   return (

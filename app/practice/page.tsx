@@ -1,13 +1,15 @@
 import Link from "next/link";
+import { publicPageMetadata } from "@/lib/seo";
 import { BRAND } from "@/lib/brand";
 import { LegalLinks } from "../legal";
 import { PracticeBook } from "./book";
 import { PracticeDemo } from "./demo";
 
-export const metadata = {
-  title: `Practice | ${BRAND}`,
-  description: "Watch one payment move through Oasward step by step, then try the desk yourself. Everything is made up and nothing is saved.",
-};
+export const metadata = publicPageMetadata({
+  title: "Practice | Oasward",
+  description: "Explore a sample Oasward payment workflow. The practice company and transactions are fictional and nothing is saved.",
+  path: "/practice",
+});
 
 export default function Practice() {
   return (

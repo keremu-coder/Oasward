@@ -1400,8 +1400,22 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
   if (!ready && !person) {
     return (
       <main className="shell splash" aria-busy="true">
-        <p className="mark">{BRAND}</p>
-        <p className="splash-line">Opening</p>
+        <section className="splash-intro" aria-labelledby="public-product-heading">
+          <p className="splash-kicker">{BRAND} · BUSINESS CONTROL SOFTWARE</p>
+          <h1 id="public-product-heading">Internal fraud and payment-control software for businesses.</h1>
+          <p className="splash-description">
+            Oasward separates payment requests, independent delivery checks and owner approvals. It helps businesses detect and challenge suspicious activity involving supplier payments, procurement, inventory, fuel and payroll.
+          </p>
+          <ul className="splash-capabilities">
+            <li>Separate the person requesting a payment from the person approving it.</li>
+            <li>Require independent checks of goods, work and delivery.</li>
+            <li>Keep the owner in control of payment decisions.</li>
+          </ul>
+          <p className="splash-boundary">
+            Oasward records and controls decisions. It does not hold money, connect to a bank or transfer funds. The company’s bank still pays.
+          </p>
+        </section>
+        <p className="splash-line" role="status">Opening your company workspace</p>
       </main>
     );
   }
@@ -1417,7 +1431,7 @@ export default function Desk({ startReady = false }: { startReady?: boolean } = 
       <main className="shell welcome">
         <header className="welcome-head">
           <p className="mark">{BRAND}</p>
-          <p className="tagline">Payment protection for companies that cannot afford a quiet loss.</p>
+          <p className="tagline">Internal fraud and payment-control software that separates payment requests, delivery checks and owner approvals.</p>
         </header>
         {doorDown ? (
           <section className="locks">

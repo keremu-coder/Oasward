@@ -1,11 +1,13 @@
 import Link from "next/link";
+import { publicPageMetadata } from "@/lib/seo";
 import { BRAND, SUPPORT_EMAIL } from "@/lib/brand";
 import { LegalLinks } from "../legal";
 
-export const metadata = {
-  title: `Terms | ${BRAND}`,
+export const metadata = publicPageMetadata({
+  title: "Terms | Oasward",
   description: "Terms for using Oasward, the business payment-control software operated by JESUS KPEKPES LIMITED.",
-};
+  path: "/terms",
+});
 
 export default function Terms() {
   return (

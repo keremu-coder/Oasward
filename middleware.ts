@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { shouldNoindexPath } from "@/lib/seo";
 
 // A fresh random value for every request. Only scripts carrying it may run under the stricter policy below.
 function makeNonce() {
@@ -28,6 +29,9 @@ export function middleware(request: NextRequest) {
   headers.set("content-security-policy", policy);
   const response = NextResponse.next({ request: { headers } });
   response.headers.set("content-security-policy", policy);
+  if (shouldNoindexPath(request.nextUrl.pathname)) {
+    response.headers.set("X-Robots-Tag", "noindex, nofollow");
+  }
   return response;
 }
 

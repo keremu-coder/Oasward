@@ -1,11 +1,13 @@
 import Link from "next/link";
+import { publicPageMetadata } from "@/lib/seo";
 import { BRAND, SUPPORT_EMAIL } from "@/lib/brand";
 import { LegalLinks } from "../legal";
 
-export const metadata = {
-  title: `Support | ${BRAND}`,
-  description: "Help with an Oasward seat, a bill, or closing a book.",
-};
+export const metadata = publicPageMetadata({
+  title: "Support | Oasward",
+  description: "Get help with an Oasward company seat, payment-control record, account access or company book.",
+  path: "/support",
+});
 
 export default function Support() {
   return (

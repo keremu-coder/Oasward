@@ -14,7 +14,7 @@ export const metadata: Metadata = {
   metadataBase: new URL(SITE_ORIGIN),
   title: {
     default: "Oasward | Internal Fraud and Payment Control Software",
-    template: "%s | Oasward",
+    template: "%s",
   },
   description: SITE_DESCRIPTION,
   applicationName: BRAND,
@@ -29,7 +29,9 @@ export const metadata: Metadata = {
     title: "Oasward | Internal Fraud and Payment Control Software",
     description: SITE_DESCRIPTION,
     locale: "en_NG",
+    images: [{ url: "/og-oasward.png", width: 1200, height: 630, alt: "Oasward, internal fraud and payment control software" }],
   },
+  twitter: { card: "summary_large_image", title: "Oasward | Internal Fraud and Payment Control Software", description: SITE_DESCRIPTION, images: ["/og-oasward.png"] },
   robots: { index: true, follow: true },
 };
 
